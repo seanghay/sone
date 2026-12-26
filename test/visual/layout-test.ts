@@ -1,14 +1,10 @@
 import { fileURLToPath } from "node:url";
-import { renderer } from "../../src/backend.ts";
-import { Column, Row, Text } from "../../src/index.ts";
+import { Column, Font, Row, Text } from "../../src/index.ts";
 import { writeCanvasToFile } from "./utils.ts";
 
 const relative = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-await renderer.registerFont(
-  "NotoSansKhmer",
-  relative("../font/NotoSansKhmer.ttf"),
-);
+await Font.load("NotoSansKhmer", relative("../font/NotoSansKhmer.ttf"));
 
 const component = Column(
   // Header

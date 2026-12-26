@@ -1,4 +1,4 @@
-import { Column, Photo, Row, Text, TextDefault } from "../../src/core";
+import { Column, Photo, Row, Text, TextDefault } from "../../src/nodes/index";
 import { writeCanvasToFile } from "./utils";
 
 function Button(text: string) {

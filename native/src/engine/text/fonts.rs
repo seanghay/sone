@@ -1,0 +1,372 @@
+//! Registered fonts, shaping and the caches behind them.
+//!
+//! All shaping goes through SkParagraph, for Khmer clusters, Arabic joining and
+//! per-glyph font fallback. A run is shaped once, unwrapped; the line breaker
+//! then works from the cumulative advances.
+use std::{collections::HashMap, rc::Rc};
+
+use skia_safe::{
+    font_arguments::{variation_position::Coordinate, VariationPosition},
+    font_style::{Slant, Weight, Width},
+    textlayout::{
+        FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextAlign, TextDirection,
+        TextStyle, TypefaceFontProvider,
+    },
+    Color, Color4f, Data, Font, FontArguments, FontMgr, FontStyle, FourByteTag, Paint, Typeface,
+};
+
+use crate::engine::{doc::FontSpec, text::breaks, Result};
+
+/// A FreeType font manager holding no fonts. System fonts are never consulted:
+/// text can only use typefaces the application registered.
+pub fn no_fonts() -> FontMgr {
+    FontMgr::custom_empty().unwrap_or_else(FontMgr::empty)
+}
+
+/// Families that mean "whatever is registered".
+const GENERIC: [&str; 6] = [
+    "sans-serif",
+    "serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+];
+
+/// A bounded cache. When the young half fills up it replaces the old half, so
+/// anything used recently survives without tracking the order of every hit.
+struct Cache<V> {
+    young: HashMap<String, V>,
+    old: HashMap<String, V>,
+    limit: usize,
+}
+
+impl<V: Clone> Cache<V> {
+    fn new(limit: usize) -> Self {
+        Self {
+            young: HashMap::new(),
+            old: HashMap::new(),
+            limit: limit / 2,
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<V> {
+        if let Some(value) = self.young.get(key) {
+            return Some(value.clone());
+        }
+        let (key, value) = self.old.remove_entry(key)?;
+        self.insert(key, value.clone());
+        Some(value)
+    }
+
+    fn insert(&mut self, key: String, value: V) {
+        if self.young.len() >= self.limit {
+            self.old = std::mem::take(&mut self.young);
+        }
+        self.young.insert(key, value);
+    }
+
+    fn clear(&mut self) {
+        self.young.clear();
+        self.old.clear();
+    }
+}
+
+/// Cumulative advance at each byte offset of a shaped run.
+pub struct Shape(Vec<f32>);
+
+impl Shape {
+    pub fn width(&self, start: usize, end: usize) -> f32 {
+        // Skia's own widths have two decimals. Without the same rounding, float
+        // noise such as 72.0006 would make a box a whole pixel wider.
+        ((self.0[end] - self.0[start]) * 100.).round() / 100.
+    }
+}
+
+pub struct Fonts {
+    /// In registration order: the first family backs the generic names.
+    faces: Vec<(String, Vec<Typeface>)>,
+    collection: Option<FontCollection>,
+    shapes: Cache<Rc<Shape>>,
+    paragraphs: Cache<Rc<Paragraph>>,
+    metrics: HashMap<String, (f32, f32)>,
+    words: Cache<Rc<Vec<usize>>>,
+}
+
+impl Fonts {
+    pub fn new() -> Self {
+        Self {
+            faces: Vec::new(),
+            collection: None,
+            shapes: Cache::new(8192),
+            paragraphs: Cache::new(4096),
+            metrics: HashMap::new(),
+            words: Cache::new(8192),
+        }
+    }
+
+    fn changed(&mut self) {
+        self.collection = None;
+        self.shapes.clear();
+        self.paragraphs.clear();
+        self.metrics.clear();
+    }
+
+    /// False when the data is not a TTF, OTF, WOFF or WOFF2.
+    pub fn register(&mut self, family: &str, bytes: &[u8]) -> bool {
+        let Some(face) = no_fonts().new_from_data(Data::new_copy(bytes), None) else {
+            return false;
+        };
+        match self.faces.iter_mut().find(|(name, _)| name == family) {
+            Some((_, faces)) => faces.push(face),
+            None => self.faces.push((family.into(), vec![face])),
+        }
+        self.changed();
+        true
+    }
+
+    pub fn unregister(&mut self, family: &str) {
+        self.faces.retain(|(name, _)| name != family);
+        self.changed();
+    }
+
+    pub fn reset(&mut self) {
+        self.faces.clear();
+        self.changed();
+    }
+
+    pub fn has(&self, family: &str) -> bool {
+        self.faces.iter().any(|(name, _)| name == family)
+    }
+
+    /// The registered families to try, in order. Those that were not asked for
+    /// come last, so a Latin-only font still falls back for Khmer or Arabic.
+    fn resolve(&self, requested: &[String]) -> Result<Vec<&str>> {
+        let Some((first, _)) = self.faces.first() else {
+            return Err(
+                "No fonts registered. Sone never uses system fonts, so every typeface \
+                 must be loaded explicitly — call Font.load(name, source) before rendering."
+                    .into(),
+            );
+        };
+        let mut out: Vec<&str> = Vec::with_capacity(self.faces.len());
+        let known = requested.iter().filter_map(|name| {
+            if let Some((name, _)) = self.faces.iter().find(|(known, _)| known == name) {
+                return Some(name);
+            }
+            GENERIC.contains(&name.as_str()).then_some(first)
+        });
+        for name in known.chain(self.faces.iter().map(|(name, _)| name)) {
+            if !out.contains(&name.as_str()) {
+                out.push(name);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Ascent and descent, both positive. They come from the font rather than
+    /// the glyphs, so line heights do not depend on what a line contains.
+    pub fn metrics(&mut self, spec: &FontSpec) -> Result<(f32, f32)> {
+        if let Some(found) = self.metrics.get(&spec.key) {
+            return Ok(*found);
+        }
+        let family = self.resolve(&spec.families)?[0];
+        let faces = self.faces.iter().find(|(name, _)| name == family);
+        let face = faces.and_then(|(_, faces)| faces.first());
+        let face = face.ok_or("Font family is not registered.")?.clone();
+        let (_, metrics) = Font::from_typeface(face, spec.size).metrics();
+        let value = (-metrics.ascent, metrics.descent);
+        self.metrics.insert(spec.key.clone(), value);
+        Ok(value)
+    }
+
+    /// Where `text` may break, cached because autofit asks at every size.
+    pub fn words(&mut self, text: &str) -> Rc<Vec<usize>> {
+        if let Some(found) = self.words.get(text) {
+            return found;
+        }
+        let words = Rc::new(breaks::words(text));
+        self.words.insert(text.into(), words.clone());
+        words
+    }
+
+    pub fn shape(&mut self, spec: &FontSpec, text: &str) -> Result<Rc<Shape>> {
+        let key = format!("{}\u{1}{text}", spec.key);
+        if let Some(found) = self.shapes.get(&key) {
+            return Ok(found);
+        }
+        let shape = Rc::new(self.advances(spec, text)?);
+        self.shapes.insert(key, shape.clone());
+        Ok(shape)
+    }
+
+    fn advances(&mut self, spec: &FontSpec, text: &str) -> Result<Shape> {
+        let mut advances = vec![0f32; text.len() + 1];
+        if text.is_empty() {
+            return Ok(Shape(advances));
+        }
+        let mut paragraph = self.build(spec, text, false, &Paint::default())?;
+        paragraph.visit(|_, run| {
+            let Some(run) = run else { return };
+            let (at, starts) = (run.positions(), run.utf8_starts());
+            // The "advance" is where the run ends on the line, not its width.
+            let width = run.advance_x() - run.origin().x;
+            for i in 0..run.count() {
+                let end = at.get(i + 1).map_or(width, |p| p.x);
+                if let Some(slot) = advances.get_mut(starts[i] as usize) {
+                    *slot += end - at[i].x;
+                }
+            }
+        });
+
+        // The visitor leaves out trailing spaces, which wrapping still needs.
+        let visible = text.trim_end().len();
+        if visible < text.len() {
+            let whole = paragraph.max_intrinsic_width();
+            let seen: f32 = advances[..visible].iter().sum();
+            let tail = text.len() - visible;
+            advances[visible..].fill(0.);
+            let share = (whole - seen).max(0.) / text[visible..].chars().count() as f32;
+            for (at, _) in text[visible..].char_indices() {
+                debug_assert!(at < tail);
+                advances[visible + at] = share;
+            }
+        }
+
+        let mut total = 0.;
+        for slot in &mut advances {
+            total += std::mem::replace(slot, total);
+        }
+        Ok(Shape(advances))
+    }
+
+    /// A run ready to draw in one colour.
+    pub fn paragraph(
+        &mut self,
+        spec: &FontSpec,
+        text: &str,
+        rtl: bool,
+        color: Color4f,
+    ) -> Result<Rc<Paragraph>> {
+        let Color4f { r, g, b, a } = color;
+        let key = format!("{}\u{1}{rtl}\u{1}{r},{g},{b},{a}\u{1}{text}", spec.key);
+        if let Some(found) = self.paragraphs.get(&key) {
+            return Ok(found);
+        }
+        let mut paint = Paint::new(color, None);
+        paint.set_anti_alias(true);
+        let paragraph = Rc::new(self.build(spec, text, rtl, &paint)?);
+        self.paragraphs.insert(key, paragraph.clone());
+        Ok(paragraph)
+    }
+
+    /// Shape one unwrapped run.
+    pub fn build(
+        &mut self,
+        spec: &FontSpec,
+        text: &str,
+        rtl: bool,
+        paint: &Paint,
+    ) -> Result<Paragraph> {
+        let collection = match &self.collection {
+            Some(collection) => collection.clone(),
+            None => {
+                let mut provider = TypefaceFontProvider::new();
+                for (family, faces) in &self.faces {
+                    for face in faces {
+                        provider.register_typeface(face.clone(), Some(family.as_str()));
+                    }
+                }
+                let mut collection = FontCollection::new();
+                collection.set_default_font_manager(Some(provider.into()), None);
+                self.collection = Some(collection.clone());
+                collection
+            }
+        };
+
+        let mut style = TextStyle::new();
+        style
+            .set_color(Color::BLACK)
+            .set_font_size(spec.size)
+            .set_font_families(&self.resolve(&spec.families)?)
+            .set_letter_spacing(spec.letter_spacing)
+            .set_word_spacing(spec.word_spacing)
+            .set_font_style(FontStyle::new(
+                Weight::from(spec.weight as i32),
+                Width::NORMAL,
+                match spec.slant {
+                    1 => Slant::Italic,
+                    2 => Slant::Oblique,
+                    _ => Slant::Upright,
+                },
+            ));
+        // Static faces ignore the axis; variable ones need it set explicitly.
+        let axes = [Coordinate {
+            axis: FourByteTag::from(('w', 'g', 'h', 't')),
+            value: spec.weight,
+        }];
+        style.set_font_arguments(
+            &FontArguments::new()
+                .set_variation_design_position(VariationPosition { coordinates: &axes }),
+        );
+        style.set_foreground_paint(paint);
+
+        let mut paragraph_style = ParagraphStyle::new();
+        paragraph_style
+            // Always left, even for RTL: the run is placed by its left edge.
+            .set_text_align(TextAlign::Left)
+            .set_text_direction(if rtl {
+                TextDirection::RTL
+            } else {
+                TextDirection::LTR
+            })
+            .set_text_style(&style);
+
+        let mut builder = ParagraphBuilder::new(&paragraph_style, collection);
+        builder.push_style(&style);
+        builder.add_text(text);
+        let mut paragraph = builder.build();
+        // Large enough never to wrap, small enough to stay exact as a float.
+        paragraph.layout(1e7);
+        Ok(paragraph)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fonts() -> Fonts {
+        let mut fonts = Fonts::new();
+        for file in ["GeistMono-Regular", "NotoSansKhmer", "NotoSansArabic"] {
+            let bytes = std::fs::read(format!("../test/font/{file}.ttf")).unwrap();
+            assert!(fonts.register(file, &bytes));
+        }
+        fonts
+    }
+
+    #[test]
+    fn advances_add_up_to_the_width() {
+        let mut fonts = fonts();
+        for (text, letters, words) in [
+            ("plain text", 0., 0.),
+            ("spaced  out ", 2., 5.),
+            ("السعر: 100 دولار", 0., 0.),
+            ("សារ៉ា ចាន់ mixed", 0., 0.),
+        ] {
+            let family = vec!["NotoSansArabic".into()];
+            let spec = FontSpec::new(family, 20., 400., 0, letters, words);
+            let whole = fonts
+                .build(&spec, text, false, &Paint::default())
+                .unwrap()
+                .max_intrinsic_width();
+            let sum = fonts.shape(&spec, text).unwrap().width(0, text.len());
+            assert!((whole - sum).abs() < 0.05, "{text}: {whole} {sum}");
+        }
+    }
+
+    #[test]
+    fn rejects_what_is_not_a_font() {
+        assert!(!Fonts::new().register("x", b"not a font"));
+    }
+}

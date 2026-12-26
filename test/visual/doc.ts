@@ -24,10 +24,10 @@ import {
   Text,
   TextDefault,
 } from "../../src/index.ts";
-import type { SonePageInfo } from "../../src/renderer.ts";
+import type { SonePageInfo } from "../../src/render/render.ts";
 import { createSoneHighlighter } from "../../src/shiki.ts";
 
-// Side-effect import: registers the visual test fonts (CanvasKit has no
+// Side-effect import: registers the visual test fonts (Sone uses no
 // system fonts, so this must run before anything renders).
 import "./load-test-fonts.ts";
 

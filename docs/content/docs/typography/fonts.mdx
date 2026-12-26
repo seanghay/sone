@@ -4,7 +4,7 @@ description: Register custom fonts before render with the Font API.
 icon: Pen
 ---
 
-Sone does not ship fonts. The system fonts on your machine are available, but for reproducible cross-platform output you should register the exact `.ttf` / `.otf` files your document uses.
+Sone does not ship fonts and never uses the ones installed on the system, so output is the same on every machine. Register the `.ttf`, `.otf`, `.woff` or `.woff2` files your documents use; without any, rendering text throws an error.
 
 ```ts
 import { Font } from "sone";
@@ -50,7 +50,7 @@ await Font.load("Inter", [
 
 ## CJK, Khmer, Arabic, Hebrew
 
-Sone fully supports complex scripts via [skia](https://github.com/seanghay/skia-web) — including shaping, ligatures, and combining marks. Just load the appropriate font:
+Sone fully supports complex scripts — including shaping, ligatures, and combining marks. Just load the appropriate font:
 
 ```ts
 await Font.load("NotoSansKhmer", "fonts/NotoSansKhmer.ttf");

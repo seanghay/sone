@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { TextProps } from "../../src/core.ts";
 import {
   Column,
   Photo,
@@ -11,9 +10,10 @@ import {
   Text,
   TextDefault,
 } from "../../src/index.ts";
-import type { SoneMetadata } from "../../src/metadata.ts";
+import type { TextProps } from "../../src/nodes/index.ts";
+import type { SoneMetadata } from "../../src/render/metadata.ts";
 
-// Side-effect import: registers the visual test fonts (CanvasKit has no
+// Side-effect import: registers the visual test fonts (Sone uses no
 // system fonts, so this must run before anything renders).
 import "./load-test-fonts.ts";
 import { createOverlay } from "./utils.ts";
@@ -229,4 +229,5 @@ const outFile = path.join(
   "text-1-bbox.jpg",
 );
 
+await ctx.done();
 await fs.writeFile(outFile, await canvas.toBuffer("jpg", { density: 2 }));

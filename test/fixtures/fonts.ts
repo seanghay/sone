@@ -1,7 +1,7 @@
 /**
  * Shared test fonts.
  *
- * CanvasKit has no system fonts, so every suite must register its own. This is
+ * Sone uses no system fonts, so every suite must register its own. This is
  * wired into vitest's `setupFiles` so individual test files need no changes.
  *
  * Registration order matters: generic names (`sans-serif`, `serif`,

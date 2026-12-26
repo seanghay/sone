@@ -235,7 +235,7 @@ declare module "sone" {
     has(name: string): boolean;
   };
 
-  /** Point CanvasKit at a specific wasm binary (before the first render). */
+  /** Point Sone at a specific sone.wasm (before the first render). */
   export function configureSkia(options: { wasmFile: string }): void;
 
   export function render<T = SoneCanvas>(node: SoneNode, config?: SoneRenderConfig): Promise<T>;

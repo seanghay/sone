@@ -127,11 +127,12 @@
 
 ### Overview
 
-- Rendering is powered by [`skia`](https://github.com/seanghay/skia-web) — Skia compiled to WebAssembly. There is no native addon, so there is nothing to compile and no prebuilt binaries to download.
-- Node.js 18+ or equivalent
+- Rendering runs in Rust, on [Skia](https://skia.org/). npm installs a prebuilt engine for macOS, Windows and Linux (glibc), so there is nothing to compile.
+- Everywhere else — browsers, edge runtimes, Alpine — the same engine runs as WebAssembly.
+- Node.js 18+, or a browser with WebAssembly SIMD (Chrome 91, Firefox 89, Safari 16.4 or later)
 
-> **Fonts must be registered.** The WebAssembly build has no access to system
-> fonts, so `Font.load()` must be called at least once before rendering any
+> **Fonts must be registered.** Sone never uses system fonts and bundles none,
+> so `Font.load()` must be called at least once before rendering any
 > text. See [Fonts](#fonts).
 
 ```shell
@@ -327,8 +328,8 @@ List(
 
 **Font Registration**
 
-Sone renders through a WebAssembly build of Skia, which has no access to the
-host system's fonts. **At least one font must be registered before any text is
+Sone never uses the host system's fonts, so output is the same on every machine.
+**At least one font must be registered before any text is
 rendered** — otherwise rendering throws a `SoneFontError`.
 
 ```javascript
@@ -354,8 +355,12 @@ your documents use.
 
 **Next.js**
 
-Sone works with Next.js out of the box — there are no native binaries to
-externalize.
+Keep Sone out of the server bundle, so that Node.js loads its native engine:
+
+```typescript
+// next.config.ts
+export default { serverExternalPackages: ["sone"] };
+```
 
 ---
 
@@ -367,13 +372,13 @@ Built for real-world document generation: **invoices, letters, open graph images
 
 **Just JavaScript, no preprocessors.** Sone does not use JSX or HTML. JSX requires a build step and transpiler config. HTML requires a full CSS parser — and any missing feature becomes a confusing gap for users. Sone's API is plain function calls that work anywhere JavaScript runs, with no setup beyond `npm install`.
 
-**Flexbox for layout.** Powered by [yoga-layout](https://yogalayout.dev/) — the same engine behind React Native. If you know CSS flexbox, you already know Sone's layout model.
+**Flexbox for layout.** Powered by [Taffy](https://github.com/DioxusLabs/taffy), a Rust layout engine. If you know CSS flexbox, you already know Sone's layout model.
 
 **Rich text as a first-class citizen.** Mixed-style spans, justification, tab stops, decorations, drop shadows, and per-glyph gradients — all within a single `Text()` node.
 
 **Pages are just layout.** `pageHeight` slices the same node tree into pages. Headers, footers, and page breaks are ordinary nodes. No special mode, no different API.
 
-**Performance.** No browser, no Puppeteer, no CDP. Rendering goes directly through [`skia`](https://github.com/seanghay/skia-web) — Skia compiled to WebAssembly. Simple images render in around a millisecond, rich documents in tens of milliseconds.
+**Performance.** No browser, no Puppeteer, no CDP. Layout, text and drawing run in Rust on [Skia](https://skia.org/), and images are encoded off the main thread in Node.js. Simple images render in around a millisecond, rich documents in tens of milliseconds.
 
 ---
 
@@ -867,7 +872,7 @@ HTML and CSS are built for the web, not strictly for programmatic mass document 
 Sone is built to solve this pain point directly:
 * **No missing specs:** You aren't guessing which CSS features an engine supports. Sone's API is fully typed and tailored specifically for its rendering engine.
 * **Inline, declarative styling:** Like Tailwind CSS, Sone embraces inline styling via a chained API, which is proven to be an incredibly efficient way to build layouts.
-* **Mass generation without the pain:** No browser, no Puppeteer, no Chrome DevTools Protocol (CDP). Sone renders directly through native Skia bindings, meaning images generate in single-digit milliseconds and multi-page PDFs in tens of milliseconds.
+* **Mass generation without the pain:** No browser, no Puppeteer, no Chrome DevTools Protocol (CDP). Sone renders through a native Rust engine built on Skia, meaning images generate in single-digit milliseconds and multi-page PDFs in tens of milliseconds.
 </details>
 
 <details>
@@ -879,15 +884,15 @@ Sone is built to solve this pain point directly:
 <details>
 <summary><strong>What environments does Sone support?</strong></summary>
 
-Sone works virtually anywhere modern JavaScript runs. It is heavily tested and fully compatible with **Node.js (16+)**, **Deno**, and **Bun**. 
+Sone works virtually anywhere modern JavaScript runs. It is heavily tested and fully compatible with **Node.js (18+)**, **Deno**, and **Bun**. 
 
-*Note: Sone can also be used directly in the browser, though SVG and PDF output support are currently limited to server-side environments.*
+*Sone also runs directly in the browser and in edge runtimes through WebAssembly, with every output format.*
 </details>
 
 <details>
 <summary><strong>How does the layout system work?</strong></summary>
 
-Sone uses **Flexbox** as its primary layout model, powered by `yoga-layout` (the exact same highly-optimized layout engine used by React Native). If you know CSS Flexbox, you already know how to position elements in Sone. It also features robust support for **CSS Grid** for more complex, grid-based templating.
+Sone uses **Flexbox** as its primary layout model, powered by [Taffy](https://github.com/DioxusLabs/taffy), a layout engine written in Rust. If you know CSS Flexbox, you already know how to position elements in Sone. It also features robust support for **CSS Grid** for more complex, grid-based templating.
 </details>
 
 <details>
@@ -915,28 +920,46 @@ Sone includes a unique **Metadata API** that extracts the exact computed layout 
 <details>
 <summary><strong>Can I use Sone with Next.js?</strong></summary>
 
-Yes, with no extra configuration. Sone renders through WebAssembly rather than a native addon, so there are no platform binaries for Webpack to trip over — the `serverExternalPackages` workaround earlier versions needed is no longer required.
+Yes. Add `sone` to `serverExternalPackages`, so that Next.js leaves it out of the server bundle and Node.js loads the native engine:
 
-If your bundler does not emit `canvaskit.wasm` next to the module, point the loader at it explicitly before your first render:
+```typescript
+// next.config.ts
+export default { serverExternalPackages: ["sone"] };
+```
+
+In the browser and on the edge, Sone uses WebAssembly. If your bundler does not emit `sone.wasm` next to the module, say where it is before your first render. It is exported as `sone/sone.wasm`, and must come from the version you have installed:
 
 ```typescript
 import { configureSkia } from "sone";
 
-configureSkia({ wasmFile: "https://cdn.example.com/canvaskit.wasm" });
+configureSkia({ wasmFile: "https://cdn.example.com/sone.wasm" });
 ```
 </details>
+
+### Developing
+
+The engine is a Rust crate in `native/`. Install [Rust](https://rustup.rs/), Ninja, Python 3 and Clang, then:
+
+```shell
+npm run build:native   # the Node.js addon
+npm run build:wasm     # WebAssembly; needs Emscripten 4.0.23 activated
+npm test               # on the native addon
+npm run test:wasm      # on WebAssembly
+```
+
+The first build compiles Skia, which takes several minutes. Releases are built and published by CI for every platform.
 
 ---
 
 ### Acknowledgements
 
 - Thanks [Dmitry Iv.](https://github.com/dy) for donating the `sone` package name.
-- [skia](https://github.com/seanghay/skia-web) WebAssembly bindings for the Skia graphics library
+- [rust-skia](https://github.com/rust-skia/rust-skia) Rust bindings for the Skia graphics library
+- [taffy](https://github.com/DioxusLabs/taffy) flexbox layout in Rust
 - [node-canvas](https://github.com/Automattic/node-canvas)
 - [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas)
 - [dropflow](https://github.com/chearon/dropflow)
 - [harfbuzz](https://harfbuzz.github.io/)
-- [yoga-layout](https://yogalayout.dev/)
 - [vercel/satori](https://github.com/vercel/satori)
 - [recanvas](https://github.com/GuptaSiddhant/recanvas)
 - https://jsfiddle.net/vtmnyea8/

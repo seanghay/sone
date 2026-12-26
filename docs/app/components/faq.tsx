@@ -9,7 +9,7 @@ const items: Item[] = [
   },
   {
     q: 'Why not Puppeteer or html-to-image?',
-    a: 'Headless browsers carry hundreds of MB of memory and 100ms+ per render. HTML-to-PDF engines support only a fraction of CSS — missing features become silent layout breakage. Sone is a first-party, fully-typed layout API on top of yoga-layout and skia. The API surface is exactly what the engine supports.',
+    a: 'Headless browsers carry hundreds of MB of memory and 100ms+ per render. HTML-to-PDF engines support only a fraction of CSS — missing features become silent layout breakage. Sone is a first-party, fully-typed layout API on top of Taffy and Skia, in Rust. The API surface is exactly what the engine supports.',
   },
   {
     q: 'Do I need a build step, JSX, or a compiler?',
@@ -21,7 +21,7 @@ const items: Item[] = [
   },
   {
     q: 'How does the layout system work?',
-    a: 'Sone uses Flexbox as its primary model, powered by yoga-layout — the same engine behind React Native. If you know CSS Flexbox, you already know how to position elements in Sone. CSS Grid is also available for 2D layouts.',
+    a: 'Sone uses Flexbox as its primary model, powered by Taffy, a layout engine written in Rust. If you know CSS Flexbox, you already know how to position elements in Sone. CSS Grid is also available for 2D layouts.',
   },
   {
     q: 'Can I generate multi-page PDFs?',
@@ -44,7 +44,7 @@ const items: Item[] = [
   },
   {
     q: 'Can I use Sone with Next.js?',
-    a: 'Yes. Externalize `skia` so the bundler does not try to inline the native binary. See the Installation page for the exact `next.config.ts` snippet.',
+    a: 'Yes. Add `sone` to `serverExternalPackages` so the bundler leaves its native engine alone. See the Installation page for the exact `next.config.ts` snippet.',
   },
 ];
 

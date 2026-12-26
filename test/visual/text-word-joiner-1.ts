@@ -1,5 +1,4 @@
-import { renderer } from "../../src/backend.ts";
-import { Column, Row, Text } from "../../src/index.ts";
+import { Column, Row, render, Text } from "../../src/index.ts";
 import { loadVisualTestFonts } from "./load-test-fonts.ts";
 import { writeCanvasToFile } from "./utils.ts";
 
@@ -99,20 +98,23 @@ const samples = [
   },
 ];
 
-const card = ({
+/** Unwrapped width of a line in the sample's own style. */
+async function measure(text: string): Promise<number> {
+  const node = Text(text)
+    .font(...(baseProps.font as unknown as string[]))
+    .size(baseProps.size)
+    .nowrap();
+  return (await render(node)).width;
+}
+
+const card = async ({
   expectedFirstLine,
   label,
   lineBreak,
   text,
   title,
 }: (typeof samples)[number]) => {
-  const width =
-    Math.ceil(
-      renderer.measureText(expectedFirstLine, {
-        ...baseProps,
-        font: [...baseProps.font],
-      }).width,
-    ) + 1;
+  const width = (await measure(expectedFirstLine)) + 1;
 
   return Column(
     Text(title).font("GeistMono").size(16).weight("bold").color("#6d4c41"),
@@ -149,7 +151,7 @@ const root = Column(
     .maxWidth(900)
     .lineHeight(1.4)
     .color("#6d4c41"),
-  Row(...samples.map(card))
+  Row(...(await Promise.all(samples.map(card))))
     .gap(24)
     .wrap("wrap"),
 )

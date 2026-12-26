@@ -58,7 +58,7 @@ const rows: Row[] = [
   {
     feature: 'Renderer',
     values: {
-      sone: 'skia (native Skia)',
+      sone: 'Rust + Skia',
       takumi: 'Rust + WGPU/Skia',
       satori: 'SVG → resvg / Sharp',
       plutobook: 'C++ + Cairo',
@@ -111,7 +111,7 @@ const rows: Row[] = [
   {
     feature: 'Flexbox layout',
     values: {
-      sone: 'yoga-layout',
+      sone: 'Taffy',
       takumi: true,
       satori: 'yoga-layout',
       plutobook: true,

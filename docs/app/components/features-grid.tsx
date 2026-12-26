@@ -44,7 +44,7 @@ const features: Feature[] = [
     icon: <Layers className="size-5" />,
     title: 'Flexbox & CSS Grid',
     description:
-      'Powered by yoga-layout — the same engine behind React Native. If you know CSS, you already know Sone.',
+      'Powered by Taffy, a layout engine written in Rust. If you know CSS, you already know Sone.',
   },
   {
     icon: <Boxes className="size-5" />,
@@ -56,7 +56,7 @@ const features: Feature[] = [
     icon: <Zap className="size-5" />,
     title: 'No browser, no Puppeteer',
     description:
-      'Native Skia bindings. Images render in single-digit milliseconds, multi-page PDFs in tens of milliseconds.',
+      'A native Rust engine on Skia. Images render in single-digit milliseconds, multi-page PDFs in tens of milliseconds.',
   },
   {
     icon: <Code2 className="size-5" />,

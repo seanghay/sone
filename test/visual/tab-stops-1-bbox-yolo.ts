@@ -14,7 +14,7 @@ import {
   toYoloDataset,
 } from "../../src/index.ts";
 
-// Side-effect import: registers the visual test fonts (CanvasKit has no
+// Side-effect import: registers the visual test fonts (Sone uses no
 // system fonts, so this must run before anything renders).
 import "./load-test-fonts.ts";
 import { createOverlay } from "./utils.ts";
@@ -308,6 +308,7 @@ const outFile = path.join(
   "tab-stops-1-bbox-yolo.jpg",
 );
 
+await ctx.done();
 await fs.writeFile(
   outFile,
   await (canvas as any).toBuffer("jpg", { density: 2 }),

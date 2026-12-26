@@ -1,8 +1,8 @@
-import { renderer } from "../../src/backend.ts";
-import { Column, Span, Text, TextDefault } from "../../src/core";
+import { Font } from "../../src/index.ts";
+import { Column, Span, Text, TextDefault } from "../../src/nodes/index.ts";
 import { writeCanvasToFile } from "./utils";
 
-renderer.registerFont("NotoSansHebrew", "./test/font/NotoSansHebrew.ttf");
+await Font.load("NotoSansHebrew", "./test/font/NotoSansHebrew.ttf");
 
 const root = Column(
   // Title

@@ -1,9 +1,8 @@
 /**
  * Render worker.
  *
- * Sone now ships a single WebAssembly (CanvasKit) backend that runs in the
- * browser directly, so there is no custom renderer any more — the worker just
- * drives sone's built-in pipeline off the main thread. It renders to PNG for
+ * Sone's engine runs in the browser as WebAssembly; the worker keeps it off the
+ * main thread. It renders to PNG for
  * the live preview and encodes PNG/JPEG/PDF/SVG on demand for export.
  */
 import {
@@ -13,18 +12,17 @@ import {
   type SoneImage,
   type SoneNode,
 } from "sone";
-// Vite resolves the CanvasKit wasm shipped with `skia` to an asset URL.
-import wasmUrl from "skia/canvaskit.wasm?url";
+// Vite resolves the engine shipped with `sone` to an asset URL.
+import wasmUrl from "sone/sone.wasm?url";
 import { transform } from "sucrase";
 import { transformCode } from "./execute";
 
-// Point CanvasKit at the bundled wasm before the first render.
+// Point Sone at the bundled wasm before the first render.
 configureSkia({ wasmFile: wasmUrl });
 
 // Auto-register a default sans font so the editor renders out of the box —
-// CanvasKit has no system fonts. jsDelivr serves the google/fonts TTF with
-// CORS; this build parses TTF/OTF/WOFF (not woff2), so a variable TTF is used
-// to get the full weight range. Registered first, it also backs the generic
+// Sone uses no system fonts. jsDelivr serves the google/fonts TTF with CORS, and
+// a variable font gives the full weight range. Registered first, it also backs the generic
 // `sans-serif` family that untyped text falls back to.
 const DEFAULT_FONT_NAME = "Inter";
 const DEFAULT_FONT_URL =
