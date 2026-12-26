@@ -7,7 +7,11 @@ use std::{
     ptr,
 };
 
+// Part of the ICU that Skia is built with. On Windows, rust-skia keeps ICU's
+// version in the names, so they cannot clash with the system's own ICU. The
+// number changes with `U_ICU_VERSION_MAJOR_NUM` when Skia is updated.
 extern "C" {
+    #[cfg_attr(windows, link_name = "ubrk_open_78")]
     fn ubrk_open(
         kind: i32,
         locale: *const c_char,
@@ -15,7 +19,9 @@ extern "C" {
         length: i32,
         status: *mut i32,
     ) -> *mut c_void;
+    #[cfg_attr(windows, link_name = "ubrk_setText_78")]
     fn ubrk_setText(iterator: *mut c_void, text: *const u16, length: i32, status: *mut i32);
+    #[cfg_attr(windows, link_name = "ubrk_next_78")]
     fn ubrk_next(iterator: *mut c_void) -> i32;
 }
 
@@ -28,6 +34,10 @@ const NOT_LAST: &str = "([«$#@";
 
 /// Byte offsets of each boundary after the start, ending with the length.
 fn icu(kind: usize, text: &str) -> Vec<usize> {
+    // Shaping loads ICU's data on Windows, and empty text is never shaped.
+    if text.is_empty() {
+        return Vec::new();
+    }
     thread_local! {
         static ITERATORS: [Cell<*mut c_void>; 2] =
             const { [Cell::new(ptr::null_mut()), Cell::new(ptr::null_mut())] };

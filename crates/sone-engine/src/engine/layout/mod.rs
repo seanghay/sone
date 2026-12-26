@@ -490,21 +490,13 @@ impl TextLayout {
     fn size(&self, text: &Text, space: Space) -> (f32, f32) {
         let turned = matches!(text.options.orientation, 90 | 270);
         let limit = if turned { None } else { space.width };
-        let width = self.paragraphs.iter().fold(0f32, |w, p| w.max(p.width));
-        let height = self.paragraphs.iter().map(|p| p.height).sum();
+        let (width, height) = text::measure(&self.paragraphs);
         let width = limit.map_or(width, |limit| width.min(limit));
         if turned {
             (height, width)
         } else {
             (width, height)
         }
-    }
-
-    fn measure(&self) -> (f32, f32) {
-        (
-            self.paragraphs.iter().fold(0f32, |w, p| w.max(p.width)),
-            self.paragraphs.iter().map(|p| p.height).sum(),
-        )
     }
 }
 
@@ -526,35 +518,59 @@ fn fit(
             style,
         })
     };
-    let natural = at(text.style.clone())?;
-    if !options.autofit {
-        return Ok(natural);
-    }
+    let Some(autofit) = options.autofit else {
+        return at(text.style.clone());
+    };
+    let size = autofit.clamp(text.style.font.size);
+    let mut at = |size: f32| {
+        at(if size == text.style.font.size {
+            text.style.clone()
+        } else {
+            Rc::new(text.style.resized(&node.props, size))
+        })
+    };
+    let natural = at(size)?;
     let limit = match (options.nowrap, space.width, space.height) {
         (true, Some(width), _) => width,
         (false, _, Some(height)) if fixed => height,
         _ => return Ok(natural),
     };
     let measure = |layout: &TextLayout| {
-        let (width, height) = layout.measure();
+        let (width, height) = text::measure(&layout.paragraphs);
         if options.nowrap {
             width
         } else {
             height
         }
     };
+    // Text cut to one line always fits, so size it by all of its words. A line
+    // limit does the same once there is a minimum size to cut at instead.
+    let whole = options.nowrap || autofit.min.is_some();
+    let cut = |layout: &TextLayout| whole && layout.paragraphs.iter().any(|p| p.truncated);
     // The box was sized around the text, so there is nothing to fit.
-    if (measure(&natural) - limit).abs() < 0.01 {
+    if (measure(&natural) - limit).abs() < 0.01 && !cut(&natural) {
         return Ok(natural);
     }
 
-    let size = text.style.font.size;
-    let fits = |layout: &TextLayout| measure(layout) <= limit + 0.01;
-    let mut high = if fits(&natural) { 200. } else { size };
-    let (mut low, mut best) = (1f32, None);
+    let fits = |layout: &TextLayout| measure(layout) <= limit + 0.01 && !cut(layout);
+    let mut high = size;
+    if fits(&natural) {
+        high = 200f32.max(size);
+        if let Some(max) = autofit.max {
+            let largest = at(max)?;
+            if fits(&largest) {
+                return Ok(largest);
+            }
+            high = max;
+        }
+    }
+    let (mut low, mut best) = (autofit.min.unwrap_or(1.), None);
     while high - low > 1. {
         let middle = ((low + high) / 2.).floor();
-        let layout = at(Rc::new(text.style.resized(&node.props, middle)))?;
+        if middle <= low {
+            break;
+        }
+        let layout = at(middle)?;
         if fits(&layout) {
             low = middle;
             best = Some(layout);
@@ -562,7 +578,11 @@ fn fit(
             high = middle;
         }
     }
-    Ok(best.unwrap_or(natural))
+    match (best, autofit.min) {
+        (Some(best), _) => Ok(best),
+        (None, Some(min)) => at(min),
+        (None, None) => Ok(natural),
+    }
 }
 
 pub struct Children<'a>(std::slice::Iter<'a, NodeId>);

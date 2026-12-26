@@ -136,7 +136,10 @@ declare module "sone" {
     indent(value: number): TextNode;
     textOverflow(value: "clip" | "ellipsis"): TextNode;
     lineBreak(value: "greedy" | "knuth-plass"): TextNode;
+    paragraphSpacing(value: number): TextNode;
     autofit(value?: boolean): TextNode;
+    minSize(value: number): TextNode;
+    maxSize(value: number): TextNode;
   }
   export interface PhotoNode extends LayoutMethods<PhotoNode> {
     readonly type: "photo";

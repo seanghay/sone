@@ -32,29 +32,36 @@ Text("Long subject line that should never wrap.")
 
 ## Autofit — scale to fill
 
-For hero titles or card titles with variable content but a fixed visual size, `.autofit()` shrinks the font size until the text fits:
+For hero titles or card titles with variable content but a fixed visual size, `.autofit()` scales the font size up or down until the text fills its box:
 
 ```ts
-// Fit on a single line within available width
+// Fill the width with a single line
 Text("Auto-sizing hero title")
   .autofit()
   .nowrap()
-  .maxWidth(640)
-  .size(96)        // upper bound — actual size shrinks if needed
+  .width(640)
   .weight("bold")
 ```
 
 ```ts
-// Fit inside a fixed-height box (multi-line allowed)
-Column(
-  Text("Could be short or very long depending on the data...")
-    .autofit()
-    .size(48)      // upper bound
-    .maxWidth(400),
-).height(200)
+// Fill a box of a fixed height, on as many lines as it takes
+Text("Could be short or very long depending on the data...")
+  .autofit()
+  .width(400)
+  .height(200)
 ```
 
-The `size(...)` you set is the **maximum** — autofit only ever shrinks down. Pair with `maxWidth` and `nowrap` for single-line headlines, or `maxWidth` and a parent height for multi-line bounded boxes.
+Add `.minSize()` and `.maxSize()` to keep the size within limits, in pixels:
+
+```ts
+Text(title)
+  .autofit().minSize(14).maxSize(48)
+  .nowrap()
+  .textOverflow("ellipsis")
+  .width(640)
+```
+
+Short titles stop growing at 48px and long ones stop shrinking at 14px. With `textOverflow("ellipsis")`, a title that is still too long at the minimum ends in `…`.
 
 ## When to use what
 
@@ -62,11 +69,11 @@ The `size(...)` you set is the **maximum** — autofit only ever shrinks down. P
 | --- | --- |
 | Cap a paragraph to N lines with `…` | `.maxLines(n).textOverflow("ellipsis")` |
 | Single-line ellipsis on a title | `.nowrap().textOverflow("ellipsis").maxWidth(W)` |
-| Hero title that resizes to fit width | `.autofit().nowrap().maxWidth(W).size(MAX)` |
-| Fit varying content into a fixed box | `.autofit().maxWidth(W).size(MAX)` inside a sized parent |
+| Hero title that resizes to fit width | `.autofit().maxSize(MAX).nowrap().width(W)` |
+| Fit varying content into a fixed box | `.autofit().maxSize(MAX).width(W).height(H)` |
 
 ## Edge cases
 
 - **Mixed-script text**: ellipsis is added in the paragraph's base direction; for RTL paragraphs it appears on the left.
-- **Very small `maxWidth`**: `autofit` has a sensible minimum (~6px). Below that, text is rendered at the floor and may still overflow.
+- **Text that never fits**: with a `minSize`, text that is still too large at that size overflows its box unless you add `textOverflow("ellipsis")`.
 - **`maxLines` + `maxWidth`**: Sone counts wrapped lines, so reducing `maxWidth` increases the line count. Combine intentionally.

@@ -10,6 +10,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 - Every output format in browsers and edge runtimes, through WebAssembly.
 - Prebuilt native engines for macOS (arm64, x64), Windows (x64) and Linux with glibc (arm64, x64).
+- `.minSize()` and `.maxSize()` limit the font size `.autofit()` picks, and `.paragraphSpacing()` adds space between paragraphs.
 - `configureSkia()` to choose an engine or say where `sone.wasm` is, and `getSkia()` for drawing by hand.
 - `SoneCanvas` and `SonePath`, and the `ExportOptions`, `OutputFormat` and `FontSource` types.
 
@@ -30,6 +31,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 ### Fixed
 
+- `.autofit()` with `.nowrap()` and an ellipsis shrinks the text instead of showing a very large `…`.
 - A table with `spacing` no longer fails when a row contains an empty child.
 
 ### Security

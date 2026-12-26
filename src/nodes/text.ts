@@ -86,6 +86,8 @@ export interface TextProps extends SpanProps, LayoutProps {
   textOverflow?: "clip" | "ellipsis";
   /** line height multiplier @example 1.5 = 150% */
   lineHeight?: number;
+  /** space between paragraphs, which newlines separate, in pixels */
+  paragraphSpacing?: number;
   /** first line indent in pixels */
   indentSize?: number;
   /** subsequent lines indent */
@@ -104,7 +106,12 @@ export interface TextProps extends SpanProps, LayoutProps {
    */
   textWrap?: "wrap" | "balance";
 
+  /** scale the font to fill the box: its width with `nowrap`, else its height */
   autofit?: boolean;
+  /** smallest font size `autofit` may choose, in pixels */
+  minSize?: number;
+  /** largest font size `autofit` may choose, in pixels */
+  maxSize?: number;
 
   /**
    * Base paragraph direction for bidirectional text rendering.
@@ -199,12 +206,15 @@ export interface TextPropsBuilder<T>
   lineBreak(value: NonUndefined<TextProps["lineBreak"]>): T;
   textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T;
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
+  paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
   align(value: NonUndefined<TextProps["align"]>): T;
   indent(value: NonUndefined<TextProps["indentSize"]>): T;
   hangingIndent(value: NonUndefined<TextProps["hangingIndentSize"]>): T;
   tabStops(...values: number[]): T;
   tabLeader(char: NonUndefined<TextProps["tabLeader"]>): T;
   autofit(value?: NonUndefined<TextProps["autofit"]>): T;
+  minSize(value: NonUndefined<TextProps["minSize"]>): T;
+  maxSize(value: NonUndefined<TextProps["maxSize"]>): T;
   orientation(value: 0 | 90 | 180 | 270): T;
   clipImage(value: PhotoNode): T;
   baseDir(value: NonUndefined<TextProps["baseDir"]>): T;
@@ -232,6 +242,7 @@ export interface TextDefaultPropsBuilder<T>
   lineBreak(value: NonUndefined<TextProps["lineBreak"]>): T;
   textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T;
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
+  paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
   align(value: NonUndefined<TextProps["align"]>): T;
   indent(value: NonUndefined<TextProps["indentSize"]>): T;
 }
@@ -351,6 +362,14 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
       props.autofit = value ?? true;
       return this as unknown as T;
     },
+    minSize(value) {
+      props.minSize = value;
+      return this as unknown as T;
+    },
+    maxSize(value) {
+      props.maxSize = value;
+      return this as unknown as T;
+    },
     wrap(value?: boolean): T {
       props.nowrap = !value;
       return this as unknown as T;
@@ -365,6 +384,10 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
     },
     lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T {
       props.lineHeight = value;
+      return this as unknown as T;
+    },
+    paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T {
+      props.paragraphSpacing = value;
       return this as unknown as T;
     },
     align(value: NonUndefined<TextProps["align"]>): T {
@@ -447,6 +470,10 @@ function textDefaultPropsBuilder<T>(
     },
     lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T {
       props.lineHeight = value;
+      return this as unknown as T;
+    },
+    paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T {
+      props.paragraphSpacing = value;
       return this as unknown as T;
     },
     align(value: NonUndefined<TextProps["align"]>): T {

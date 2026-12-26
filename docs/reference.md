@@ -170,10 +170,12 @@ Text("Hello ", Span("world").color("blue").weight("bold")).size(16)
 | `align(v)` | `"left"` `"right"` `"center"` `"justify"`. |
 | `letterSpacing(v)` | Letter spacing in pixels. |
 | `wordSpacing(v)` | Word spacing in pixels. |
+| `paragraphSpacing(v)` | Space between paragraphs in pixels. Newlines separate paragraphs, and blank lines add no extra space. |
 | `indent(v)` | First-line indent in pixels. |
 | `tabStops(...v)` | Tab stop x-positions in pixels. Use `\t` in content to snap. |
 | `tabLeader(v)` | Character to fill tab gaps (e.g. `"."` for dot leader, `"-"` for dash). |
-| `autofit(v?)` | Scale font size to fill available height. Combined with `nowrap()`, shrinks/grows to fill available width on a single line. |
+| `autofit(v?)` | Scale the font size up or down to fill the box: its height, or with `nowrap()` its width on a single line. |
+| `minSize(v)` / `maxSize(v)` | Limits for `autofit` in pixels, such as `.autofit().minSize(12).maxSize(48)`. |
 | `orientation(v)` | Rotation: `0` `90` `180` `270`. Layout footprint swaps at 90°/270°. |
 | `underline(v?)` | Underline thickness. |
 | `lineThrough(v?)` | Strikethrough thickness. |

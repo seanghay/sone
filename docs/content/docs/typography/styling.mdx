@@ -35,6 +35,20 @@ Text("Body copy")
 | `letterSpacing(v)` | Pixels. |
 | `wordSpacing(v)` | Pixels. |
 | `indent(v)` | First-line indent in pixels. |
+| `paragraphSpacing(v)` | Pixels between paragraphs, which newlines separate. |
+
+## Paragraphs
+
+A newline starts a new paragraph. `.paragraphSpacing()` adds space between them, with none before the first or after the last:
+
+```ts
+Text("First paragraph.\n\nSecond paragraph.")
+  .size(14)
+  .lineHeight(1.5)
+  .paragraphSpacing(12)
+```
+
+A blank line adds no height of its own, so one newline and two look the same.
 
 ## Decorations
 
@@ -71,7 +85,7 @@ Text("Big bold")
   .nowrap()               // single-line, fit by width
 ```
 
-`.autofit()` scales font size up or down to fill the available height. Combined with `.nowrap()` it scales to fit a single line within the available width — perfect for hero titles in fixed boxes.
+`.autofit()` scales font size up or down to fill the available height. Combined with `.nowrap()` it scales to fit a single line within the available width — perfect for hero titles in fixed boxes. Limit the size with `.autofit().minSize(12).maxSize(48)`.
 
 ## Color gradients
 

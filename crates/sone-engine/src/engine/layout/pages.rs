@@ -52,14 +52,23 @@ impl Pages {
             if let Some(text) = &child.text {
                 // Between lines, so none is cut in half.
                 let mut line_top = top + child.padding.top + child.border.top;
-                for line in text.paragraphs.iter().flat_map(|p| &p.lines) {
-                    let line_bottom = line_top + line.height;
-                    if line_bottom > self.end {
-                        self.break_at(line_top.floor());
-                        // A line can be taller than a page.
-                        self.reach(line_bottom);
+                for paragraph in &text.paragraphs {
+                    // Break where the page ends if that is inside the space above
+                    // a paragraph: there may be other content beside it.
+                    let gap = line_top..line_top + paragraph.space_before;
+                    if gap.contains(&self.end) {
+                        self.break_at(self.end);
                     }
-                    line_top = line_bottom;
+                    line_top = gap.end;
+                    for line in &paragraph.lines {
+                        let line_bottom = line_top + line.height;
+                        if line_bottom > self.end {
+                            self.break_at(line_top.floor());
+                            // A line can be taller than a page.
+                            self.reach(line_bottom);
+                        }
+                        line_top = line_bottom;
+                    }
                 }
             } else if rule == Some("avoid") || child.node.kind.is_leaf() {
                 if top >= self.end {

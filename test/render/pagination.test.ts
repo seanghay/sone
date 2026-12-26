@@ -75,3 +75,14 @@ test("auto-sized canvas width includes margins when width is omitted", async () 
   expect(pages).toHaveLength(1);
   expect(pages[0].width).toBe(144);
 });
+
+test("a page starts at text that begins past the end of the last one", async () => {
+  const text = Text("After").font("GeistMono").size(20).lineHeight(1);
+  const pages = await renderPages(Column(block("A", 90), text).gap(30), {
+    pageHeight: 100,
+    lastPageHeight: "content",
+  });
+
+  // No leftover of the gap above the text.
+  expect(pages.map((page) => page.height)).toEqual([100, 20]);
+});

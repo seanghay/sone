@@ -285,6 +285,30 @@ pub enum Direction {
     Auto,
 }
 
+/// Font sizes autofit may choose from. Without a bound the engine has its own.
+#[derive(Clone, Copy)]
+pub struct Autofit {
+    pub min: Option<f32>,
+    pub max: Option<f32>,
+}
+
+impl Autofit {
+    fn new(props: &Props) -> Option<Self> {
+        let bound = |key| props.num(key).map(|size| size.max(1.));
+        let (min, max) = (bound("minSize"), bound("maxSize"));
+        props.flag("autofit").then_some(Self {
+            min,
+            // As in CSS `clamp()`, the minimum wins over a smaller maximum.
+            max: max.map(|max| max.max(min.unwrap_or(max))),
+        })
+    }
+
+    pub fn clamp(&self, size: f32) -> f32 {
+        let size = self.max.map_or(size, |max| size.min(max));
+        self.min.map_or(size, |min| size.max(min))
+    }
+}
+
 /// Paragraph-level settings of a text node.
 pub struct TextOptions {
     pub nowrap: bool,
@@ -300,7 +324,9 @@ pub struct TextOptions {
     pub tab_leader: String,
     pub align: TextAlign,
     pub direction: Direction,
-    pub autofit: bool,
+    pub autofit: Option<Autofit>,
+    /// Space between paragraphs, in pixels.
+    pub paragraph_spacing: f32,
     pub orientation: i32,
     /// Offset text by the node's padding (the default for text nodes).
     pub inset: bool,
@@ -331,7 +357,8 @@ impl TextOptions {
                 Some("auto") => Direction::Auto,
                 _ => Direction::Ltr,
             },
-            autofit: props.flag("autofit"),
+            autofit: Autofit::new(props),
+            paragraph_spacing: props.num("paragraphSpacing").unwrap_or(0.),
             orientation: props.num("orientation").unwrap_or(0.) as i32,
             inset: props.str("boxSizing") == Some("content-box"),
         }

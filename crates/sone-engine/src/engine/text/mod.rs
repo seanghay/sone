@@ -65,6 +65,16 @@ pub struct Paragraph {
     pub height: f32,
     pub lines: Vec<Line>,
     pub rtl: bool,
+    pub space_before: f32,
+    /// Whether text was left out to stay within a line limit or width.
+    pub truncated: bool,
+}
+
+/// Width and height of paragraphs with the space between them.
+pub fn measure(paragraphs: &[Paragraph]) -> (f32, f32) {
+    let width = paragraphs.iter().fold(0f32, |w, p| w.max(p.width));
+    let height: f32 = paragraphs.iter().map(|p| p.space_before + p.height).sum();
+    (width, height.max(0.))
 }
 
 /// A span's text within one paragraph, shaped as a whole.
@@ -125,7 +135,7 @@ pub fn layout(
         Direction::Auto => starts_rtl(text.spans.iter().map(|s| s.text.as_str())),
     };
 
-    blocks
+    let mut paragraphs = blocks
         .into_iter()
         .map(|block| {
             let mut pieces = Vec::with_capacity(block.len());
@@ -150,10 +160,20 @@ pub fn layout(
                 pieces,
             };
             let mut lines = breaker.lines(max_width)?;
-            breaker.truncate(&mut lines, max_width)?;
-            Ok(finish(lines, options, rtl))
+            let truncated = breaker.truncate(&mut lines, max_width)?;
+            Ok(Paragraph {
+                truncated,
+                ..finish(lines, options, rtl)
+            })
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+
+    // Blank lines have no height, so they get no space either. That way one or
+    // two newlines between paragraphs look the same.
+    for paragraph in paragraphs.iter_mut().filter(|p| p.height > 0.).skip(1) {
+        paragraph.space_before = options.paragraph_spacing;
+    }
+    Ok(paragraphs)
 }
 
 impl Breaker<'_> {
@@ -449,7 +469,8 @@ impl Breaker<'_> {
         }
     }
 
-    fn truncate(&mut self, lines: &mut Vec<Line>, max_width: f32) -> Result<()> {
+    /// Returns whether anything was left out.
+    fn truncate(&mut self, lines: &mut Vec<Line>, max_width: f32) -> Result<bool> {
         let options = self.options;
         let hidden = options.max_lines.is_some_and(|max| lines.len() > max);
         if let Some(max) = options.max_lines {
@@ -457,19 +478,19 @@ impl Breaker<'_> {
         }
         let index = lines.len().saturating_sub(1);
         let Some(line) = lines.last_mut() else {
-            return Ok(());
+            return Ok(hidden);
         };
         let available = max_width - options.line_indent(index);
         let width: f32 = line.segments.iter().map(|s| s.width).sum();
         let overflows = options.nowrap && width > available + EPSILON;
         if !options.ellipsis || !max_width.is_finite() || !(hidden || overflows) {
-            return Ok(());
+            return Ok(hidden);
         }
 
         const ELLIPSIS: &str = "…";
         let segments = &mut line.segments;
         let Some(mut ellipsis) = segments.iter().rfind(|s| !s.tab).cloned() else {
-            return Ok(());
+            return Ok(true);
         };
         let shape = self.fonts.shape(&ellipsis.style.font, ELLIPSIS)?;
         ellipsis.text = ELLIPSIS.into();
@@ -483,11 +504,11 @@ impl Breaker<'_> {
             let spare = available - ellipsis.width - width;
             if spare >= -EPSILON {
                 segments.push(ellipsis);
-                return Ok(());
+                return Ok(true);
             }
             let Some(tail) = segments.pop() else {
                 // Not even the ellipsis fits.
-                return Ok(());
+                return Ok(true);
             };
             let Some((piece, start, end)) = tail.source else {
                 continue;
@@ -541,6 +562,8 @@ fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
         height,
         lines,
         rtl,
+        space_before: 0.,
+        truncated: false,
     }
 }
 
@@ -609,6 +632,7 @@ pub fn place<'a>(
     let mut top = frame.y;
     let mut out = Vec::with_capacity(paragraphs.len());
     for paragraph in paragraphs {
+        top += paragraph.space_before;
         let width = frame.width(paragraph);
         let mut lines = Vec::with_capacity(paragraph.lines.len());
         for (index, line) in paragraph.lines.iter().enumerate() {
