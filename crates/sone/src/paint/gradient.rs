@@ -180,6 +180,19 @@ impl Gradient {
         (area.center() - reach, area.center() + reach)
     }
 
+    pub fn is_repeating(&self) -> bool {
+        self.repeating
+    }
+
+    pub fn is_radial(&self) -> bool {
+        matches!(self.shape, Shape::Radial { .. })
+    }
+
+    /// Whether SVG has gradients of this shape.
+    pub fn is_vector(&self) -> bool {
+        !matches!(self.shape, Shape::Conic { .. })
+    }
+
     pub fn shader(&self, area: Rect) -> Option<Shader> {
         if area.is_empty() {
             return None;

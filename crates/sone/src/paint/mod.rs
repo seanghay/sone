@@ -1,38 +1,78 @@
 //! Painting a laid out document.
+pub mod border;
+pub mod effect;
 pub mod export;
 pub mod filter;
 pub mod gradient;
 pub mod images;
+pub mod layer;
 pub mod shape;
 pub mod stream;
+pub mod svg;
 
 use skia_safe::{
     canvas::{SaveLayerRec, SrcRectConstraint},
-    dash_path_effect, image_filters,
+    corner_path_effect, dash_path_effect, discrete_path_effect, image_filters,
     paint::{Cap, Join, Style as PaintStyle},
+    trim_path_effect,
     utils::parse_path,
     BlendMode, Canvas, ClipOp, Color4f, CubicResampler, FilterMode, Image, MipmapMode, Paint, Path,
-    PathBuilder, PathFillType, Point, Rect, SamplingOptions, TileMode,
+    PathBuilder, PathEffect, PathFillType, Picture, PictureRecorder, Point, Rect, SamplingOptions,
+    TileMode,
 };
 
 use crate::{
     css,
-    css::{color, shadow::Shadow},
-    doc::{Background, Fill, Kind, Node, Props, Text},
+    css::{color, length::Position, shadow::Shadow},
+    doc::{Fill, Kind, Node, Props, Text},
     error::Result,
     layout::table::Table,
     layout::{Boxed, TextLayout},
-    paint::{gradient::Gradient, shape::Sides},
+    paint::{
+        border::{Border, Line, Look},
+        gradient::Gradient,
+        layer::{Image as Background, Layer},
+        shape::Sides,
+        svg::{Brush, Mark},
+    },
     text::fonts::Fonts,
     text::{place, Frame, Placed},
 };
 
 const BLACK: Color4f = Color4f::new(0., 0., 0., 1.);
 
+/// Something recorded, to export as often as needed.
+#[derive(Clone)]
+pub struct Drawing {
+    pub picture: Picture,
+    /// The same for SVG, when that needs to be drawn in another way.
+    pub svg: Option<Picture>,
+}
+
+impl Drawing {
+    pub fn version(&self, svg: bool) -> &Picture {
+        self.svg.as_ref().filter(|_| svg).unwrap_or(&self.picture)
+    }
+}
+
+pub fn record(bounds: Rect, draw: impl FnOnce(&Canvas) -> Result<()>) -> Result<Picture> {
+    let mut recorder = PictureRecorder::new();
+    draw(recorder.begin_recording(bounds, false))?;
+    recorder
+        .finish_recording_as_picture(None)
+        .ok_or_else(|| "Failed to record.".into())
+}
+
 pub struct Painter<'a> {
     pub canvas: &'a Canvas,
     pub fonts: &'a mut Fonts,
     pub images: &'a [Image],
+    /// Draw for SVG: see `svg.rs`.
+    svg: bool,
+    /// How many marks there are.
+    marks: u32,
+    /// Whether anything was drawn that SVG needs in another way.
+    pub layered: bool,
 }
 
 fn fill(color: Color4f) -> Paint {
@@ -54,13 +94,6 @@ fn faded(mut paint: Paint, alpha: f32) -> Paint {
     paint
 }
 
-fn gradient(gradient: &Gradient, area: Rect) -> Option<Paint> {
-    let shader = gradient.shader(area)?;
-    let mut paint = fill(BLACK);
-    paint.set_shader(shader);
-    Some(paint)
-}
-
 fn shadow(shadow: &Shadow, color: Color4f) -> Paint {
     // CSS gives a blur radius, which is twice the sigma.
     let sigma = shadow.blur / 2.;
@@ -76,12 +109,16 @@ fn shadow(shadow: &Shadow, color: Color4f) -> Paint {
     paint
 }
 
-fn svg_path(source: &str) -> Path {
-    parse_path::from_svg(source).unwrap_or_default()
+/// What is in a rectangle but not in a path.
+fn around(area: Rect, hole: &Path) -> Path {
+    let mut path = PathBuilder::new();
+    path.add_rect(area, None, None);
+    path.add_path(hole, None);
+    path.detach().with_fill_type(PathFillType::EvenOdd)
 }
 
-fn border_color(props: &Props) -> Result<Color4f> {
-    Ok(props.color("borderColor")?.unwrap_or(BLACK))
+fn svg_path(source: &str) -> Path {
+    parse_path::from_svg(source).unwrap_or_default()
 }
 
 /// How to read pixels when an image is drawn `scale` times its size.
@@ -92,6 +129,19 @@ fn sampling(props: &Props, scale: f32) -> SamplingOptions {
         CubicResampler::mitchell().into()
     } else {
         SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
+    }
+}
+
+impl<'a> Painter<'a> {
+    pub fn new(canvas: &'a Canvas, fonts: &'a mut Fonts, images: &'a [Image], svg: bool) -> Self {
+        Self {
+            canvas,
+            fonts,
+            images,
+            svg,
+            marks: 0,
+            layered: false,
+        }
     }
 }
 
@@ -109,106 +159,95 @@ impl Painter<'_> {
     }
 
     fn node(&mut self, item: &Boxed, x: f32, y: f32) -> Result<()> {
-        self.scoped(|p| {
-            let node = &*item.node;
-            let area = Rect::from_xywh(x, y, item.width, item.height);
-            p.transform(&node.props, area)?;
-            match (node.kind, &node.text, &item.text) {
-                (Kind::Text, Some(text), Some(layout)) => {
-                    p.decorate(item, area)?;
-                    return p.text(item, text, layout, area);
-                }
-                (Kind::Photo, ..) => return p.photo(node, Some(item), area),
-                (Kind::Path, ..) => {
-                    p.decorate(item, area)?;
-                    return p.path(&node.props, area);
-                }
-                _ => p.decorate(item, area)?,
-            }
-            if let (Kind::ClipGroup, Some(clip)) = (node.kind, node.props.str("clipPath")) {
-                p.clip(&svg_path(clip), area);
-            }
-            for child in &item.children {
-                p.node(child, x + child.x, y + child.y)?;
-            }
-            if let Some(table) = &item.table {
-                p.separators(&node.props, table, area)?;
-            }
-            Ok(())
-        })
+        let area = Rect::from_xywh(x, y, item.width, item.height);
+        self.group(&item.node, area, |p| p.content(item, area))
     }
 
-    fn transform(&mut self, props: &Props, area: Rect) -> Result<()> {
-        let canvas = self.canvas;
-        // A layer composites the node as a group, but costs an offscreen
-        // buffer, so it is only opened when something needs it.
-        let opacity = props.num("opacity").unwrap_or(1.);
-        let filters = props.list("filters");
-        if opacity < 1. || !filters.is_empty() {
-            let mut paint = faded(fill(BLACK), opacity);
-            paint.set_image_filter(filter::parse(filters.iter().filter_map(|f| f.as_str()))?);
-            canvas.save_layer(&SaveLayerRec::default().paint(&paint));
+    fn content(&mut self, item: &Boxed, area: Rect) -> Result<()> {
+        let node = &*item.node;
+        match (node.kind, &node.text, &item.text) {
+            (Kind::Text, Some(text), Some(layout)) => {
+                self.decorate(item, area)?;
+                self.text(item, text, layout, area)?;
+            }
+            (Kind::Photo, ..) => self.photo(node, Some(item), area, true)?,
+            (Kind::Path, ..) => {
+                self.decorate(item, area)?;
+                self.path(&node.props, area)?;
+            }
+            (Kind::ClipGroup, ..) => {
+                self.decorate(item, area)?;
+                self.scoped(|p| {
+                    if let Some(clip) = &node.clip {
+                        p.clip(&clip.path((item.width, item.height)), area, true);
+                    }
+                    p.children(item, area)
+                })?;
+            }
+            _ => {
+                self.decorate(item, area)?;
+                self.children(item, area)?;
+                if let Some(table) = &item.table {
+                    self.separators(node, table, area);
+                }
+            }
         }
-        let shift = |key, size| props.length(key).map_or(0., |length| length.at(size));
-        canvas.translate((
-            shift("translateX", area.width()),
-            shift("translateY", area.height()),
-        ));
-        let center = area.center();
-        if let Some(degrees) = props.num("rotation").filter(|r| *r != 0.) {
-            canvas.rotate(degrees, Some(center));
-        }
-        if let [sx, sy] = props.nums("scale")[..] {
-            canvas.translate(center);
-            canvas.scale((sx, sy));
-            canvas.translate(-center);
+        let outline = node.effects.as_ref().and_then(|e| e.outline.as_ref());
+        if let Some(outline) = outline {
+            Border {
+                props: &node.props,
+                area,
+                outset: outline.offset + outline.width,
+                widths: [outline.width; 4],
+                look: outline.look,
+                may_cut: node.kind != Kind::Photo,
+            }
+            .draw(self.canvas);
         }
         Ok(())
     }
 
+    fn children(&mut self, item: &Boxed, area: Rect) -> Result<()> {
+        let mut children: Vec<_> = item.children.iter().collect();
+        // Sorting keeps the order of those that are equal.
+        children.sort_by(|a, b| a.node.z_index.total_cmp(&b.node.z_index));
+        children
+            .into_iter()
+            .try_for_each(|child| self.node(child, area.left + child.x, area.top + child.y))
+    }
+
     /// Clip to a path given relative to the top left of `area`.
-    fn clip(&mut self, path: &Path, area: Rect) {
+    fn clip(&mut self, path: &Path, area: Rect, smooth: bool) {
         let path = path.with_offset((area.left, area.top));
-        self.canvas.clip_path(&path, ClipOp::Intersect, true);
+        self.canvas.clip_path(&path, ClipOp::Intersect, smooth);
     }
 
     /// Shadows, backgrounds and border.
     fn decorate(&mut self, item: &Boxed, area: Rect) -> Result<()> {
         let node = &*item.node;
         let bordered = has_border(item);
-        if node.background.is_none() && !bordered && node.shadows.is_empty() {
+        if node.background.is_empty() && !bordered && node.shadows.is_empty() {
             return Ok(());
         }
         let outline = shape::outline(&node.props, item.width, item.height, true);
         let placed = outline.with_offset((area.left, area.top));
-        let solid = |b: &Background| matches!(b, Background::Color(color) if color.a >= 1.);
-        let opaque = node.background.iter().flatten().any(solid);
+        let opaque = node.background.iter().any(Layer::is_opaque);
         self.shadows(node, &placed, area, opaque);
-        if let Some(backgrounds) = &node.background {
+        if !node.background.is_empty() {
+            let inner = Rect::new(
+                area.left + item.border.left,
+                area.top + item.border.top,
+                area.right - item.border.right,
+                area.bottom - item.border.bottom,
+            );
             self.scoped(|p| {
                 p.canvas.clip_path(&placed, ClipOp::Intersect, true);
-                for background in backgrounds {
-                    match background {
-                        Background::Color(color) => {
-                            p.canvas.draw_rect(area, &fill(*color));
-                        }
-                        Background::Gradient(value) => {
-                            if let Some(paint) = gradient(value, area) {
-                                p.canvas.draw_rect(area, &paint);
-                            }
-                        }
-                        Background::Photo(photo) => p.scoped(|p| {
-                            p.transform(&photo.props, area)?;
-                            p.photo(photo, None, area)
-                        })?,
-                    }
-                }
-                Ok(())
+                p.layers(&node.background, area, inner)
             })?;
         }
         self.inset_shadows(item, area);
         if bordered {
-            self.border(item, &node.props, &outline, area)?;
+            self.border(item, area, true);
         }
         Ok(())
     }
@@ -221,20 +260,42 @@ impl Painter<'_> {
         if shadows.clone().next().is_none() {
             return;
         }
+        self.layered = true;
         self.canvas.save();
-        if !opaque {
+        if !opaque && self.svg {
+            // SVG can only clip to the inside of something.
+            let everything = Rect::from(self.canvas.device_clip_bounds().unwrap_or_default());
+            let everything = match self.canvas.local_to_device_as_3x3().invert() {
+                Some(back) => back.map_rect(everything).0,
+                None => area,
+            };
+            self.canvas
+                .clip_path(&around(everything, placed), ClipOp::Intersect, true);
+        } else if !opaque {
             self.canvas.clip_path(placed, ClipOp::Difference, true);
         }
         for item in shadows {
-            let paint = shadow(item, item.color.unwrap_or(BLACK));
-            if item.spread == 0. {
-                self.canvas.draw_path(placed, &paint);
-                continue;
+            let color = item.color.unwrap_or(BLACK);
+            let grown;
+            let path = match item.spread == 0. {
+                true => placed,
+                false => {
+                    let size = (area.width(), area.height());
+                    let path = shape::grown(&node.props, size, Sides::all(item.spread), true);
+                    grown = path.with_offset((area.left, area.top));
+                    &grown
+                }
+            };
+            if self.svg {
+                let path = path.with_offset(item.offset);
+                // Drawing a path cannot fail.
+                let _ = self.blurred(item.blur / 2., |p| {
+                    p.canvas.draw_path(&path, &fill(color));
+                    Ok(())
+                });
+            } else {
+                self.canvas.draw_path(path, &shadow(item, color));
             }
-            let size = (area.width(), area.height());
-            let path = shape::grown(&node.props, size, Sides::all(item.spread), true);
-            let path = path.with_offset((area.left, area.top));
-            self.canvas.draw_path(&path, &paint);
         }
         self.canvas.restore();
     }
@@ -258,6 +319,7 @@ impl Painter<'_> {
             let path = shape::grown(&node.props, size, sides, true);
             path.with_offset((area.left, area.top))
         };
+        self.layered = true;
         self.canvas.save();
         self.canvas.clip_path(&inner(0.), ClipOp::Intersect, true);
         for shadow in shadows {
@@ -266,11 +328,15 @@ impl Painter<'_> {
             let (x, y) = shadow.offset;
             let reach = shadow.blur * 2. + shadow.spread.abs() + x.abs().max(y.abs()) + 1.;
             let hole = inner(shadow.spread).with_offset(shadow.offset);
-            let mut path = PathBuilder::new();
-            path.add_rect(area.with_outset((reach, reach)), None, None);
-            path.add_path(&hole, None);
-            let path = path.detach().with_fill_type(PathFillType::EvenOdd);
+            let path = around(area.with_outset((reach, reach)), &hole);
             let mut paint = fill(shadow.color.unwrap_or(BLACK));
+            if self.svg {
+                let _ = self.blurred(sigma, |p| {
+                    p.canvas.draw_path(&path, &paint);
+                    Ok(())
+                });
+                continue;
+            }
             if sigma > 0. {
                 paint.set_image_filter(image_filters::blur(
                     (sigma, sigma),
@@ -284,46 +350,52 @@ impl Painter<'_> {
         self.canvas.restore();
     }
 
-    fn border(&mut self, item: &Boxed, props: &Props, outline: &Path, area: Rect) -> Result<()> {
+    fn border(&mut self, item: &Boxed, area: Rect, may_cut: bool) {
         let sides = item.border;
-        let color = border_color(props)?;
-        if sides.left == sides.top && sides.top == sides.right && sides.right == sides.bottom {
-            // Stroke at double width and clip away the outer half, which keeps
-            // the border inside the box and follows its corners.
-            let mut paint = stroke(color, sides.left * 2.);
-            paint.set_stroke_join(Join::Round);
-            let outline = outline.with_offset((area.left, area.top));
-            self.canvas.save();
-            self.canvas.clip_path(&outline, ClipOp::Intersect, true);
-            self.canvas.draw_path(&outline, &paint);
-            self.canvas.restore();
-            return Ok(());
+        Border {
+            props: &item.node.props,
+            area,
+            outset: 0.,
+            widths: [sides.top, sides.right, sides.bottom, sides.left],
+            look: item.node.border,
+            may_cut,
         }
-        let line = |width: f32, from: (f32, f32), to: (f32, f32)| {
-            if width > 0. {
-                let mut paint = stroke(color, width);
-                paint.set_stroke_cap(Cap::Square);
-                self.canvas.draw_line(from, to, &paint);
-            }
-        };
-        let (l, t, r, b) = (area.left, area.top, area.right, area.bottom);
-        let (top, bottom) = (t + sides.top / 2., b - sides.bottom / 2.);
-        let (left, right) = (l + sides.left / 2., r - sides.right / 2.);
-        line(sides.top, (l, top), (r, top));
-        line(sides.bottom, (l, bottom), (r, bottom));
-        line(sides.left, (left, t), (left, b));
-        line(sides.right, (right, t), (right, b));
-        Ok(())
+        .draw(self.canvas);
+    }
+
+    /// A paint that works in this output, from one SVG has no equivalent for.
+    fn pixels(&mut self, paint: Paint, area: Rect) -> Brush {
+        self.layered = true;
+        let pixels = self.svg.then(|| svg::pixels(&paint, area)).flatten();
+        pixels.unwrap_or_else(|| Brush::new(paint))
+    }
+
+    fn gradient(&mut self, value: &Gradient, area: Rect) -> Option<Brush> {
+        let mut paint = fill(BLACK);
+        paint.set_shader(value.shader(area)?);
+        self.layered |= value.is_repeating() || value.is_radial();
+        Some(if !value.is_vector() {
+            self.pixels(paint, area)
+        } else if value.is_repeating() {
+            Brush::repeating(paint)
+        } else {
+            Brush::new(paint)
+        })
+    }
+
+    /// The image of a photo node.
+    fn image(&self, node: &Node) -> Option<Image> {
+        let index = node.props.num("image")?;
+        self.images.get(index as usize).cloned()
     }
 
     /// `item` is the photo's own box, or `None` when it fills another node.
-    fn photo(&mut self, node: &Node, item: Option<&Boxed>, area: Rect) -> Result<()> {
+    /// Edges are `smooth` unless it touches other tiles of a background.
+    fn photo(&mut self, node: &Node, item: Option<&Boxed>, area: Rect, smooth: bool) -> Result<()> {
         let props = &node.props;
-        let image = props.num("image").map(|index| index as usize);
-        let Some(image) = image.and_then(|index| self.images.get(index)) else {
+        let Some(image) = self.image(node) else {
             return Ok(());
         };
-        let image = image.clone();
         let (width, height) = (area.width(), area.height());
         let source = Rect::from_iwh(image.width(), image.height());
         let ratio = source.width() / source.height();
@@ -335,26 +407,30 @@ impl Painter<'_> {
             Some("contain") => (height * ratio, height),
             _ => (width, height),
         };
-        let align = props.num("scaleAlignment").unwrap_or(0.5);
-        let target = Rect::from_xywh(
-            area.left + (width - fitted.0) * align,
-            area.top + (height - fitted.1) * align,
-            fitted.0,
-            fitted.1,
-        );
+        let (x, y) = match props.str("objectPosition") {
+            Some(text) => {
+                let Position { x, y } = Position::parse(text)?;
+                (x.at(width - fitted.0), y.at(height - fitted.1))
+            }
+            None => {
+                let align = props.num("scaleAlignment").unwrap_or(0.5);
+                ((width - fitted.0) * align, (height - fitted.1) * align)
+            }
+        };
+        let target = Rect::from_xywh(area.left + x, area.top + y, fitted.0, fitted.1);
 
         let outline = shape::outline(props, width, height, false);
-        let clip = props.str("clipPath").map(svg_path);
+        let clip = node.clip.as_ref().map(|clip| clip.path((width, height)));
         if item.is_some() {
             let placed = clip.as_ref().unwrap_or(&outline);
             let placed = placed.with_offset((area.left, area.top));
             self.shadows(node, &placed, area, false);
         }
         self.scoped(|p| {
-            p.clip(clip.as_ref().unwrap_or(&outline), area);
-            for background in node.background.iter().flatten() {
-                if let Background::Color(color) = background {
-                    p.canvas.draw_rect(area, &fill(*color));
+            p.clip(clip.as_ref().unwrap_or(&outline), area, smooth);
+            for layer in &node.background {
+                if let Background::Color(color) = layer.image {
+                    p.canvas.draw_rect(area, &fill(color));
                 }
             }
             let flip = |key| if props.flag(key) { -1. } else { 1. };
@@ -366,19 +442,29 @@ impl Painter<'_> {
                 p.canvas.translate(-center);
             }
             let scale = (target.width() / source.width()).max(target.height() / source.height());
+            let mut paint = fill(BLACK);
+            paint.set_anti_alias(smooth);
+            let pixelated = props.str("imageRendering") == Some("pixelated");
+            p.layered |= pixelated;
+            if pixelated && p.svg {
+                p.mark(Mark::Open("style=\"image-rendering:pixelated\""));
+            }
             p.canvas.draw_image_rect_with_sampling_options(
                 &image,
                 Some((&source, SrcRectConstraint::Strict)),
                 target,
                 sampling(props, scale),
-                &fill(BLACK),
+                &paint,
             );
+            if pixelated && p.svg {
+                p.mark(Mark::Close);
+            }
             Ok(())
         })?;
         if let Some(item) = item {
             self.inset_shadows(item, area);
             if has_border(item) {
-                self.border(item, props, &outline, area)?;
+                self.border(item, area, false);
             }
         }
         Ok(())
@@ -400,27 +486,46 @@ impl Painter<'_> {
             self.canvas.translate((-left, -top));
         }
 
+        // Rounding and roughness change the shape, and trimming only the stroke.
+        let round = props.num("roundCorners").and_then(corner_path_effect::new);
+        let rough = match props.nums("roughen")[..] {
+            [amount, segment, seed] if amount > 0. => {
+                discrete_path_effect::new(segment.max(0.1), amount, seed as u32)
+            }
+            _ => None,
+        };
+        let shape = then(round, rough);
+
         if let Some(value) = props.str("fill") {
-            let paint = match color::is_color(value) {
-                true => fill(color::parse(value)?),
+            let mut brush = match color::is_color(value) {
+                true => Brush::new(fill(color::parse(value)?)),
                 false => {
                     let parsed = css::gradients(value)?;
                     let area = Rect::from_wh(size.0, size.1);
                     let first = parsed.get(0).map(Gradient::parse).transpose()?;
-                    let paint = first.and_then(|first| gradient(&first, area));
-                    paint.unwrap_or_else(|| fill(BLACK))
+                    let brush = first.and_then(|first| self.gradient(&first, area));
+                    brush.unwrap_or_else(|| Brush::new(fill(BLACK)))
                 }
             };
-            let paint = faded(paint, props.num("fillOpacity").unwrap_or(1.));
+            let opacity = props.num("fillOpacity").unwrap_or(1.);
+            brush.paint = faded(brush.paint, opacity);
+            brush.paint.set_path_effect(shape.clone());
             let path = match props.str("fillRule") {
                 Some("evenodd") => path.with_fill_type(PathFillType::EvenOdd),
                 _ => path.clone(),
             };
-            self.canvas.draw_path(&path, &paint);
+            self.brushed(&brush, |p| {
+                p.canvas.draw_path(&path, &brush.paint);
+                Ok(())
+            })?;
         }
 
         let width = props.num("strokeWidth").unwrap_or(1.);
-        if let Some(color) = props.str("stroke").filter(|_| width > 0.) {
+        let (from, to) = match props.nums("trim")[..] {
+            [from, to] => (from.clamp(0., 1.), to.clamp(0., 1.)),
+            _ => (0., 1.),
+        };
+        if let Some(color) = props.str("stroke").filter(|_| width > 0. && from < to) {
             let mut paint = stroke(color::parse(color)?, width);
             paint.set_stroke_cap(match props.str("strokeLineCap") {
                 Some("round") => Cap::Round,
@@ -439,10 +544,13 @@ impl Painter<'_> {
             if dash.len() % 2 == 1 {
                 dash.extend_from_within(..);
             }
-            if !dash.is_empty() {
-                let offset = props.num("strokeDashOffset").unwrap_or(0.);
-                paint.set_path_effect(dash_path_effect::new(&dash, offset));
-            }
+            let offset = props.num("strokeDashOffset").unwrap_or(0.);
+            let dash = match dash.is_empty() {
+                true => None,
+                false => dash_path_effect::new(&dash, offset),
+            };
+            let trim = trim_path_effect::new(from, to, None);
+            paint.set_path_effect(then(then(shape, trim), dash));
             self.canvas.draw_path(&path, &paint);
         }
         self.canvas.restore();
@@ -451,11 +559,11 @@ impl Painter<'_> {
 
     /// Lines between table cells, except where a cell spans across them. They
     /// are drawn as one path, which is much cheaper than a line at a time.
-    fn separators(&mut self, props: &Props, table: &Table, area: Rect) -> Result<()> {
-        let width = props.num("borderWidth");
-        let paint = stroke(border_color(props)?, width.unwrap_or(1.));
-        if width == Some(0.) {
-            return Ok(());
+    fn separators(&mut self, node: &Node, table: &Table, area: Rect) {
+        let width = node.props.num("borderWidth");
+        let Look { lines, colors } = node.border;
+        if width == Some(0.) || lines[0] == Line::None {
+            return;
         }
         let shift = width.unwrap_or(0.);
         let mut path = PathBuilder::new();
@@ -496,22 +604,40 @@ impl Painter<'_> {
                 });
             }
         }
-        self.canvas.draw_path(&path.detach(), &paint);
-        Ok(())
+        let path = path.detach();
+        let paint = border::dashes(stroke(colors[0], width.unwrap_or(1.)), lines[0], None);
+        if lines[0] == Line::Double {
+            // Two lines are the edges of a wide one with its middle left out.
+            let line = paint.stroke_width() / 3.;
+            for shift in [-line, line] {
+                let path = path.with_offset((shift, shift));
+                self.canvas.draw_path(&path, &stroke(colors[0], line));
+            }
+            return;
+        }
+        self.canvas.draw_path(&path, &paint);
     }
 
     fn text(&mut self, item: &Boxed, text: &Text, layout: &TextLayout, area: Rect) -> Result<()> {
         let Some(clip) = &text.clip_image else {
             return self.glyphs(item, text, layout, area);
         };
+        self.layered = true;
+        if self.svg {
+            return self.masked(
+                false,
+                |p| p.glyphs(item, text, layout, area),
+                |p| p.photo(clip, None, area, true),
+            );
+        }
         self.scoped(|p| {
             p.canvas.save_layer(&SaveLayerRec::default());
-            p.glyphs(item, text, layout, area)?;
+            p.scoped(|p| p.photo(clip, None, area, true))?;
             // Keep the image only where there are glyphs.
             let mut paint = fill(BLACK);
-            paint.set_blend_mode(BlendMode::SrcATop);
+            paint.set_blend_mode(BlendMode::DstIn);
             p.canvas.save_layer(&SaveLayerRec::default().paint(&paint));
-            p.photo(clip, None, area)
+            p.glyphs(item, text, layout, area)
         })
     }
 
@@ -555,6 +681,14 @@ impl Painter<'_> {
 
         for item in &style.shadows {
             let color = item.color.unwrap_or(BLACK);
+            self.layered = true;
+            if self.svg {
+                self.blurred(item.blur / 2., |p| {
+                    p.canvas.translate(item.offset);
+                    p.run(placed, &Ink::Color(color))
+                })?;
+                continue;
+            }
             let paint = shadow(item, color);
             self.canvas
                 .save_layer(&SaveLayerRec::default().paint(&paint));
@@ -567,15 +701,15 @@ impl Painter<'_> {
             paint.set_stroke_miter(2.);
             self.run(placed, &Ink::Paint(paint))?;
         }
-        let ink = match &style.fill {
-            Fill::Solid(color) => Ink::Color(*color),
+        match &style.fill {
+            Fill::Solid(color) => self.run(placed, &Ink::Color(*color))?,
             Fill::Gradients(list) => {
                 let area = Rect::from_xywh(origin.0, origin.1, segment.width, segment.height());
-                let paint = list.iter().filter_map(|g| gradient(g, area)).last();
-                Ink::Paint(paint.unwrap_or_else(|| fill(BLACK)))
+                let brush = list.iter().filter_map(|g| self.gradient(g, area)).last();
+                let brush = brush.unwrap_or_else(|| Brush::new(fill(BLACK)));
+                self.brushed(&brush, |p| p.run(placed, &Ink::Paint(brush.paint.clone())))?;
             }
-        };
-        self.run(placed, &ink)?;
+        }
         let middle = placed.baseline - (segment.ascent - segment.descent) / 2.;
         line(self, style.line_through, middle, bar);
         Ok(())
@@ -655,6 +789,14 @@ enum Ink {
     /// A solid colour, whose shaped run can be cached.
     Color(Color4f),
     Paint(Paint),
+}
+
+/// One path effect after another.
+fn then(first: Option<PathEffect>, second: Option<PathEffect>) -> Option<PathEffect> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(PathEffect::compose(second, first)),
+        (first, second) => first.or(second),
+    }
 }
 
 fn has_border(item: &Boxed) -> bool {

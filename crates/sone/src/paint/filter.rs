@@ -1,5 +1,5 @@
-//! CSS filter functions as Skia image filters.
-use skia_safe::{color_filters, image_filters, Color4f, ImageFilter, TileMode};
+//! CSS filter functions as Skia image filters and SVG elements.
+use skia_safe::{color_filters, image_filters, Color4f, ImageFilter, Matrix, TileMode, Vector};
 
 use crate::{
     css::{
@@ -8,7 +8,65 @@ use crate::{
         shadow::Shadow,
     },
     error::Result,
+    paint::svg,
 };
+
+enum Step {
+    /// A sigma.
+    Blur(f32),
+    Shadow(Shadow),
+    Colors([f32; 20]),
+}
+
+impl Step {
+    fn filter(&self) -> Option<ImageFilter> {
+        match self {
+            Self::Blur(sigma) => image_filters::blur((*sigma, *sigma), TileMode::Decal, None, None),
+            Self::Shadow(shadow) => {
+                let sigma = shadow.blur / 2.;
+                image_filters::drop_shadow(
+                    shadow.offset,
+                    (sigma, sigma),
+                    shadow.color.unwrap_or(Color4f::new(0., 0., 0., 1.)),
+                    None,
+                    None,
+                    None,
+                )
+            }
+            Self::Colors(matrix) => {
+                let filter = color_filters::matrix_row_major(matrix, None);
+                image_filters::color_filter(filter, None, None)
+            }
+        }
+    }
+
+    /// SVG applies filters after the transforms in `matrix`.
+    fn element(&self, matrix: &Matrix) -> String {
+        match self {
+            Self::Blur(sigma) => svg::blur(*sigma, matrix),
+            Self::Shadow(shadow) => {
+                let Vector { x, y } = matrix.map_vector(shadow.offset);
+                let blur = svg::blur(shadow.blur / 2., matrix);
+                let Color4f { r, g, b, a } = shadow.color.unwrap_or(Color4f::new(0., 0., 0., 1.));
+                let [r, g, b] = [r, g, b].map(|v| v * 255.);
+                format!(
+                    "{}<feOffset dx=\"{x}\" dy=\"{y}\" result=\"blur\"/>\
+                     <feFlood flood-color=\"rgb({r:.0},{g:.0},{b:.0})\" flood-opacity=\"{a}\"/>\
+                     <feComposite operator=\"in\" in2=\"blur\"/>\
+                     <feMerge><feMergeNode/><feMergeNode in=\"source\"/></feMerge>",
+                    blur.replace("<feGaussianBlur", "<feGaussianBlur in=\"source\"")
+                )
+            }
+            Self::Colors(values) => {
+                let values: Vec<_> = values.iter().map(f32::to_string).collect();
+                format!(
+                    "<feColorMatrix type=\"matrix\" values=\"{}\"/>",
+                    values.join(" ")
+                )
+            }
+        }
+    }
+}
 
 /// `0.5` or `50%`. Nothing at all is the whole effect, as in CSS.
 fn amount(value: &str) -> Option<f32> {
@@ -83,7 +141,7 @@ fn hue_rotate(degrees: f32) -> [f32; 20] {
 }
 
 /// `Ok(None)` for no effect.
-fn function(name: &str, args: &str) -> Result<Option<ImageFilter>> {
+fn function(name: &str, args: &str) -> Result<Option<Step>> {
     let invalid = || format!("Invalid filter \"{name}({args})\".");
     let matrix = match name {
         "blur" => {
@@ -97,29 +155,16 @@ fn function(name: &str, args: &str) -> Result<Option<ImageFilter>> {
                         .px
                 }
             };
-            return Ok(if sigma > 0. {
-                image_filters::blur((sigma, sigma), TileMode::Decal, None, None)
-            } else {
-                None
-            });
+            return Ok((sigma > 0.).then_some(Step::Blur(sigma)));
         }
         "drop-shadow" => {
-            let shadows = Shadow::parse(&args.into())?;
-            let [shadow] = &shadows[..] else {
-                return Err(invalid());
+            let mut shadows = Shadow::parse(&args.into())?;
+            return match shadows.pop() {
+                Some(shadow) if shadows.is_empty() && !shadow.inset && shadow.spread == 0. => {
+                    Ok(Some(Step::Shadow(shadow)))
+                }
+                _ => Err(invalid()),
             };
-            if shadow.inset || shadow.spread != 0. {
-                return Err(invalid());
-            }
-            let sigma = shadow.blur / 2.;
-            return Ok(image_filters::drop_shadow(
-                shadow.offset,
-                (sigma, sigma),
-                shadow.color.unwrap_or(Color4f::new(0., 0., 0., 1.)),
-                None,
-                None,
-                None,
-            ));
         }
         "hue-rotate" => {
             let degrees = match args.trim() {
@@ -146,8 +191,7 @@ fn function(name: &str, args: &str) -> Result<Option<ImageFilter>> {
             }
         }
     };
-    let filter = color_filters::matrix_row_major(&matrix, None);
-    Ok(image_filters::color_filter(filter, None, None))
+    Ok(Some(Step::Colors(matrix)))
 }
 
 const NAMES: [&str; 10] = [
@@ -163,10 +207,10 @@ const NAMES: [&str; 10] = [
     "sepia",
 ];
 
-/// Combine a list such as `["blur(4px) brightness(0.5)"]`. Functions Sone does
-/// not know are ignored; `src/render/compile.ts` warns about them.
-pub fn parse<'a>(filters: impl Iterator<Item = &'a str>) -> Result<Option<ImageFilter>> {
-    let mut out: Option<ImageFilter> = None;
+/// The steps of a list such as `["blur(4px) brightness(0.5)"]`. Functions Sone
+/// does not know are ignored; `src/render/compile.ts` warns about them.
+fn steps<'a>(filters: impl Iterator<Item = &'a str>) -> Result<Vec<Step>> {
+    let mut out = Vec::new();
     for text in filters {
         for word in words(text) {
             let parts = word.strip_suffix(')').and_then(|w| w.split_once('('));
@@ -177,18 +221,34 @@ pub fn parse<'a>(filters: impl Iterator<Item = &'a str>) -> Result<Option<ImageF
                 return Err(format!("Invalid filter {text:?}."));
             };
             let name = name.to_ascii_lowercase();
-            if !NAMES.contains(&name.as_str()) {
-                continue;
+            if NAMES.contains(&name.as_str()) {
+                out.extend(function(&name, args)?);
             }
-            let Some(next) = function(&name, args)? else {
-                continue;
-            };
-            out = match out {
-                // The first one is applied first, so it is the inner one.
-                Some(filter) => image_filters::compose(next, filter),
-                None => Some(next),
-            };
         }
+    }
+    Ok(out)
+}
+
+/// `None` when there is nothing to do.
+pub fn parse<'a>(filters: impl Iterator<Item = &'a str>) -> Result<Option<ImageFilter>> {
+    let filters = steps(filters)?;
+    let filters = filters.iter().filter_map(Step::filter);
+    // The first one is applied first, so it is the inner one.
+    Ok(
+        filters
+            .reduce(|inner, outer| image_filters::compose(outer.clone(), inner).unwrap_or(outer)),
+    )
+}
+
+/// The content of an SVG `<filter>`.
+pub fn elements<'a>(filters: impl Iterator<Item = &'a str>, matrix: &Matrix) -> Result<String> {
+    let mut out = String::new();
+    for step in steps(filters)? {
+        if matches!(step, Step::Shadow(_)) {
+            // It needs what came before it twice.
+            out += "<feOffset result=\"source\"/>";
+        }
+        out += &step.element(matrix);
     }
     Ok(out)
 }

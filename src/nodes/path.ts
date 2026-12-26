@@ -34,6 +34,12 @@ export interface PathProps extends LayoutProps {
   fillRule?: "evenodd" | "nonzero";
   /** uniform scaling of the path */
   scalePath?: number;
+  /** The part of the stroke to draw, as shares of its length. */
+  trim?: [from: number, to: number];
+  /** Radius that sharp corners are rounded with. */
+  roundCorners?: Length;
+  /** How far the line strays, how often, and a seed. */
+  roughen?: [amount: number, segment: number, seed: number];
 }
 
 export interface PathPropsBuilder<T> extends LayoutPropsBuilder<T, PathProps> {
@@ -48,6 +54,20 @@ export interface PathPropsBuilder<T> extends LayoutPropsBuilder<T, PathProps> {
   fillOpacity(value: NonUndefined<PathProps["fillOpacity"]>): T;
   fillRule(value: NonUndefined<PathProps["fillRule"]>): T;
   scalePath(value: NonUndefined<PathProps["scalePath"]>): T;
+  /**
+   * Draw only a part of the stroke. The fill stays whole.
+   * @example Path(ring).trim(0, 0.75) // the first three quarters
+   */
+  trim(from: number, to: number): T;
+  /** Round the sharp corners of the path */
+  roundCorners(radius: Length): T;
+  /**
+   * Make the path look drawn by hand
+   * @param amount how far it strays, in pixels
+   * @param segment how long the pieces are that it is cut into
+   * @param seed another number gives another line
+   */
+  roughen(amount: number, segment?: number, seed?: number): T;
 }
 
 /**
@@ -104,6 +124,18 @@ export function pathPropsBuilder<T>(props: PathProps): PathPropsBuilder<T> {
     },
     scalePath(value: NonUndefined<PathProps["scalePath"]>): T {
       props.scalePath = value;
+      return this as unknown as T;
+    },
+    trim(from: number, to: number): T {
+      props.trim = [from, to];
+      return this as unknown as T;
+    },
+    roundCorners(radius: Length): T {
+      props.roundCorners = radius;
+      return this as unknown as T;
+    },
+    roughen(amount: number, segment = 8, seed = 0): T {
+      props.roughen = [amount, segment, seed];
       return this as unknown as T;
     },
   };

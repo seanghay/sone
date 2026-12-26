@@ -2,10 +2,9 @@
  * Properties every node has: size, spacing, position, borders and effects.
  */
 import type { colors } from "../css/colors.ts";
-import type { GradientNode } from "../css/gradient.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
 import type { Length, LengthPercentage } from "../css/units.ts";
-import type { PhotoNode } from "./photo.ts";
+import type { BackgroundValue } from "./background.ts";
 
 /**
  * Utility type to ensure non-undefined values
@@ -53,6 +52,41 @@ export type JustifyContent =
   | "space-between"
   | "space-around"
   | "space-evenly";
+
+/** What the lines of a border or an outline look like. */
+export type BorderStyle = "none" | "solid" | "dashed" | "dotted" | "double";
+
+/** How a node mixes with what is behind it, as in CSS `mix-blend-mode`. */
+export type BlendMode =
+  | "normal"
+  | "multiply"
+  | "screen"
+  | "overlay"
+  | "darken"
+  | "lighten"
+  | "color-dodge"
+  | "color-burn"
+  | "hard-light"
+  | "soft-light"
+  | "difference"
+  | "exclusion"
+  | "hue"
+  | "saturation"
+  | "color"
+  | "luminosity"
+  | "plus-lighter";
+
+/** A place across a box: a side, a distance from the left, or a share. */
+export type PositionX = LengthPercentage | "left" | "center" | "right";
+/** A place down a box: a side, a distance from the top, or a share. */
+export type PositionY = LengthPercentage | "top" | "center" | "bottom";
+
+/** Two positions as one CSS value. */
+export function positionOf(x: PositionX, y: PositionY): string {
+  const css = (value: PositionX | PositionY) =>
+    typeof value === "number" ? `${value}px` : value;
+  return `${css(x)} ${css(y)}`;
+}
 
 /**
  * Core layout properties - mirrors CSS Flexbox/Grid with additional visual styling
@@ -125,9 +159,26 @@ export interface LayoutProps {
   width?: LengthPercentage | "auto";
 
   borderColor?: ColorValue;
-  background?: Array<ColorValue | PhotoNode | GradientNode>;
+  borderTopColor?: ColorValue;
+  borderRightColor?: ColorValue;
+  borderBottomColor?: ColorValue;
+  borderLeftColor?: ColorValue;
+  borderStyle?: BorderStyle;
+  borderTopStyle?: BorderStyle;
+  borderRightStyle?: BorderStyle;
+  borderBottomStyle?: BorderStyle;
+  borderLeftStyle?: BorderStyle;
+  outlineWidth?: Length;
+  outlineStyle?: BorderStyle;
+  outlineColor?: ColorValue;
+  outlineOffset?: Length;
+  background?: BackgroundValue[];
   rotation?: number;
   scale?: [number, number];
+  /** Degrees along x and y. */
+  skew?: [number, number];
+  /** The point transforms leave in place. @default "center" */
+  transformOrigin?: string;
   /** A percentage is of the node's own size. */
   translateX?: LengthPercentage;
   translateY?: LengthPercentage;
@@ -135,6 +186,14 @@ export interface LayoutProps {
   cornerSmoothing?: number;
   corner?: "cut" | "round";
   opacity?: number;
+  zIndex?: number;
+  blendMode?: BlendMode;
+  isolate?: boolean;
+  /** An SVG path in pixels, or a CSS shape such as `circle()`. */
+  clipPath?: string;
+  mask?: BackgroundValue[];
+  maskMode?: "alpha" | "luminance";
+  backdropFilter?: string;
   shadows?: Array<CssShadowProperties | string>;
   filters?: string[];
   gridColumnStart?: number;
@@ -172,7 +231,37 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   borderWidth(top: Length, leftRight: Length, bottom: Length): T;
   borderWidth(top: Length, right: Length, bottom: Length, left: Length): T;
 
-  borderColor(value: NonUndefined<LayoutProps["borderColor"]>): T;
+  /**
+   * Border color, with the same shorthand as `borderWidth`
+   * @example borderColor("red") // all sides
+   * @example borderColor("red", "blue") // top/bottom, left/right
+   */
+  borderColor(
+    top: ColorValue,
+    right?: ColorValue,
+    bottom?: ColorValue,
+    left?: ColorValue,
+  ): T;
+
+  /**
+   * Border style, with the same shorthand as `borderWidth`
+   * @example borderStyle("dashed")
+   * @example borderStyle("none", "none", "double") // only below
+   */
+  borderStyle(
+    top: BorderStyle,
+    right?: BorderStyle,
+    bottom?: BorderStyle,
+    left?: BorderStyle,
+  ): T;
+
+  /**
+   * A line around the border, which takes no space
+   * @example outline(2, "solid", "blue").outlineOffset(3)
+   */
+  outline(width: Length, style?: BorderStyle, color?: ColorValue): T;
+  /** Space between the border and the outline. Negative moves it inside. */
+  outlineOffset(value: Length): T;
 
   /** Margin with CSS-like shorthand (same pattern as borderWidth) */
   margin(all: NonUndefined<LayoutProps["margin"]>): T;
@@ -286,16 +375,55 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   scale(value: number): T;
   /** separate x/y scaling */
   scale(x: number, y: number): T;
+  /** Lean over by a number of degrees along x and y */
+  skew(x: number, y?: number): T;
+  /**
+   * The point that `rotate`, `scale` and `skew` leave in place
+   * @example transformOrigin("left", "top")
+   * @example transformOrigin("50%", 20)
+   */
+  transformOrigin(x: PositionX, y?: PositionY): T;
 
   /**
-   * Background - supports colors, gradients, images
+   * Background - supports colors, gradients, images and `Noise()`. Later ones
+   * are drawn over earlier ones.
    * @example .bg("red")
    * @example .bg("linear-gradient(...)")
    * @example .bg(Photo("url"))
+   * @example .bg({ image: Photo("url"), size: "24px", repeat: "space" })
    */
   bg(...values: NonUndefined<LayoutProps["background"]>): T;
   background(...values: NonUndefined<LayoutProps["background"]>): T;
   opacity(value: NonUndefined<LayoutProps["opacity"]>): T;
+  /**
+   * Draw over siblings with a lower value and under those with a higher one.
+   * It is 0 unless set. A node always stays with its parent.
+   */
+  zIndex(value: number): T;
+  /** Mix with what is behind the node. PDF has no `plus-lighter`. */
+  blendMode(value: BlendMode): T;
+  /** Keep blend modes inside the node from mixing with what is behind it */
+  isolate(value?: boolean): T;
+  /**
+   * Show only the part inside a shape
+   * @param value an SVG path in pixels from the top left, or `circle()`,
+   *   `ellipse()`, `inset()`, `polygon()` or `path()` as in CSS
+   * @example clipPath("circle(40% at 50% 50%)")
+   */
+  clipPath(value: string): T;
+  /**
+   * Show the node only where its mask is opaque. Takes what `bg` takes.
+   * @example mask("linear-gradient(black, transparent)")
+   */
+  mask(...values: BackgroundValue[]): T;
+  /** Mask by opacity, or by how bright the mask is */
+  maskMode(value: NonUndefined<LayoutProps["maskMode"]>): T;
+  /**
+   * Filter what is behind the node, which shows if its background is
+   * translucent. PDF and SVG files leave it out.
+   * @example backdropFilter("blur(12px)")
+   */
+  backdropFilter(value: string): T;
 
   // border radius
   rounded(...values: NonUndefined<LayoutProps["cornerRadius"]>): T;
@@ -363,6 +491,22 @@ const PADDING_BOX: BoxKeys = {
   left: "paddingLeft",
 };
 
+const COLOR_BOX: BoxKeys = {
+  all: "borderColor",
+  top: "borderTopColor",
+  right: "borderRightColor",
+  bottom: "borderBottomColor",
+  left: "borderLeftColor",
+};
+
+const STYLE_BOX: BoxKeys = {
+  all: "borderStyle",
+  top: "borderTopStyle",
+  right: "borderRightStyle",
+  bottom: "borderBottomStyle",
+  left: "borderLeftStyle",
+};
+
 /**
  * Apply a CSS 1–4 value box shorthand.
  *
@@ -387,6 +531,12 @@ function applyBoxShorthand<V>(
   target[keys.right] = right as V;
   target[keys.bottom] = bottom ?? top;
   target[keys.left] = left ?? (right as V);
+}
+
+function clearSides(props: LayoutProps, keys: BoxKeys): void {
+  for (const key of [keys.top, keys.right, keys.bottom, keys.left]) {
+    delete props[key];
+  }
 }
 
 export function layoutPropsBuilder<T>(
@@ -446,8 +596,24 @@ export function layoutPropsBuilder<T>(
       applyBoxShorthand(props, BORDER_BOX, top, right, bottom, left);
       return this as unknown as T;
     },
-    borderColor(value: NonUndefined<LayoutProps["borderColor"]>): T {
-      props.borderColor = value;
+    borderColor(top, right, bottom, left): T {
+      clearSides(props, COLOR_BOX);
+      applyBoxShorthand(props, COLOR_BOX, top, right, bottom, left);
+      return this as unknown as T;
+    },
+    borderStyle(top, right, bottom, left): T {
+      clearSides(props, STYLE_BOX);
+      applyBoxShorthand(props, STYLE_BOX, top, right, bottom, left);
+      return this as unknown as T;
+    },
+    outline(width, style, color): T {
+      props.outlineWidth = width;
+      if (style != null) props.outlineStyle = style;
+      if (color != null) props.outlineColor = color;
+      return this as unknown as T;
+    },
+    outlineOffset(value): T {
+      props.outlineOffset = value;
       return this as unknown as T;
     },
     margin(
@@ -648,6 +814,14 @@ export function layoutPropsBuilder<T>(
       props.scale = [x, y ?? x];
       return this as unknown as T;
     },
+    skew(x: number, y = 0): T {
+      props.skew = [x, y];
+      return this as unknown as T;
+    },
+    transformOrigin(x, y = "center"): T {
+      props.transformOrigin = positionOf(x, y);
+      return this as unknown as T;
+    },
     translateX(value) {
       props.translateX = value;
       return this as unknown as T;
@@ -666,6 +840,34 @@ export function layoutPropsBuilder<T>(
     },
     opacity(value: number): T {
       props.opacity = value;
+      return this as unknown as T;
+    },
+    zIndex(value: number): T {
+      props.zIndex = value;
+      return this as unknown as T;
+    },
+    blendMode(value): T {
+      props.blendMode = value;
+      return this as unknown as T;
+    },
+    isolate(value = true): T {
+      props.isolate = value;
+      return this as unknown as T;
+    },
+    clipPath(value: string): T {
+      props.clipPath = value;
+      return this as unknown as T;
+    },
+    mask(...values): T {
+      props.mask = [...(props.mask ?? []), ...values];
+      return this as unknown as T;
+    },
+    maskMode(value): T {
+      props.maskMode = value;
+      return this as unknown as T;
+    },
+    backdropFilter(value: string): T {
+      props.backdropFilter = value;
       return this as unknown as T;
     },
     borderRadius(...values: NonUndefined<LayoutProps["cornerRadius"]>): T {

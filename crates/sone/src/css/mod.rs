@@ -3,6 +3,7 @@
 //! Gradients become the tree the `gradient-parser` package produced, because
 //! `background()` and `color()` accept that tree directly and metadata reports
 //! it.
+pub mod clip;
 pub mod color;
 pub mod length;
 pub mod shadow;

@@ -17,6 +17,13 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - Every CSS color syntax wherever a color is accepted: `rgb(255 0 0 / 50%)`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()` and `color-mix()`. Colors outside sRGB are mapped into it.
 - `mm`, `cm`, `in`, `pt`, `pc`, `Q`, `em` and `rem` wherever a length is accepted, and `calc()`, as in `.width("calc(100% - 20px)")`. 1in is 96 pixels.
 - `inset` and spread in `.shadow()`, and shadows on photos and on boxes without a background.
+- `.borderColor()` and `.borderStyle()` for each side, with `dashed`, `dotted` and `double` lines, and `.outline()` around the border.
+- Backgrounds with a size, a position and repeats: `.bg({ image: Photo("dots.png"), size: "24px", repeat: "space" })`. `Noise()` adds grain.
+- `Photo().objectPosition("right", "top")`, on both axes.
+- `.skew()` and `.transformOrigin()`.
+- `.zIndex()`, `.blendMode()`, `.isolate()`, `.mask()`, `.backdropFilter()`, and `.clipPath()` on every node, with `circle()`, `ellipse()`, `inset()` and `polygon()`. PDF and SVG have no backdrop filters, and PDF has no `plus-lighter`, so Sone warns when they are used there.
+- `Path().trim()`, `.roundCorners()` and `.roughen()`.
+- `transform` in metadata, for nodes that are drawn through one.
 - `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.
 - `configureSkia()` to choose an engine or say where `sone.wasm` is, and `getSkia()` for drawing by hand.
 - `SoneCanvas` and `SonePath`, and the `ExportOptions`, `OutputFormat` and `FontSource` types.
@@ -34,7 +41,10 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** linear gradients follow CSS in boxes that are not square: `45deg` is 45 degrees, `to top right` ends in the corner, and stops in pixels are pixels.
 - **Breaking:** `.blur()` is as strong as `blur()` in CSS, which is twice as strong as before.
 - **Breaking:** a shadow no longer shows through a box that is transparent.
-- **Breaking:** an invalid color, length, shadow, gradient or filter value is an error that names it. Some used to draw in black or be ignored.
+- **Breaking:** an invalid color, length, shadow, gradient, filter or clip path is an error that names it. Some used to draw in black or be ignored.
+- **Breaking:** borders with a different width on each side stay inside the box, meet in the corners at an angle and follow rounded corners.
+- **Breaking:** filters are applied before transforms, as in CSS, so `.scale()` also scales a blur or a shadow.
+- **Breaking:** `toYoloDataset()` and `toCocoDataset()` give the boxes that nodes have after `.rotate()`, `.scale()` and other transforms.
 - Layout, drawing and encoding run off the main thread in Node.js, so rendering a long document no longer holds up a server.
 - PNG images with up to 256 colors are written with a palette, and opaque ones without an alpha channel. The pixels are the same, and the files are often much smaller.
 
@@ -47,6 +57,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 - `.autofit()` with `.nowrap()` and an ellipsis shrinks the text instead of showing a very large `…`.
 - A table with `spacing` no longer fails when a row contains an empty child.
+- SVG files show opacity, filters, shadows and photos in the shape of text. They used to leave them out.
 - `toYoloDataset()` and `toCocoDataset()` no longer count every `Span` as a class of its own, which shifted the class numbers.
 
 ### Security

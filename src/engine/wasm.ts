@@ -185,11 +185,17 @@ function adapt(m: WasmModule): NativeEngine {
       this.width = m._sone_layout_width(value);
       this.height = m._sone_layout_height(value);
     }
-    async draw(page: number[], background = ""): Promise<NativePicture> {
+    async draw(
+      page: number[],
+      background = "",
+      svg = false,
+    ): Promise<NativePicture> {
       return withInputs(
         [new Float32Array(page), background],
         (area, color) =>
-          new WasmPicture(handle(m._sone_draw(this.handle, ...area, ...color))),
+          new WasmPicture(
+            handle(m._sone_draw(this.handle, ...area, ...color, svg ? 1 : 0)),
+          ),
       );
     }
     async breaks(pageHeight: number) {

@@ -1,7 +1,7 @@
 //! A parsed and laid out document, ready to draw as often as needed.
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
-use skia_safe::{ClipOp, Image, Picture, PictureRecorder, Rect};
+use skia_safe::{ClipOp, Image, Rect};
 
 use crate::{
     css::color,
@@ -10,7 +10,7 @@ use crate::{
     layout::pages,
     layout::{Boxed, Context, Space},
     metadata::metadata,
-    paint::Painter,
+    paint::{record, Drawing, Painter},
     text::fonts::{Faces, Fonts},
 };
 
@@ -72,12 +72,14 @@ impl Document {
         (self.root.width, self.root.height)
     }
 
+    /// Record a page. With `svg`, the drawing can also be exported as one.
     pub fn draw(
         &self,
         fonts: &mut Fonts,
         page: &Page,
         background: Option<&str>,
-    ) -> Result<Picture> {
+        svg: bool,
+    ) -> Result<Drawing> {
         let mut original;
         let fonts = if Rc::ptr_eq(fonts.faces(), &self.faces) {
             fonts
@@ -85,26 +87,27 @@ impl Document {
             original = Fonts::with(self.faces.clone());
             &mut original
         };
-        let mut recorder = PictureRecorder::new();
         let area = Rect::from_wh(page.width, page.height);
-        let canvas = recorder.begin_recording(area, false);
-        if let Some(color) = background {
-            canvas.draw_rect(area, &skia_safe::Paint::new(color::parse(color)?, None));
-        }
-        if let Some((top, height)) = page.clip {
-            let band = Rect::from_xywh(0., top, page.width, height);
-            canvas.clip_rect(band, ClipOp::Intersect, true);
-        }
-        canvas.translate((page.x, page.y));
-        Painter {
-            canvas,
-            fonts,
-            images: &self.images,
-        }
-        .document(&self.root)?;
-        recorder
-            .finish_recording_as_picture(None)
-            .ok_or_else(|| "Failed to record.".into())
+        let layered = Cell::new(false);
+        let mut version = |svg| {
+            record(area, |canvas| {
+                if let Some(color) = background {
+                    canvas.draw_rect(area, &skia_safe::Paint::new(color::parse(color)?, None));
+                }
+                if let Some((top, height)) = page.clip {
+                    let band = Rect::from_xywh(0., top, page.width, height);
+                    canvas.clip_rect(band, ClipOp::Intersect, true);
+                }
+                canvas.translate((page.x, page.y));
+                let mut painter = Painter::new(canvas, fonts, &self.images, svg);
+                let result = painter.document(&self.root);
+                layered.set(painter.layered);
+                result
+            })
+        };
+        let picture = version(false)?;
+        let svg = (svg && layered.get()).then(|| version(true)).transpose()?;
+        Ok(Drawing { picture, svg })
     }
 
     pub fn breaks(&self, page_height: f32) -> Vec<f32> {

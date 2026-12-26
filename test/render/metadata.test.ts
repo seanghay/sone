@@ -167,3 +167,16 @@ test("justified segments include the space they were given", async () => {
   const drawn = segments.reduce((sum, [, , , width]) => sum + width, 0);
   expect(drawn).toBeCloseTo(available, 3);
 });
+
+test("transforms are given apart from the boxes", async () => {
+  const { metadata } = await compact(
+    Column(Column().size(20, 10).rotate(90).tag("turned"), Column().size(5)),
+  );
+  const [turned, plain] = metadata.children ?? [];
+  expect(turned.box).toEqual([0, 0, 20, 10]);
+  const [a, b, c, d, e, f] = turned.transform ?? [0, 0, 0, 0, 0, 0];
+  // The top left corner goes to the top right, around the middle at (10, 5).
+  expect([a, b, c, d].map((n) => Math.round(n) + 0)).toEqual([0, 1, -1, 0]);
+  expect([Math.round(e), Math.round(f)]).toEqual([15, -5]);
+  expect(plain).not.toHaveProperty("transform");
+});

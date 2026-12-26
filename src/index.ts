@@ -31,6 +31,7 @@ export type {
   SoneMetadataParagraph,
   SoneMetadataSegment,
   SoneMetadataSides,
+  SoneMetadataTransform,
 } from "./render/metadata.ts";
 export { TEXT_DEFAULTS } from "./render/metadata.ts";
 export type {

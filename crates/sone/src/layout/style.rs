@@ -85,6 +85,42 @@ fn items(value: &str) -> Option<AlignItems> {
     })
 }
 
+/// A side without a line has no width, as in CSS.
+fn borders(props: &Props, rtl: bool) -> Rect<LengthPercentage> {
+    let zero = LengthPercentage::length(0.);
+    let mut border = sides(
+        props,
+        [
+            "borderWidth",
+            "borderInlineWidth",
+            "borderBlockWidth",
+            "borderTopWidth",
+            "borderRightWidth",
+            "borderBottomWidth",
+            "borderLeftWidth",
+            "borderStartWidth",
+            "borderEndWidth",
+        ],
+        rtl,
+        zero,
+    );
+    let hidden = |key| {
+        let style = props.str(key).or_else(|| props.str("borderStyle"));
+        matches!(style, Some("none" | "hidden"))
+    };
+    for (key, side) in [
+        ("borderTopStyle", &mut border.top),
+        ("borderRightStyle", &mut border.right),
+        ("borderBottomStyle", &mut border.bottom),
+        ("borderLeftStyle", &mut border.left),
+    ] {
+        if hidden(key) {
+            *side = zero;
+        }
+    }
+    border
+}
+
 /// `inherited` is the direction of the parent.
 pub fn style(props: &Props, inherited: Direction) -> Style {
     let direction = match props.str("direction") {
@@ -189,22 +225,7 @@ pub fn style(props: &Props, inherited: Direction) -> Style {
             rtl,
             zero,
         ),
-        border: sides(
-            props,
-            [
-                "borderWidth",
-                "borderInlineWidth",
-                "borderBlockWidth",
-                "borderTopWidth",
-                "borderRightWidth",
-                "borderBottomWidth",
-                "borderLeftWidth",
-                "borderStartWidth",
-                "borderEndWidth",
-            ],
-            rtl,
-            zero,
-        ),
+        border: borders(props, rtl),
         align_items: props
             .str("alignItems")
             .and_then(items)

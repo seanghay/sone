@@ -29,9 +29,14 @@ export interface NativeDocument {
   readonly height: number;
   /**
    * `page` holds the width, height and offset (x, y) of the canvas, then
-   * optionally the top and height of a band to clip to.
+   * optionally the top and height of a band to clip to. `svg` says whether the
+   * picture may be exported as one, which can take a second recording.
    */
-  draw(page: number[], background?: string): Promise<NativePicture>;
+  draw(
+    page: number[],
+    background?: string,
+    svg?: boolean,
+  ): Promise<NativePicture>;
   /** Offsets at which each page after the first begins. */
   breaks(pageHeight: number): Promise<number[]>;
   /** Geometry of every node, as JSON. */

@@ -1,10 +1,11 @@
 //! Encoding a recorded picture. Everything here is `Send`, so it can run on the
 //! libuv thread pool without blocking the event loop.
 use skia_safe::{
-    images, pdf, surfaces, svg, AlphaType, ColorSpace, ColorType, Data, EncodedImageFormat,
-    ImageInfo, Picture, Rect,
+    images, pdf, surfaces, AlphaType, ColorSpace, ColorType, Data, EncodedImageFormat, ImageInfo,
+    Rect,
 };
 
+use super::{svg, Drawing};
 use crate::error::Result;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,9 +32,9 @@ impl Format {
     }
 }
 
-/// A picture and its logical size.
+/// A drawing and its logical size.
 pub struct Page {
-    pub picture: Picture,
+    pub drawing: Drawing,
     pub width: f32,
     pub height: f32,
 }
@@ -43,9 +44,13 @@ pub fn export(page: &Page, format: Format, quality: u32, density: f32) -> Result
         Format::Pdf => return to_pdf(std::slice::from_ref(page)),
         Format::Svg => {
             let bounds = Rect::from_wh(page.width, page.height);
-            let canvas = svg::Canvas::new(bounds, None);
-            canvas.draw_picture(&page.picture, None, None);
-            return Ok(canvas.end().as_bytes().to_vec());
+            let canvas = skia_safe::svg::Canvas::new(bounds, None);
+            canvas.draw_picture(page.drawing.version(true), None, None);
+            let data = canvas.end();
+            return Ok(match page.drawing.svg {
+                Some(_) => svg::finish(&String::from_utf8_lossy(data.as_bytes())).into_bytes(),
+                None => data.as_bytes().to_vec(),
+            });
         }
         _ => {}
     }
@@ -73,7 +78,7 @@ pub fn export(page: &Page, format: Format, quality: u32, density: f32) -> Result
             surfaces::wrap_pixels(&premul, &mut pixels, stride, None).ok_or_else(too_big)?;
         let canvas = surface.canvas();
         canvas.scale((density, density));
-        canvas.draw_picture(&page.picture, None, None);
+        canvas.draw_picture(&page.drawing.picture, None, None);
 
         if matches!(format, Format::Png | Format::Raw) {
             drop(surface);
@@ -205,7 +210,8 @@ pub fn to_pdf(pages: &[Page]) -> Result<Vec<u8>> {
     let mut document = pdf::new_document(&mut out, None);
     for page in pages {
         let mut open = document.begin_page((page.width, page.height), None);
-        open.canvas().draw_picture(&page.picture, None, None);
+        open.canvas()
+            .draw_picture(&page.drawing.picture, None, None);
         document = open.end_page();
     }
     document.close();

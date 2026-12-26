@@ -26,6 +26,11 @@ export interface ExportOptions {
   density?: number;
 }
 
+/** Per format, something that was used and that it has no equivalent for. */
+export type Missing = { [format in OutputFormat]?: string };
+
+const warned = new Set<string>();
+
 export class SoneCanvas {
   readonly width: number;
   readonly height: number;
@@ -39,6 +44,7 @@ export class SoneCanvas {
     finish(): Picture;
   } | null = null;
   private deleted = false;
+  private missing: Missing = {};
 
   constructor(width: number, height: number) {
     engine();
@@ -47,9 +53,20 @@ export class SoneCanvas {
   }
 
   /** Add a recorded drawing on top. The canvas takes ownership of it. */
-  add(picture: NativePicture): void {
+  add(picture: NativePicture, missing?: Missing): void {
     this.flatten();
     this.layers.push(picture);
+    Object.assign(this.missing, missing);
+  }
+
+  /** Say so when an effect is left out. */
+  warn(format: OutputFormat): void {
+    const effect = this.missing[format];
+    if (effect == null) return;
+    const message = `[sone] ${format.toUpperCase()} files have no equivalent of ${effect}, so it has no effect there.`;
+    if (warned.has(message)) return;
+    warned.add(message);
+    console.warn(message);
   }
 
   /**
@@ -107,6 +124,7 @@ export class SoneCanvas {
   }
 
   private exportArgs(format: OutputFormat, options: ExportOptions) {
+    this.warn(format);
     return [
       this.width,
       this.height,
@@ -138,5 +156,6 @@ export async function combineToPdfAsync(
   canvases: SoneCanvas[],
 ): Promise<Uint8Array> {
   if (canvases.length === 0) return new Uint8Array(0);
+  for (const canvas of canvases) canvas.warn("pdf");
   return engine().picturesToPdfAsync(...pdfPages(canvases));
 }

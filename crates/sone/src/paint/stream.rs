@@ -10,10 +10,10 @@ use skia_safe::{
     image_filters,
     utils::parse_path,
     BlendMode, Canvas, ClipOp, Color4f, Image, ImageFilter, Paint, PaintCap, PaintJoin, PaintStyle,
-    Path, PathBuilder, PathEffect, PathFillType, Picture, PictureRecorder, Point, Rect, Shader,
-    TileMode,
+    Path, PathBuilder, PathEffect, PathFillType, Point, Rect, Shader, TileMode,
 };
 
+use super::{record as record_picture, Drawing};
 use crate::error::Result;
 
 pub struct Reader<'a> {
@@ -234,10 +234,11 @@ impl<'a> Reader<'a> {
 /// Native objects a stream refers to by index.
 pub struct Resources<'a> {
     pub images: Vec<&'a Image>,
-    pub pictures: Vec<&'a Picture>,
+    pub pictures: Vec<&'a Drawing>,
 }
 
-pub fn replay(canvas: &Canvas, data: &[f32], res: &Resources) -> Result<()> {
+/// `svg` draws the version of each picture that is meant for SVG.
+fn replay(canvas: &Canvas, data: &[f32], res: &Resources, svg: bool) -> Result<()> {
     let mut r = Reader::new(data);
     while !r.done() {
         match r.u()? {
@@ -299,7 +300,7 @@ pub fn replay(canvas: &Canvas, data: &[f32], res: &Resources) -> Result<()> {
             15 => {
                 let index = r.u()?;
                 let picture = res.pictures.get(index).ok_or("Missing picture.")?;
-                canvas.draw_picture(picture, None, None);
+                canvas.draw_picture(picture.version(svg), None, None);
             }
             other => return Err(format!("Unknown drawing command {other}.")),
         }
@@ -344,14 +345,15 @@ pub fn svg_path(source: &str) -> Option<Vec<f32>> {
 }
 
 /// Replay a command stream into a picture.
-pub fn record(commands: &[f32], bounds: &[f32], resources: &Resources) -> Result<Picture> {
+pub fn record(commands: &[f32], bounds: &[f32], resources: &Resources) -> Result<Drawing> {
     let &[left, top, right, bottom] = bounds else {
         return Err("Recording bounds need four values.".into());
     };
-    let mut recorder = PictureRecorder::new();
-    let canvas = recorder.begin_recording(Rect::new(left, top, right, bottom), false);
-    replay(canvas, commands, resources)?;
-    recorder
-        .finish_recording_as_picture(None)
-        .ok_or_else(|| "Failed to record.".into())
+    let bounds = Rect::new(left, top, right, bottom);
+    let version = |svg| record_picture(bounds, |canvas| replay(canvas, commands, resources, svg));
+    let differs = resources.pictures.iter().any(|p| p.svg.is_some());
+    Ok(Drawing {
+        picture: version(false)?,
+        svg: differs.then(|| version(true)).transpose()?,
+    })
 }

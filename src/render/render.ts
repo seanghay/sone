@@ -3,7 +3,7 @@
  * pages together.
  */
 
-import { SoneCanvas } from "../canvas/canvas.ts";
+import { type Missing, SoneCanvas } from "../canvas/canvas.ts";
 import type { SoneImage } from "../canvas/image.ts";
 import { type AbsoluteLength, lengthOf } from "../css/units.ts";
 import { FontRegistry, GENERIC_FAMILIES } from "../engine/fonts.ts";
@@ -131,14 +131,16 @@ async function layoutNode(
   return { document, root, source };
 }
 
-async function drawWhole(document: NativeDocument, background?: ColorValue) {
+async function drawWhole(
+  { document, source }: Layout,
+  background: ColorValue | undefined,
+  svg: boolean,
+) {
   const { width, height } = document;
-  const picture = await document.draw(
-    [width, height, 0, 0],
-    background || undefined,
-  );
+  const page = [width, height, 0, 0];
+  const picture = await document.draw(page, background || undefined, svg);
   const canvas = new SoneCanvas(width, height);
-  canvas.add(picture);
+  canvas.add(picture, source.missing);
   return canvas;
 }
 
@@ -161,23 +163,25 @@ function parseMargin(margin: SoneRenderConfig["margin"]) {
 export class Renderer {
   readonly fonts = new FontRegistry();
 
-  async render(node: SoneNode, config?: SoneRenderConfig): Promise<SoneCanvas> {
-    const { document } = await layoutNode(this.fonts, node, config);
+  /** `svg` says whether the canvas may be exported as one. */
+  async render(
+    node: SoneNode,
+    config?: SoneRenderConfig,
+    svg = true,
+  ): Promise<SoneCanvas> {
+    const layout = await layoutNode(this.fonts, node, config);
     try {
-      return await drawWhole(document, config?.background);
+      return await drawWhole(layout, config?.background, svg);
     } finally {
-      document.dispose();
+      layout.document.dispose();
     }
   }
 
   async renderWithMetadata(node: SoneNode, config?: SoneRenderConfig) {
-    const { document, root, source } = await layoutNode(
-      this.fonts,
-      node,
-      config,
-    );
+    const layout = await layoutNode(this.fonts, node, config);
+    const { document, root, source } = layout;
     try {
-      const canvas = await drawWhole(document, config?.background);
+      const canvas = await drawWhole(layout, config?.background, true);
       return { canvas, metadata: await createMetadata(document, root, source) };
     } finally {
       document.dispose();
@@ -187,8 +191,10 @@ export class Renderer {
   async renderPages(
     node: SoneNode,
     config?: SoneRenderConfig,
+    svg = true,
   ): Promise<SoneCanvas[]> {
     await ready();
+    const missing: Missing = {};
     const margin = parseMargin(config?.margin);
     const configured = pixels(config?.width);
     const documents: NativeDocument[] = [];
@@ -196,8 +202,13 @@ export class Renderer {
       target: SoneNode,
       targetConfig: SoneRenderConfig | undefined,
     ) => {
-      const { document } = await layoutNode(this.fonts, target, targetConfig);
+      const { document, source } = await layoutNode(
+        this.fonts,
+        target,
+        targetConfig,
+      );
       documents.push(document);
+      Object.assign(missing, source.missing);
       return document;
     };
 
@@ -260,17 +271,21 @@ export class Renderer {
               ...(hasBands ? [top, used] : [0, height]),
             ],
             config?.background || undefined,
+            svg,
           ),
         ];
         if (above != null) {
-          layers.push(above.draw([width, height, 0, 0, 0, header.height]));
+          const area = [0, 0, 0, header.height];
+          layers.push(above.draw([width, height, ...area], undefined, svg));
         }
         if (below != null) {
           const area = [0, footerTop, footerTop, footer.height];
-          layers.push(below.draw([width, height, ...area]));
+          layers.push(below.draw([width, height, ...area], undefined, svg));
         }
         const canvas = new SoneCanvas(width, height);
-        for (const layer of await Promise.all(layers)) canvas.add(layer);
+        for (const layer of await Promise.all(layers)) {
+          canvas.add(layer, missing);
+        }
         return canvas;
       };
       return await Promise.all(starts.map(drawPage));

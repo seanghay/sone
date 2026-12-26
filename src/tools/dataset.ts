@@ -3,6 +3,7 @@ import type {
   SoneMetadataBox,
   SoneMetadataLine,
   SoneMetadataNode,
+  SoneMetadataTransform,
 } from "../render/metadata.ts";
 
 // ── Public types ──────────────────────────────────────────────────────────────
@@ -155,10 +156,46 @@ function makeBox(
   };
 }
 
-/** Every node, parents before their children. */
-function* walk(node: SoneMetadataNode): Generator<SoneMetadataNode> {
-  yield node;
-  for (const child of node.children ?? []) yield* walk(child);
+/** Apply `inner` first, and then `outer`. */
+function combine(
+  outer: SoneMetadataTransform | undefined,
+  inner: SoneMetadataTransform | undefined,
+): SoneMetadataTransform | undefined {
+  if (outer == null || inner == null) return outer ?? inner;
+  const [a, b, c, d, e, f] = outer;
+  const [a2, b2, c2, d2, e2, f2] = inner;
+  return [
+    a * a2 + c * b2,
+    b * a2 + d * b2,
+    a * c2 + c * d2,
+    b * c2 + d * d2,
+    a * e2 + c * f2 + e,
+    b * e2 + d * f2 + f,
+  ];
+}
+
+/** The box around another one once that is transformed. */
+function transformed(
+  [x, y, width, height]: SoneMetadataBox,
+  [a, b, c, d, e, f]: SoneMetadataTransform,
+): SoneMetadataBox {
+  const corners = [x, x + width].flatMap((x) =>
+    [y, y + height].map((y) => [a * x + c * y + e, b * x + d * y + f]),
+  );
+  const xs = corners.map(([x]) => x);
+  const ys = corners.map(([, y]) => y);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return [left, top, Math.max(...xs) - left, Math.max(...ys) - top];
+}
+
+/** Every node with what it is drawn through, parents before their children. */
+function* walk(
+  node: SoneMetadataNode,
+  parent?: SoneMetadataTransform,
+): Generator<[SoneMetadataNode, SoneMetadataTransform | undefined]> {
+  const transform = combine(parent, node.transform);
+  yield [node, transform];
+  for (const child of node.children ?? []) yield* walk(child, transform);
 }
 
 /** A tag, and the box it applies to. Without a box it only names a class. */
@@ -194,17 +231,22 @@ function collectItems(
   { granularity, include }: ResolvedOptions,
 ): Item[] {
   const items: Item[] = [];
-  for (const node of walk(metadata)) {
+  for (const [node, transform] of walk(metadata)) {
     const kind = nodeKind(node.type);
     if (!include.includes(kind)) continue;
+    const found: Item[] = [];
     if (kind !== "text" || granularity === "node") {
-      items.push([node.tag, node.box]);
-      continue;
+      found.push([node.tag, node.box]);
+    } else {
+      if (granularity !== "segment" || !node.paragraphs?.length) {
+        found.push([node.tag, null]);
+      }
+      found.push(...textItems(node, granularity, metadata.styles));
     }
-    if (granularity !== "segment" || !node.paragraphs?.length) {
-      items.push([node.tag, null]);
+    for (const [tag, box] of found) {
+      const drawn = box && transform ? transformed(box, transform) : box;
+      items.push([tag, drawn]);
     }
-    items.push(...textItems(node, granularity, metadata.styles));
   }
   return items;
 }

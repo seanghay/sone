@@ -29,6 +29,16 @@ export type SoneMetadataBox = [
   height: number,
 ];
 
+/** What a point `(x, y)` becomes: `(a * x + c * y + e, b * x + d * y + f)`. */
+export type SoneMetadataTransform = [
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+];
+
 /** In the order CSS has them. */
 export type SoneMetadataSides = [
   top: number,
@@ -87,6 +97,12 @@ export interface SoneMetadataNode {
    */
   end?: [right: number, bottom: number];
   /**
+   * The matrix `[a, b, c, d, e, f]` that the node and what is inside it are
+   * drawn through, as in CSS `matrix()` but from the top left corner of the
+   * canvas. Boxes and text are where layout put them, before any transform.
+   */
+  transform?: SoneMetadataTransform;
+  /**
    * What was set on the node, and for text also what it inherits. For text,
    * props equal to `TEXT_DEFAULTS` are left out.
    */
@@ -131,7 +147,7 @@ const CONTAINERS = new Set<CompiledNode["type"]>([
 /** What `metadata.rs` writes. */
 type Geometry = Pick<
   SoneMetadataNode,
-  "box" | "margin" | "padding" | "end" | "paragraphs"
+  "box" | "margin" | "padding" | "end" | "transform" | "paragraphs"
 > & {
   id: number;
   children?: Geometry[];

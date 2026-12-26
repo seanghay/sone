@@ -8,6 +8,9 @@ import {
   type LayoutPropsBuilder,
   layoutPropsBuilder,
   type NonUndefined,
+  type PositionX,
+  type PositionY,
+  positionOf,
 } from "./layout.ts";
 
 /**
@@ -19,6 +22,8 @@ export interface PhotoProps extends LayoutProps {
   /** how image fits container */
   scaleType?: "cover" | "fill" | "contain";
   scaleAlignment?: number;
+  /** Where the image goes in its box. Wins over `scaleAlignment`. */
+  objectPosition?: string;
   flipHorizontal?: boolean;
   flipVertical?: boolean;
   fill?: ColorValue;
@@ -31,9 +36,6 @@ export interface PhotoProps extends LayoutProps {
 
   /** `pixelated` keeps hard edges when scaling, for QR codes and pixel art */
   imageRendering?: "auto" | "pixelated";
-
-  /** SVG path string to clip the image (path coords relative to photo top-left) */
-  clipPath?: string;
 }
 
 export interface PhotoPropsBuilder<T>
@@ -56,7 +58,12 @@ export interface PhotoPropsBuilder<T>
   fill(value: NonUndefined<PhotoProps["fill"]>): T;
   /** How to scale the image: smoothly, or `pixelated` with hard edges */
   imageRendering(value: NonUndefined<PhotoProps["imageRendering"]>): T;
-  clipPath(value: string): T;
+  /**
+   * Where the image goes in its box when it is cropped or does not fill it
+   * @example Photo(src).scaleType("cover").objectPosition("center", "top")
+   * @example Photo(src).scaleType("contain").objectPosition("100%", 10)
+   */
+  objectPosition(x: PositionX, y?: PositionY): T;
 }
 
 /**
@@ -118,8 +125,8 @@ export function Photo(src: string | Uint8Array): PhotoNode {
       props.imageRendering = value;
       return this;
     },
-    clipPath(value: string) {
-      props.clipPath = value;
+    objectPosition(x, y = "center") {
+      props.objectPosition = positionOf(x, y);
       return this;
     },
   };

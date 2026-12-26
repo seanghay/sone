@@ -3,7 +3,7 @@ use std::cell::RefCell;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use skia_safe::{Data, Image, Picture};
+use skia_safe::{Data, Image};
 
 use crate::{
     bindings::worker::{Stop, Studio, Worker},
@@ -15,6 +15,7 @@ use crate::{
         export::{self, Format, Page},
         images,
         stream::{self, Resources},
+        Drawing,
     },
 };
 
@@ -191,19 +192,21 @@ pub struct NativeDocument {
 impl NativeDocument {
     /// Record the document, or the page of it that `page` describes: width,
     /// height, x, y and optionally the top and height of a band to clip to.
+    /// `svg` says whether it may be exported as one.
     #[napi(ts_return_type = "Promise<NativePicture>")]
     pub fn draw<'env>(
         &self,
         env: &'env Env,
         page: Vec<f64>,
         background: Option<String>,
+        svg: Option<bool>,
     ) -> Result<Object<'env>> {
         let page: Vec<f32> = page.into_iter().map(|n| n as f32).collect();
         let page = document::Page::new(&page).map_err(fail)?;
         let id = self.id;
         let job = move |studio: &mut Studio| {
             let (document, fonts) = studio.open(id)?;
-            document.draw(fonts, &page, background.as_deref())
+            document.draw(fonts, &page, background.as_deref(), svg.unwrap_or(false))
         };
         promise(env, &self.worker, job, |picture| {
             NativePicture(Some(picture))
@@ -311,7 +314,7 @@ pub fn rasterize_svg(markup: String) -> Result<NativeImage> {
 }
 
 #[napi]
-pub struct NativePicture(Option<Picture>);
+pub struct NativePicture(Option<Drawing>);
 
 #[napi]
 impl NativePicture {
@@ -322,7 +325,7 @@ impl NativePicture {
 
     fn page(&self, width: f64, height: f64) -> Result<Page> {
         Ok(Page {
-            picture: self.0.clone().ok_or_else(deleted)?,
+            drawing: self.0.clone().ok_or_else(deleted)?,
             width: width as f32,
             height: height as f32,
         })

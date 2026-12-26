@@ -5,6 +5,8 @@
 //! without losing anything: `13.772`, not `13.772000312805176`.
 use std::fmt::Write;
 
+use skia_safe::Rect;
+
 use crate::{
     layout::Boxed,
     paint::frame,
@@ -24,6 +26,22 @@ fn node(out: &mut String, item: &Boxed, x: f32, y: f32) {
         optional(out, name, &[rect.top, rect.right, rect.bottom, rect.left]);
     }
     optional(out, "end", &item.end);
+    let effects = item.node.effects.as_ref();
+    if let Some(transform) = effects.and_then(|e| e.transform.as_ref()) {
+        let m = transform.matrix(Rect::from_xywh(x, y, item.width, item.height));
+        out.push_str(r#","transform":"#);
+        numbers(
+            out,
+            &[
+                m.scale_x(),
+                m.skew_y(),
+                m.skew_x(),
+                m.scale_y(),
+                m.translate_x(),
+                m.translate_y(),
+            ],
+        );
+    }
     if !item.children.is_empty() {
         out.push_str(r#","children":"#);
         list(out, &item.children, |out, child| {

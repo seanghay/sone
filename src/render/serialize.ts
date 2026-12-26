@@ -2,6 +2,7 @@
  * Handing a compiled tree to the engine as JSON, read by `engine/doc.rs`.
  */
 
+import type { Missing } from "../canvas/canvas.ts";
 import type { SoneImage } from "../canvas/image.ts";
 import type { NativeImage } from "../engine/types.ts";
 import type { SpanNode, SpanProps } from "../nodes/index.ts";
@@ -15,6 +16,8 @@ export interface SerializedDocument {
   styles: SpanProps[];
   /** The index of each span's style. */
   spans: Map<SpanNode, number>;
+  /** What some formats have no equivalent for. */
+  missing: Missing;
 }
 
 /** Props that are written separately or that the engine has no use for. */
@@ -24,6 +27,7 @@ const ELSEWHERE = new Set([
   "background",
   "clipImage",
   "listStyle",
+  "mask",
 ]);
 
 /** Text defaults that the engine shares, so they need not be sent. */
@@ -87,8 +91,27 @@ export function serialize(root: CompiledNode): SerializedDocument {
     return node(item as CompiledNode);
   };
 
+  /** A background or a mask. */
+  // biome-ignore lint/suspicious/noExplicitAny: whatever `bg()` accepts
+  const layers = (list: any[]): string => {
+    const layer = (item: (typeof list)[number]): string => {
+      if (item.type === "photo") return node(item);
+      if (item.image?.type !== "photo") return JSON.stringify(item);
+      const { image, ...place } = item;
+      return `{"image":${node(image)},${JSON.stringify(place).slice(1)}`;
+    };
+    return `[${list.map(layer)}]`;
+  };
+
+  const missing: Missing = {};
   const node = ({ id, type, props, children }: CompiledNode): string => {
-    const { image, background, clipImage } = props;
+    const { image, background, clipImage, mask } = props;
+    if (props.backdropFilter != null) {
+      missing.pdf = missing.svg = ".backdropFilter()";
+    }
+    if (props.blendMode === "plus-lighter") {
+      missing.pdf ??= '.blendMode("plus-lighter")';
+    }
     let json = JSON.stringify(relevant(props, type === "text"));
     const add = (key: string, value: string) => {
       const separator = json === "{}" ? "" : ",";
@@ -98,16 +121,12 @@ export function serialize(root: CompiledNode): SerializedDocument {
       add("image", `${images.push((image as SoneImage).image) - 1}`);
     }
     if (clipImage != null) add("clipImage", node(clipImage));
-    if (Array.isArray(background)) {
-      const list = background.map((item) =>
-        item.type === "photo" ? node(item) : JSON.stringify(item),
-      );
-      add("background", `[${list}]`);
-    }
+    if (Array.isArray(background)) add("background", layers(background));
+    if (Array.isArray(mask)) add("mask", layers(mask));
     return `{"id":${id},"type":"${type}","props":${json},"children":[${children.map(child)}]}`;
   };
 
   const tree = node(root);
   const json = `{"styles":[${[...styleIndexes.keys()]}],"root":${tree}}`;
-  return { json: replaceLoneSurrogates(json), images, styles, spans };
+  return { json: replaceLoneSurrogates(json), images, styles, spans, missing };
 }

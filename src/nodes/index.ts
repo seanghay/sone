@@ -14,16 +14,21 @@ import type { PhotoNode } from "./photo.ts";
 import type { TableCellNode, TableNode, TableRowNode } from "./table.ts";
 import type { TextDefaultNode, TextNode } from "./text.ts";
 
+export * from "./background.ts";
 export * from "./containers.ts";
 export type {
   AlignContent,
   AlignItems,
+  BlendMode,
+  BorderStyle,
   ColorValue,
   FlexDirection,
   JustifyContent,
   LayoutPositionType,
   LayoutProps,
   NonUndefined,
+  PositionX,
+  PositionY,
 } from "./layout.ts";
 export * from "./list.ts";
 export * from "./path.ts";

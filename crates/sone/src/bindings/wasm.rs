@@ -5,7 +5,7 @@
 //! returns -1 on failure, with the message in that buffer.
 use std::{cell::RefCell, rc::Rc, slice};
 
-use skia_safe::{Data, Image, Picture};
+use skia_safe::{Data, Image};
 
 use crate::{
     css::{self, length::Length},
@@ -15,6 +15,7 @@ use crate::{
         export::{self, Format, Page},
         images,
         stream::{self, Resources},
+        Drawing,
     },
     text::fonts::Fonts,
 };
@@ -59,7 +60,7 @@ struct State {
     /// With the fonts to draw them with, which may be deleted before them.
     documents: Table<(Shared, Document)>,
     images: Table<Image>,
-    pictures: Table<Picture>,
+    pictures: Table<Drawing>,
     result: Vec<u8>,
 }
 
@@ -246,6 +247,7 @@ pub extern "C" fn sone_layout_height(document: u32) -> f32 {
 }
 
 /// `page` is described at `document::Page::new`. An empty background is none.
+/// `svg` is 1 if the picture may be exported as one.
 #[no_mangle]
 pub unsafe extern "C" fn sone_draw(
     document: u32,
@@ -253,13 +255,14 @@ pub unsafe extern "C" fn sone_draw(
     page_count: usize,
     background: *const u8,
     background_count: usize,
+    svg: u32,
 ) -> u32 {
     with(|s| {
         let outcome = (|| {
             let background = Some(text(background, background_count)?).filter(|b| !b.is_empty());
             let page = document::Page::new(view(page, page_count))?;
             let (fonts, document) = s.documents.get(document)?;
-            let picture = document.draw(&mut fonts.borrow_mut(), &page, background)?;
+            let picture = document.draw(&mut fonts.borrow_mut(), &page, background, svg == 1)?;
             Ok(s.pictures.insert(picture))
         })();
         s.handle(outcome)
@@ -369,7 +372,7 @@ pub unsafe extern "C" fn sone_record(
 
 fn page(s: &State, picture: u32, width: f32, height: f32) -> Result<Page> {
     Ok(Page {
-        picture: s.pictures.get(picture)?.clone(),
+        drawing: s.pictures.get(picture)?.clone(),
         width,
         height,
     })

@@ -16,10 +16,8 @@ function outputs(
   node: SoneNode,
   config?: SoneRenderConfig,
 ) {
-  const build = () => renderer.render(node, config);
-
   const encode = async (format: OutputFormat, options?: ExportOptions) => {
-    const canvas = await build();
+    const canvas = await renderer.render(node, config, format === "svg");
     try {
       return wrap(await canvas.toBufferAsync(format, options));
     } finally {
@@ -41,7 +39,7 @@ function outputs(
      */
     pdf: async (options?: ExportOptions) => {
       if (config?.pageHeight) {
-        const pages = await renderer.renderPages(node, config);
+        const pages = await renderer.renderPages(node, config, false);
         if (pages.length === 0) return wrap(new Uint8Array(0));
         try {
           return wrap(await combineToPdfAsync(pages));
@@ -56,7 +54,7 @@ function outputs(
     /** Raw RGBA pixel buffer. */
     raw: (options?: ExportOptions) => encode("raw", options),
     /** The rendered canvas, for custom export. */
-    canvas: () => build(),
+    canvas: () => renderer.render(node, config),
     canvasWithMetadata: () => renderer.renderWithMetadata(node, config),
     /** One canvas per page, using `pageHeight` from config. */
     pages: () => renderer.renderPages(node, config),

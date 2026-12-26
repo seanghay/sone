@@ -14,12 +14,14 @@ import {
 } from "../css/units.ts";
 import { engine } from "../engine/load.ts";
 import {
+  type BackgroundValue,
   type ColorValue,
   Column,
   type DefaultTextProps,
   type FontValue,
   type ListNode,
   type PhotoNode,
+  type PlacedBackground,
   type SoneNode,
   type SpanNode,
   type SpanProps,
@@ -108,6 +110,7 @@ const INHERITED = [
 
 /** Props that are, or contain, CSS lengths. */
 const WITH_LENGTHS = new Set([
+  "backdropFilter",
   "background",
   "borderBlockWidth",
   "borderBottomWidth",
@@ -119,6 +122,7 @@ const WITH_LENGTHS = new Set([
   "borderTopWidth",
   "borderWidth",
   "bottom",
+  "clipPath",
   "color",
   "columnGap",
   "cornerRadius",
@@ -146,13 +150,17 @@ const WITH_LENGTHS = new Set([
   "marginRight",
   "marginStart",
   "marginTop",
+  "mask",
   "maxHeight",
   "maxSize",
   "maxWidth",
   "minHeight",
   "minSize",
   "minWidth",
+  "objectPosition",
   "offsetY",
+  "outlineOffset",
+  "outlineWidth",
   "overline",
   "padding",
   "paddingBlock",
@@ -164,9 +172,12 @@ const WITH_LENGTHS = new Set([
   "paddingStart",
   "paddingTop",
   "paragraphSpacing",
+  "position",
   "right",
+  "roundCorners",
   "rowGap",
   "shadows",
+  "size",
   "spacing",
   "start",
   "strokeDashArray",
@@ -174,6 +185,7 @@ const WITH_LENGTHS = new Set([
   "strokeWidth",
   "tabStops",
   "top",
+  "transformOrigin",
   "translateX",
   "translateY",
   "underline",
@@ -407,16 +419,21 @@ export async function compile(
     return compiled;
   };
 
-  const backgrounds = (
-    list: Array<ColorValue | PhotoNode | GradientNode>,
-    em: number,
-  ) =>
+  const backgrounds = (list: BackgroundValue[], em: number): unknown[] =>
     list.flatMap((item): unknown[] => {
       if (typeof item === "string") {
         return isGradient(item) ? parseGradients(item) : [item];
       }
-      if (item.type !== "photo") return [item];
-      const compiled = photo(item, em);
+      if ("image" in item && !("type" in item)) {
+        const { image, ...place } = item;
+        resolveUnits(place, em, rem);
+        const source =
+          typeof image === "string" ? toPixels(image, em, rem) : image;
+        return backgrounds([source], em).map((image) => ({ ...place, image }));
+      }
+      const node = item as Exclude<typeof item, PlacedBackground>;
+      if (node.type !== "photo") return [node];
+      const compiled = photo(node, em);
       return compiled == null ? [] : [compiled];
     });
 
@@ -524,7 +541,11 @@ export async function compile(
     if (Array.isArray(props.background)) {
       props.background = backgrounds(props.background, em);
     }
+    if (Array.isArray(props.mask)) props.mask = backgrounds(props.mask, em);
     if (Array.isArray(props.filters)) warnAboutFilters(props.filters);
+    if (typeof props.backdropFilter === "string") {
+      warnAboutFilters([props.backdropFilter]);
+    }
   };
 
   const [compiled] = visit(root, DEFAULT_TEXT_PROPS);

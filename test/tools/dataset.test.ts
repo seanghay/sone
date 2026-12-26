@@ -490,3 +490,23 @@ test("toCocoDataset: granularity and include options forwarded correctly", async
     }),
   ).toBe(true);
 });
+
+test("boxes are where transforms put them", async () => {
+  const meta = await buildMeta(
+    Column(
+      Column(Column().size(20, 10).tag("inner")).translateX(30).tag("outer"),
+      Column().size(20, 10).rotate(90).tag("turned"),
+    )
+      .size(100)
+      .padding(20),
+  );
+  const coco = toCocoDataset(meta);
+  const boxOf = (name: string) => {
+    const id = coco.categories.find((category) => category.name === name)?.id;
+    return coco.annotations
+      .find((annotation) => annotation.category_id === id)
+      ?.bbox.map((n: number) => Math.round(n));
+  };
+  expect(boxOf("inner")).toEqual([50, 20, 20, 10]);
+  expect(boxOf("turned")).toEqual([25, 25, 10, 20]);
+});

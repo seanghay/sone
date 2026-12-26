@@ -10,12 +10,18 @@ use skia_safe::Color4f;
 
 use crate::{
     css::{
+        clip::Clip,
         color::{self, parse_float},
         length::Length,
         shadow::Shadow,
     },
     error::Result,
-    paint::gradient::Gradient,
+    paint::{
+        border::Look,
+        effect::{self, Effects},
+        gradient::Gradient,
+        layer::{Image, Layer, Noise},
+    },
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -123,7 +129,7 @@ impl Props {
                 } else if key == "letterSpacing" {
                     Tracking::parse(text).is_some()
                 } else {
-                    if matches!(key, "borderColor" | "stroke") {
+                    if key == "stroke" {
                         color::parse(text)?;
                     }
                     true
@@ -198,8 +204,11 @@ const PIXELS: &[&str] = &[
     "maxSize",
     "minSize",
     "offsetY",
+    "outlineOffset",
+    "outlineWidth",
     "overline",
     "paragraphSpacing",
+    "roundCorners",
     "strokeDashArray",
     "strokeDashOffset",
     "strokeWidth",
@@ -554,12 +563,6 @@ pub struct Text {
     pub clip_image: Option<Box<Node>>,
 }
 
-pub enum Background {
-    Color(Color4f),
-    Gradient(Gradient),
-    Photo(Node),
-}
-
 pub struct Node {
     /// Lets `src/render/render.ts` match metadata to its own nodes.
     pub id: u32,
@@ -567,8 +570,18 @@ pub struct Node {
     pub props: Props,
     pub children: Vec<Rc<Node>>,
     pub text: Option<Text>,
-    pub background: Option<Vec<Background>>,
+    /// From the bottom one to the top one.
+    pub background: Vec<Layer>,
     pub shadows: Vec<Shadow>,
+    pub border: Look,
+    /// `clipPath`. Photos and clip groups clip their content with it, and other
+    /// nodes all of themselves.
+    pub clip: Option<Clip>,
+    pub effects: Option<Box<Effects>>,
+    /// Where the node is drawn among its siblings.
+    pub z_index: f32,
+    /// Whether it or anything in it blends with what is behind it.
+    pub blends: bool,
 }
 
 pub fn parse(json: &str) -> Result<Rc<Node>> {
@@ -601,21 +614,9 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
         _ => Vec::new(),
     };
 
-    let background = match props.0.remove("background") {
-        Some(Value::Array(list)) => Some(
-            list.into_iter()
-                .map(|item| match &item {
-                    Value::String(value) => color::parse(value).map(Background::Color),
-                    Value::Object(map) if map.get("type").is_some_and(|t| t == "photo") => {
-                        node(item, styles).map(Background::Photo)
-                    }
-                    _ => Gradient::parse(&item).map(Background::Gradient),
-                })
-                .collect::<Result<_>>()?,
-        ),
-        _ => None,
-    };
-
+    let background = layers(props.0.remove("background"), styles)?;
+    let mask = layers(props.0.remove("mask"), styles)?;
+    let clip = props.str("clipPath").map(Clip::parse).transpose()?;
     let mut text = None;
     let mut nodes = Vec::new();
     if kind == Kind::Text {
@@ -638,15 +639,60 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
         }
     }
 
+    // Blend modes only reach as far as the nearest group.
+    let mut blends = nodes.iter().any(|node| node.blends);
+    let effects = if !mask.is_empty() || effect::KEYS.iter().any(|key| props.get(key).is_some()) {
+        let mut effects = Effects::new(&props, mask)?;
+        effects.isolate |= blends && effects.is_group(clip.is_some());
+        blends = effects.blends() || (blends && !effects.isolate);
+        Some(Box::new(effects))
+    } else {
+        None
+    };
+
     Ok(Node {
         id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
         kind,
         shadows: shadows(props.list("shadows"))?,
+        border: Look::new(&props)?,
+        z_index: props.num("zIndex").unwrap_or(0.),
         props,
         children: nodes,
         text,
         background,
+        clip,
+        effects,
+        blends,
     })
+}
+
+fn layers(value: Option<Value>, styles: &[Rc<Style>]) -> Result<Vec<Layer>> {
+    let Some(Value::Array(list)) = value else {
+        return Ok(Vec::new());
+    };
+    list.into_iter().map(|item| layer(item, styles)).collect()
+}
+
+/// A colour, gradient, photo or noise, or `{ image, size, position, repeat }`.
+fn layer(mut value: Value, styles: &[Rc<Style>]) -> Result<Layer> {
+    let image = match &value {
+        Value::Object(map) if map.contains_key("image") && !map.contains_key("type") => {
+            value["image"].take()
+        }
+        _ => return Ok(Layer::new(layer_image(value, styles)?)),
+    };
+    Layer::new(layer_image(image, styles)?).placed(&value)
+}
+
+fn layer_image(value: Value, styles: &[Rc<Style>]) -> Result<Image> {
+    if let Value::String(text) = &value {
+        return color::parse(text).map(Image::Color);
+    }
+    match value.get("type").and_then(Value::as_str) {
+        Some("photo") => Ok(Image::Photo(Box::new(node(value, styles)?))),
+        Some("noise") => Noise::parse(&value).map(Image::Noise),
+        _ => Gradient::parse(&value).map(Image::Gradient),
+    }
 }
 
 /// A bare string, or `[style, string]`.
