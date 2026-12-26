@@ -28,7 +28,7 @@ jobs:
 
       # See the note in tests.yaml: npm 10 crashes on tsdown's optional peer.
       - run: npm install -g npm@11
-      - run: npm install
+      - run: npm ci
 
       - uses: actions/download-artifact@v4
         with:

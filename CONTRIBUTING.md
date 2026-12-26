@@ -4,10 +4,10 @@ Thanks for helping. For anything larger than a small fix, please open an issue f
 
 ## Setup
 
-You need Node.js 20 or later, [Rust](https://rustup.rs) 1.90 or later, Ninja, Python 3 and Clang.
+You need Node.js 20 or later, [rustup](https://rustup.rs), Ninja, Python 3 and Clang. rustup installs the Rust version that `rust-toolchain.toml` names.
 
 ```shell
-npm install
+npm ci
 npm run build:native
 npm test
 ```
@@ -54,7 +54,7 @@ A render goes through these steps:
 src/nodes  →  src/render  →  JSON  →  engine: layout → text → paint  →  PDF, PNG, …
 ```
 
-The engine has two bindings, `node.rs` and `wasm.rs`. A change to one usually needs the same change in the other, and in `src/engine/`.
+The engine has two bindings, `node.rs` and `wasm.rs` in `crates/sone/src/bindings/`. A change to one usually needs the same change in the other, and in `src/engine/`.
 
 ## Pull requests
 

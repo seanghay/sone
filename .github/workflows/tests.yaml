@@ -26,7 +26,7 @@ jobs:
           node-version: 22
       # See the note in run-tests.
       - run: npm install -g npm@11
-      - run: npm install
+      - run: npm ci
       - run: npm run lint
 
   # Skia is compiled from source where there is no prebuilt binary with the
@@ -63,6 +63,9 @@ jobs:
           dnf config-manager --set-enabled crb
           dnf -y install clang clang-devel lld llvm ninja-build python3 git \
             gcc-c++ fontconfig-devel findutils tar xz which
+          curl -sSf https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja
@@ -73,7 +76,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      # The version in rust-toolchain.toml.
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: npm run build:native
       - name: Check that only basic system libraries are needed (Linux)
@@ -97,9 +101,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-emscripten
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-emscripten
       - uses: Swatinem/rust-cache@v2
       # The version scripts/build-engine.mjs asks for.
       - uses: mymindstorm/setup-emsdk@v14
@@ -120,9 +123,7 @@ jobs:
     steps:
       - run: brew install ninja
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: PATH="/usr/bin:$PATH" cargo test --release
@@ -171,7 +172,7 @@ jobs:
       # (reading 'edgesOut')". npm 11 handles it, so upgrade before installing.
       - run: npm install -g npm@11
 
-      - run: npm install
+      - run: npm ci
       # Fail rather than fall back to WebAssembly if the addon does not load.
       - run: npm test
         env:
@@ -194,7 +195,7 @@ jobs:
           path: prebuilt
       # See the note in run-tests.
       - run: npm install -g npm@11
-      - run: npm install
+      - run: npm ci
       - run: npm run test:visual
         env:
           SONE_ENGINE: wasm
