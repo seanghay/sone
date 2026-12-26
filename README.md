@@ -104,6 +104,12 @@ Grid(menu.gridArea("menu"), article.gridArea("main"))
   .columns("200px 1fr");
 ```
 
+**Floats.** A box in a `Text` can be in the line, or at one side with the text around it.
+
+```javascript
+Text(Photo("lake.jpg").width(120).float("left").marginRight(12), article);
+```
+
 **Columns.** `.columnCount()` sets text in columns, as in a newspaper. They are balanced, and go on from page to page.
 
 ```javascript

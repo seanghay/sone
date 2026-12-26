@@ -777,6 +777,11 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
     let kind = Kind::parse(value.get("type").and_then(Value::as_str).unwrap_or(""))?;
     let mut props = Props::new(value.remove("props"));
     props.check()?;
+    if let Some(float) = props.str("float") {
+        if !matches!(float, "left" | "right" | "none") {
+            return Err(format!("Invalid float {float:?}."));
+        }
+    }
     let children = match value.remove("children") {
         Some(Value::Array(list)) => list,
         _ => Vec::new(),
@@ -803,7 +808,15 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
         });
     } else {
         for child in children {
-            nodes.push(Rc::new(node(child, styles)?));
+            let child = node(child, styles)?;
+            if matches!(child.props.str("float"), Some("left" | "right")) {
+                return Err(
+                    ".float() is for boxes in a Text, which then flows around them, as in \
+                     Text(Photo(\"a.jpg\").float(\"left\"), \"…\")."
+                        .into(),
+                );
+            }
+            nodes.push(Rc::new(child));
         }
     }
 

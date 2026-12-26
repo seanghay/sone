@@ -6,7 +6,10 @@ use super::{
     pages::{Pages, Step, TOUCH},
     Boxed, Slice, TextLayout,
 };
-use crate::{doc::Node, text::Paragraph};
+use crate::{
+    doc::Node,
+    text::{floats::Float, Flow, Paragraph},
+};
 
 /// How high the columns may be.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -229,9 +232,10 @@ impl Scissors {
 
     /// Cut a box in two at a line, measured from its top.
     fn cut(&mut self, mut boxed: Boxed, at: f32) -> (Boxed, Boxed) {
+        let solid = in_one_piece(&boxed);
         let (before, whole, goes_on) = match boxed.slice.take() {
             Some(slice) => (slice.before, slice.whole, slice.goes_on),
-            None if in_one_piece(&boxed) => {
+            None if solid => {
                 let empty = shell(&boxed);
                 let whole = std::mem::replace(&mut boxed, empty);
                 (0., Rc::new(whole), false)
@@ -245,7 +249,7 @@ impl Scissors {
         let mut below = shell(&boxed);
         if let Some(text) = &mut boxed.text {
             let start = text.start(&below);
-            below.text = Some(text.cut(at - start));
+            below.text = Some(text.cut(at - start, self));
         }
         for child in std::mem::take(&mut boxed.children) {
             let (first, second) = self.divide(child, at);
@@ -264,7 +268,7 @@ impl Scissors {
         // What sticks out of a box can go on after its end.
         let height = at.clamp(0., boxed.height);
         let mut spare = 0.;
-        if height < boxed.height && !in_one_piece(&whole) {
+        if height < boxed.height && !solid {
             spare = self.spare;
             *self.grown.entry(Rc::as_ptr(&whole)).or_default() += spare;
         }
@@ -319,16 +323,16 @@ impl TextLayout {
     }
 
     fn height(&self) -> f32 {
-        let paragraphs = self.paragraphs.iter();
-        paragraphs.map(|p| p.space_before + p.height).sum()
+        self.flow.size().1
     }
 
     /// Keep the lines above `at`, measured from the first one, and return the
     /// others.
-    fn cut(&mut self, at: f32) -> Self {
+    fn cut(&mut self, at: f32, scissors: &mut Scissors) -> Self {
         let mut below: Vec<Paragraph> = Vec::new();
-        let mut top = 0.;
-        for mut paragraph in std::mem::take(&mut self.paragraphs) {
+        // Where what is below begins: a line that is cut goes there as a whole.
+        let (mut top, mut from) = (0., at);
+        for mut paragraph in std::mem::take(&mut self.flow.paragraphs) {
             if !below.is_empty() {
                 below.push(paragraph);
                 continue;
@@ -336,20 +340,20 @@ impl TextLayout {
             top += paragraph.space_before;
             let (mut bottom, mut kept) = (top, 0);
             for line in &paragraph.lines {
-                if bottom + line.height / 2. > at {
+                if bottom + (line.skip + line.height) / 2. > at {
                     break;
                 }
                 bottom += line.height;
                 kept += 1;
             }
             if kept == paragraph.lines.len() {
-                self.paragraphs.push(paragraph);
+                self.flow.paragraphs.push(paragraph);
                 top = bottom;
                 continue;
             }
             if kept > 0 {
                 let lines = paragraph.lines.split_off(kept);
-                self.paragraphs.push(Paragraph {
+                self.flow.paragraphs.push(Paragraph {
                     lines: std::mem::replace(&mut paragraph.lines, lines),
                     height: bottom - top,
                     ..paragraph
@@ -357,12 +361,65 @@ impl TextLayout {
                 paragraph.first += kept;
                 paragraph.height -= bottom - top;
             }
-            paragraph.space_before = (bottom - at).max(0.);
+            // Less is left of the float that the line gets past.
+            let line = &mut paragraph.lines[0];
+            let less = (at - bottom).clamp(0., line.skip);
+            line.skip -= less;
+            line.height -= less;
+            line.baseline -= less;
+            paragraph.height -= less;
+            from = at.min(bottom + less);
+            paragraph.space_before = bottom + less - from;
             below.push(paragraph);
+        }
+        let mut floats = Vec::new();
+        for mut float in std::mem::take(&mut self.flow.floats) {
+            if float.top >= from - TOUCH {
+                float.top = (float.top - from).max(0.);
+                floats.push(float);
+                continue;
+            }
+            if float.bottom() <= at + TOUCH {
+                self.flow.floats.push(float);
+                continue;
+            }
+            let height = at - float.top;
+            if height > TOUCH {
+                let from_top = height - float.boxed.margin.top;
+                let mut boxed = (*float.boxed).clone();
+                if from_top <= TOUCH {
+                    // Only its margin is above.
+                    boxed.margin.top = 0.;
+                    float.height -= height;
+                    float.top = 0.;
+                    float.boxed = Rc::new(boxed);
+                    floats.push(float);
+                    continue;
+                }
+                if from_top >= boxed.height - TOUCH {
+                    self.flow.floats.push(Float { height, ..float });
+                    continue;
+                }
+                // It ends with the lines next to it.
+                let spare = std::mem::take(&mut scissors.spare);
+                let (first, rest) = scissors.cut(boxed, from_top);
+                scissors.spare = spare;
+                self.flow.floats.push(Float {
+                    boxed: Rc::new(first),
+                    height,
+                    ..float
+                });
+                (float.boxed, float.height) = (Rc::new(rest), float.height - height);
+            }
+            float.top = (float.top - at).max(0.);
+            floats.push(float);
         }
         Self {
             style: self.style.clone(),
-            paragraphs: below,
+            flow: Flow {
+                paragraphs: below,
+                floats,
+            },
         }
     }
 }

@@ -140,8 +140,13 @@ impl Painter<'_> {
                 0 => (area.left, area.top),
                 _ => (0., 0.),
             };
-            let placed = place(&layout.paragraphs, &text.options, frame);
-            for (at, (lines, paragraph)) in placed.iter().zip(&layout.paragraphs).enumerate() {
+            for float in &layout.flow.floats {
+                let (boxed, x, y) = frame.float(float);
+                p.node(boxed, x, y)?;
+            }
+            let paragraphs = &layout.flow.paragraphs;
+            let placed = place(paragraphs, &text.options, frame);
+            for (at, (lines, paragraph)) in placed.iter().zip(paragraphs).enumerate() {
                 for (index, line) in lines.iter().enumerate() {
                     let last = index + 1 == lines.len() && at + 1 < placed.len();
                     let goes_on = paragraph.lines[index].trimmed || last;

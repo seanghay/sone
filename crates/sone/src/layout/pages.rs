@@ -204,10 +204,17 @@ impl Pages {
             }
             Some(text) => {
                 let mut at = top + child.padding.top + child.border.top;
-                for paragraph in &text.paragraphs {
+                for float in &text.flow.floats {
+                    let (top, bottom) = (at + float.top, at + float.bottom());
+                    if let Some(float) = self.whole(top, bottom, Need::High) {
+                        extend(&mut ends, float);
+                    }
+                }
+                for paragraph in &text.flow.paragraphs {
                     at += paragraph.space_before;
                     for line in &paragraph.lines {
-                        if let Some(line) = self.whole(at, at + line.height, Need::High) {
+                        if let Some(line) = self.whole(at + line.skip, at + line.height, Need::High)
+                        {
                             extend(&mut ends, line);
                         }
                         at += line.height;

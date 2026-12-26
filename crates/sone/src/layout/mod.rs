@@ -20,7 +20,7 @@ use crate::{
     css::length as calc,
     doc::{Columns, Kind, Node, Style as TextStyle, Text},
     error::Result,
-    text::{self, fonts::Fonts, Inline, Paragraph},
+    text::{self, fonts::Fonts, Flow, Inline},
 };
 use columns::{arrange, Room, Set};
 use style::style;
@@ -62,7 +62,7 @@ pub struct Slice {
 #[derive(Clone)]
 pub struct TextLayout {
     pub style: Rc<TextStyle>,
-    pub paragraphs: Vec<Paragraph>,
+    pub flow: Flow,
 }
 
 /// Constraints on content size; `None` is unconstrained.
@@ -665,7 +665,7 @@ impl TextLayout {
     fn size(&self, text: &Text, space: Space) -> (f32, f32) {
         let turned = matches!(text.options.orientation, 90 | 270);
         let limit = if turned { None } else { space.width };
-        let (width, height) = text::measure(&self.paragraphs);
+        let (width, height) = self.flow.size();
         let width = limit.map_or(width, |limit| width.min(limit));
         if turned {
             (height, width)
@@ -706,7 +706,7 @@ fn fit(
             Rc::new(text.style.resized(size, scale))
         };
         Ok(TextLayout {
-            paragraphs: text::layout(fonts, text, &style, scale / own.scale, wrap, &boxes)?,
+            flow: text::layout(fonts, text, &style, scale / own.scale, wrap, &boxes)?,
             style,
         })
     };
@@ -721,7 +721,7 @@ fn fit(
         _ => return Ok(natural),
     };
     let measure = |layout: &TextLayout| {
-        let (width, height) = text::measure(&layout.paragraphs);
+        let (width, height) = layout.flow.size();
         if options.nowrap {
             width
         } else {
@@ -731,7 +731,7 @@ fn fit(
     // Text cut to one line always fits, so size it by all of its words. A line
     // limit does the same once there is a limit to cut at instead.
     let whole = options.nowrap || autofit.min.is_some() || autofit.min_scale.is_some();
-    let cut = |layout: &TextLayout| whole && layout.paragraphs.iter().any(|p| p.truncated);
+    let cut = |layout: &TextLayout| whole && layout.flow.paragraphs.iter().any(|p| p.truncated);
     // The box was sized around the text, so there is nothing to fit.
     if (measure(&natural) - limit).abs() < 0.01 && !cut(&natural) {
         return Ok(natural);

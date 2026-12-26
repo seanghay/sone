@@ -1,5 +1,6 @@
 //! Paragraph layout: line breaking, alignment, tabs and truncation.
 pub mod breaks;
+pub mod floats;
 pub mod fonts;
 
 use std::rc::Rc;
@@ -8,7 +9,10 @@ use crate::{
     doc::{Direction, Script, Span, Style, Text, TextAlign, TextOptions, OBJECT},
     error::Result,
     layout::Boxed,
-    text::fonts::{Fonts, Shape},
+    text::{
+        floats::{Float, Side},
+        fonts::{Fonts, Shape},
+    },
 };
 
 /// Slack when comparing widths, so text sized to its own width still fits after
@@ -80,6 +84,8 @@ impl Align {
 pub struct Inline {
     pub boxed: Rc<Boxed>,
     align: Align,
+    /// For a box that text flows around, instead of one in a line.
+    float: Option<Side>,
 }
 
 impl Inline {
@@ -90,7 +96,12 @@ impl Inline {
             }
             None => Align::Baseline,
         };
-        Ok(Self { boxed, align })
+        let float = boxed.node.props.str("float").and_then(Side::parse);
+        Ok(Self {
+            boxed,
+            align,
+            float,
+        })
     }
 
     /// With the margins, which can be negative.
@@ -122,7 +133,7 @@ impl Inline {
 fn baseline(boxed: &Boxed) -> Option<f32> {
     let upright = |text: &&Text| text.options.orientation == 0;
     if let (Some(layout), Some(_)) = (&boxed.text, boxed.node.text.as_ref().filter(upright)) {
-        let mut paragraphs = layout.paragraphs.iter();
+        let mut paragraphs = layout.flow.paragraphs.iter();
         let line = paragraphs.find_map(|p| p.lines.iter().find(|line| line.height > 0.))?;
         return Some(boxed.border.top + boxed.padding.top + line.baseline);
     }
@@ -139,6 +150,10 @@ pub struct Line {
     pub spaces: usize,
     /// Whether it ended with spaces before they were taken off.
     pub trimmed: bool,
+    /// What floats take of its width on either side.
+    pub taken: (f32, f32),
+    /// How much of its height is there to get past a float.
+    pub skip: f32,
     pub segments: Vec<Segment>,
 }
 
@@ -155,11 +170,24 @@ pub struct Paragraph {
     pub first: usize,
 }
 
-/// Width and height of paragraphs with the space between them.
-pub fn measure(paragraphs: &[Paragraph]) -> (f32, f32) {
-    let width = paragraphs.iter().fold(0f32, |w, p| w.max(p.width));
-    let height: f32 = paragraphs.iter().map(|p| p.space_before + p.height).sum();
-    (width, height.max(0.))
+/// Laid out text.
+#[derive(Clone, Default)]
+pub struct Flow {
+    pub paragraphs: Vec<Paragraph>,
+    pub floats: Vec<Float>,
+}
+
+impl Flow {
+    /// Width and height, with the space between paragraphs.
+    pub fn size(&self) -> (f32, f32) {
+        let Self { paragraphs, floats } = self;
+        let width = paragraphs.iter().fold(0f32, |w, p| w.max(p.width));
+        let height: f32 = paragraphs.iter().map(|p| p.space_before + p.height).sum();
+        let edges = floats.iter().map(|f| (f.inset + f.width, f.bottom()));
+        edges.fold((width, height.max(0.)), |(w, h), (right, bottom)| {
+            (w.max(right), h.max(bottom))
+        })
+    }
 }
 
 /// A span's text within one paragraph, shaped as a whole.
@@ -179,6 +207,9 @@ struct Breaker<'a> {
     fonts: &'a mut Fonts,
     options: &'a TextOptions,
     pieces: Vec<Piece<'a>>,
+    /// Those so far, and where this paragraph is among them.
+    floats: Vec<Float>,
+    top: f32,
 }
 
 fn is_rtl(c: char) -> bool {
@@ -243,7 +274,7 @@ pub fn layout(
     condense: f32,
     max_width: f32,
     boxes: &[Inline],
-) -> Result<Vec<Paragraph>> {
+) -> Result<Flow> {
     let options = &text.options;
     let mut boxes = boxes.iter();
     let mut blocks: Vec<Vec<(Rc<Style>, &Span, &str, Option<Inline>)>> = vec![Vec::new()];
@@ -279,14 +310,21 @@ pub fn layout(
         Direction::Auto => starts_rtl(text.spans.iter().map(|s| s.text.as_str())),
     };
 
+    let (mut floats, mut top, mut spacing) = (Vec::new(), 0., 0.);
     let mut paragraphs = blocks
         .into_iter()
         .map(|block| {
             let mut pieces = Vec::with_capacity(block.len());
             for (style, span, text, inline) in block {
                 if let Some(inline) = inline {
-                    let (width, height) = inline.size();
-                    let ascent = inline.ascent(fonts.x_height(&style.font)?);
+                    let (width, height) = match inline.float {
+                        Some(_) => (0., 0.),
+                        None => inline.size(),
+                    };
+                    let ascent = match inline.float {
+                        Some(_) => 0.,
+                        None => inline.ascent(fonts.x_height(&style.font)?),
+                    };
                     pieces.push(Piece {
                         shape: Rc::new(Shape::blank(text, width)),
                         words: Rc::default(),
@@ -318,17 +356,34 @@ pub fn layout(
                     link: span.link,
                 });
             }
+            let blank = |piece: &Piece| match &piece.inline {
+                Some(inline) => inline.float.is_some(),
+                None => piece.text.trim_matches(SPACES).is_empty(),
+            };
+            let space = if pieces.iter().all(blank) {
+                0.
+            } else {
+                spacing
+            };
             let mut breaker = Breaker {
                 fonts: &mut *fonts,
                 options,
                 pieces,
+                floats: std::mem::take(&mut floats),
+                top: top + space,
             };
             let mut lines = breaker.lines(max_width)?;
             let truncated = breaker.truncate(&mut lines, max_width)?;
-            Ok(Paragraph {
+            floats = breaker.floats;
+            let paragraph = Paragraph {
                 truncated,
                 ..finish(lines, options, rtl)
-            })
+            };
+            if paragraph.height > 0. {
+                top += space + paragraph.height;
+                spacing = options.paragraph_spacing;
+            }
+            Ok(paragraph)
         })
         .collect::<Result<Vec<_>>>()?;
 
@@ -337,14 +392,19 @@ pub fn layout(
     for paragraph in paragraphs.iter_mut().filter(|p| p.height > 0.).skip(1) {
         paragraph.space_before = options.paragraph_spacing;
     }
-    Ok(paragraphs)
+    Ok(Flow { paragraphs, floats })
 }
 
 impl Breaker<'_> {
     fn lines(&mut self, max_width: f32) -> Result<Vec<Line>> {
         let wraps = !self.options.nowrap && max_width.is_finite();
+        let floats = |p: &Piece| p.inline.as_ref().is_some_and(|i| i.float.is_some());
         let mut lines = if max_width == WORDS && !self.options.nowrap {
             self.words()?
+        } else if self.pieces.iter().any(floats) || floats::clear(&self.floats, self.top).is_some()
+        {
+            // Only one line after the other shows how much room each has.
+            return self.flowing(max_width);
         } else if wraps && self.options.balance {
             self.balanced(max_width)?
         } else if let Some(lines) = (wraps && self.options.knuth_plass)
@@ -363,6 +423,125 @@ impl Breaker<'_> {
             line.trimmed = length(line) < before;
         }
         Ok(lines)
+    }
+
+    /// Fill one line after the other, next to floats or below them.
+    fn flowing(&mut self, max_width: f32) -> Result<Vec<Line>> {
+        let chunks = self.chunks();
+        let (mut lines, mut top) = (Vec::new(), self.top);
+        let mut at = (0, chunks.first().map_or(0, |chunk| chunk.1));
+        let mut kept = None;
+        loop {
+            if self.options.max_lines == Some(lines.len()) {
+                // The floats in lines that are left out go with them.
+                kept = Some(self.floats.len());
+            }
+            let line = self.beside(&chunks, &mut at, lines.len(), top, max_width)?;
+            top += line.height;
+            // Trailing spaces that wrapped leave nothing on the line they began.
+            if lines.is_empty() || !line.segments.is_empty() {
+                lines.push(line);
+            }
+            if at.0 >= chunks.len() {
+                self.floats.truncate(kept.unwrap_or(usize::MAX));
+                return Ok(lines);
+            }
+        }
+    }
+
+    /// Fill a line from `at` on, a chunk and a place in it. The higher the line,
+    /// the more floats there can be next to it.
+    fn beside(
+        &mut self,
+        chunks: &[(usize, usize, usize)],
+        at: &mut (usize, usize),
+        index: usize,
+        start: f32,
+        max_width: f32,
+    ) -> Result<Line> {
+        let wraps = !self.options.nowrap && max_width.is_finite();
+        let (mut top, mut height, mut count) = (start, 0f32, self.floats.len());
+        'line: loop {
+            self.floats.truncate(count);
+            let mut line = self.line(index);
+            let mut next = *at;
+            let mut waiting = Vec::new();
+            line.taken = floats::taken(&self.floats, top, top + height);
+            while let Some(&(piece, begin, end)) = chunks.get(next.0) {
+                let from = next.1.max(begin);
+                let after = (next.0 + 1, 0);
+                let room = max_width - line.taken.0 - line.taken.1;
+                let inline = self.pieces[piece].inline.clone();
+                if let Some((inline, side)) = inline.and_then(|i| i.float.map(|side| (i, side))) {
+                    next = after;
+                    let spaces = line.segments.last().map_or(0., |tail| {
+                        let trimmed = tail.text.trim_end_matches(SPACES).len();
+                        match (&tail.shape, tail.tab) {
+                            (Some((shape, from, to)), false) => shape.width(from + trimmed, *to),
+                            _ => 0.,
+                        }
+                    });
+                    let used = line.width - spaces + inline.size().0;
+                    let fits = !wraps || used <= room + EPSILON;
+                    // One that does not fit next to the text before it goes below
+                    // the line, and so do those after it.
+                    if line.segments.is_empty() || (fits && waiting.is_empty()) {
+                        floats::add(&mut self.floats, &inline, side, top, max_width);
+                        line.taken = floats::taken(&self.floats, top, top + height);
+                    } else {
+                        waiting.push((inline, side));
+                    }
+                    continue;
+                }
+                let width = self.width(piece, from, end, line.width);
+                if !wraps || line.width + width <= room + EPSILON {
+                    self.push(&mut line, piece, from, end)?;
+                    next = after;
+                    continue;
+                }
+                let mut from = from;
+                if line.segments.is_empty() {
+                    // Rather go below a float than cut a word.
+                    let below = floats::clear(&self.floats, top);
+                    if let (Some(below), true) = (below, line.taken != (0., 0.)) {
+                        (*at, count) = (next, self.floats.len());
+                        (top, height) = (below, 0.);
+                        continue 'line;
+                    }
+                    let cut = self.fit(piece, from, end, room - line.width, line.width);
+                    self.push(&mut line, piece, from, cut)?;
+                    from = cut;
+                }
+                // Spaces at a wrap vanish.
+                from = self.skip_spaces(piece, from, end);
+                next = if from < end { (next.0, from) } else { after };
+                break;
+            }
+
+            let length = |line: &Line| line.segments.iter().map(|s| s.text.len()).sum::<usize>();
+            let before = length(&line);
+            self.trim_end(&mut line.segments);
+            line.trimmed = length(&line) < before;
+            settle(&mut line, self.options);
+            let taken = floats::taken(&self.floats, top, top + line.height);
+            if line.height > height + EPSILON && taken != line.taken {
+                height = line.height;
+                continue;
+            }
+            for (inline, side) in waiting {
+                floats::add(
+                    &mut self.floats,
+                    &inline,
+                    side,
+                    top + line.height,
+                    max_width,
+                );
+            }
+            line.skip = top - start;
+            line.height += line.skip;
+            *at = next;
+            return Ok(line);
+        }
     }
 
     /// Unbreakable stretches of text: piece, start and end.
@@ -473,7 +652,10 @@ impl Breaker<'_> {
         let mut lines = Vec::new();
         for (piece, start, end) in self.chunks() {
             let mut line = self.line(lines.len());
-            self.push(&mut line, piece, start, end)?;
+            match &self.pieces[piece].inline {
+                Some(inline) if inline.float.is_some() => line.taken.0 = inline.size().0,
+                _ => self.push(&mut line, piece, start, end)?,
+            }
             lines.push(line);
         }
         if lines.is_empty() {
@@ -670,7 +852,8 @@ impl Breaker<'_> {
         let Some(line) = lines.last_mut() else {
             return Ok(hidden);
         };
-        let available = max_width - options.line_indent(index);
+        let taken = line.taken.0 + line.taken.1;
+        let available = max_width - taken - options.line_indent(index);
         let width: f32 = line.segments.iter().map(|s| s.width).sum();
         let overflows = options.nowrap && width > available + EPSILON;
         if !options.ellipsis || !max_width.is_finite() || !(hidden || overflows) {
@@ -715,64 +898,69 @@ impl Breaker<'_> {
     }
 }
 
+/// Find how high a line is, and where its baseline is.
+fn settle(line: &mut Line, options: &TextOptions) {
+    let (mut above, mut below) = (0f32, 0f32);
+    let (mut raised, mut lowered) = (f32::INFINITY, 0f32);
+    for segment in &line.segments {
+        let height = segment.height();
+        let leading = match (&segment.inline, options.line_height) {
+            (Some(Inline { align, .. }), _) if matches!(align, Align::Top | Align::Bottom) => {
+                continue;
+            }
+            (None, Some(multiple)) => (segment.style.font.size * multiple - height) / 2.,
+            _ => 0.,
+        };
+        above = above.max(leading + segment.ascent - segment.shift);
+        below = below.max(leading + segment.descent + segment.shift);
+        raised = raised.min(segment.style.offset_y);
+        lowered = lowered.max(segment.style.offset_y);
+    }
+    let raised = if raised.is_finite() { raised } else { 0. };
+    // Boxes at the top or the bottom of the line make it grow at the other end if
+    // they are taller than the rest.
+    let edges = |s: &&mut Segment| {
+        let align = s.inline.as_ref().map(|inline| inline.align);
+        matches!(align, Some(Align::Top | Align::Bottom))
+    };
+    for segment in line.segments.iter().filter(|s| s.inline.is_some()) {
+        let more = segment.height() - (above + below - raised + lowered);
+        match segment.inline.as_ref().map(|inline| inline.align) {
+            Some(Align::Top) if more > 0. => below += more,
+            Some(Align::Bottom) if more > 0. => above += more,
+            _ => {}
+        }
+    }
+    for segment in line.segments.iter_mut().filter(edges) {
+        let height = segment.height();
+        // The offset of the text does not apply to the edges of the line.
+        let offset = segment.style.offset_y;
+        segment.ascent = match segment.inline.as_ref().map(|inline| inline.align) {
+            Some(Align::Top) => above - raised + offset,
+            _ => height - (below + lowered) + offset,
+        };
+        segment.descent = height - segment.ascent;
+    }
+    line.baseline = line.skip + above - raised;
+    line.height = line.skip + above + below - raised + lowered;
+}
+
 fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
     let count = lines.len();
     let (mut width, mut height) = (0f32, 0f32);
     for (index, line) in lines.iter_mut().enumerate() {
-        let (mut above, mut below) = (0f32, 0f32);
-        let (mut raised, mut lowered) = (f32::INFINITY, 0f32);
+        settle(line, options);
         line.width = options.line_indent(index);
-        line.spaces = 0;
-        for segment in &line.segments {
-            line.width += segment.width;
-            let height = segment.height();
-            let leading = match (&segment.inline, options.line_height) {
-                (Some(Inline { align, .. }), _) if matches!(align, Align::Top | Align::Bottom) => {
-                    continue;
-                }
-                (None, Some(multiple)) => (segment.style.font.size * multiple - height) / 2.,
-                _ => 0.,
-            };
-            above = above.max(leading + segment.ascent - segment.shift);
-            below = below.max(leading + segment.descent + segment.shift);
-            raised = raised.min(segment.style.offset_y);
-            lowered = lowered.max(segment.style.offset_y);
-            if index + 1 < count {
-                line.spaces += segment.spaces();
-            }
-        }
-        let raised = if raised.is_finite() { raised } else { 0. };
-        // Boxes at the top or the bottom of the line make it grow at the other
-        // end if they are taller than the rest.
-        let edges = |s: &&mut Segment| {
-            let align = s.inline.as_ref().map(|inline| inline.align);
-            matches!(align, Some(Align::Top | Align::Bottom))
+        line.width += line.segments.iter().map(|s| s.width).sum::<f32>();
+        line.spaces = match index + 1 < count {
+            true => line.segments.iter().map(Segment::spaces).sum(),
+            false => 0,
         };
-        for segment in line.segments.iter().filter(|s| s.inline.is_some()) {
-            let more = segment.height() - (above + below - raised + lowered);
-            match segment.inline.as_ref().map(|inline| inline.align) {
-                Some(Align::Top) if more > 0. => below += more,
-                Some(Align::Bottom) if more > 0. => above += more,
-                _ => {}
-            }
-        }
-        for segment in line.segments.iter_mut().filter(edges) {
-            let height = segment.height();
-            // The offset of the text does not apply to the edges of the line.
-            let offset = segment.style.offset_y;
-            segment.ascent = match segment.inline.as_ref().map(|inline| inline.align) {
-                Some(Align::Top) => above - raised + offset,
-                _ => height - (below + lowered) + offset,
-            };
-            segment.descent = height - segment.ascent;
-        }
-        line.baseline = above - raised;
-        line.height = above + below - raised + lowered;
         line.segments = merge(
             std::mem::take(&mut line.segments),
             options.align == TextAlign::Justify,
         );
-        width = width.max(line.width);
+        width = width.max(line.taken.0 + line.width + line.taken.1);
         height += line.height;
     }
     Paragraph {
@@ -872,6 +1060,19 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// A box that text flows around, and the position of its corner, which is on
+    /// whole pixels.
+    pub fn float<'a>(&self, float: &'a Float) -> (&'a Boxed, f32, f32) {
+        let boxed = &*float.boxed;
+        let left = match float.side {
+            Side::Left => float.inset,
+            Side::Right => self.extent - self.inset - float.inset - float.width,
+        };
+        let x = self.x + left + boxed.margin.left;
+        let y = self.y + float.top + boxed.margin.top;
+        (boxed, x.round(), y.round())
+    }
+
     /// Unwrapped text can be wider than its box, and then overflows it.
     pub fn width(&self, paragraph: &Paragraph) -> f32 {
         self.extent.max(paragraph.width) - self.inset
@@ -891,7 +1092,8 @@ pub fn place<'a>(
         let width = frame.width(paragraph);
         let mut lines = Vec::with_capacity(paragraph.lines.len());
         for (index, line) in paragraph.lines.iter().enumerate() {
-            let spare = width - line.width;
+            let (left, right) = line.taken;
+            let spare = width - left - right - line.width;
             let stretch = if options.align == TextAlign::Justify && spare > 0. && line.spaces > 0 {
                 spare / line.spaces as f32
             } else {
@@ -899,15 +1101,15 @@ pub fn place<'a>(
             };
             // LTR advances from the left edge, RTL back from the right one.
             let mut cursor = match (paragraph.rtl, options.align) {
-                (false, TextAlign::Center) => spare / 2.,
-                (false, TextAlign::Right) => spare,
+                (false, TextAlign::Center) => left + spare / 2.,
+                (false, TextAlign::Right) => left + spare,
                 (false, TextAlign::Left | TextAlign::Justify) => {
-                    options.line_indent(paragraph.first + index)
+                    left + options.line_indent(paragraph.first + index)
                 }
-                (false, TextAlign::Unset) => 0.,
-                (true, TextAlign::Center) => (width + line.width) / 2.,
-                (true, TextAlign::Left) => line.width,
-                (true, _) => width,
+                (false, TextAlign::Unset) => left,
+                (true, TextAlign::Center) => left + line.width + spare / 2.,
+                (true, TextAlign::Left) => left + line.width,
+                (true, _) => width - right,
             };
             let mut placed = Vec::with_capacity(line.segments.len());
             for segment in &line.segments {

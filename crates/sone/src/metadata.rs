@@ -56,15 +56,15 @@ fn node(out: &mut String, item: &Boxed, x: f32, y: f32) {
         number(out, font.scale);
         // Positions are reported as if the text was not turned.
         let frame = frame(item, text, 0, (x, y));
-        let placed = place(&layout.paragraphs, &text.options, frame);
+        let paragraphs = &layout.flow.paragraphs;
+        let placed = place(paragraphs, &text.options, frame);
         out.push_str(r#","paragraphs":"#);
-        list(
-            out,
-            layout.paragraphs.iter().zip(&placed),
-            |out, (item, lines)| paragraph(out, item, lines, frame.width(item)),
-        );
+        list(out, paragraphs.iter().zip(&placed), |out, (item, lines)| {
+            paragraph(out, item, lines, frame.width(item))
+        });
         let inline = placed.iter().flatten().flatten().filter_map(Placed::inline);
-        let inline: Vec<_> = inline.collect();
+        let floats = layout.flow.floats.iter().map(|float| frame.float(float));
+        let inline: Vec<_> = floats.chain(inline).collect();
         if !inline.is_empty() {
             out.push_str(r#","children":"#);
             list(out, inline, |out, (boxed, x, y)| node(out, boxed, x, y));

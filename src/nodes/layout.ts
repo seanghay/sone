@@ -196,6 +196,8 @@ export interface LayoutProps {
   opacity?: number;
   /** Where a box inside `Text` is in its line. */
   verticalAlign?: "baseline" | "middle" | "top" | "bottom";
+  /** side of the text that a box in it is on */
+  float?: "left" | "right" | "none";
   /** Where a click leads, in PDF and SVG. */
   link?: string;
   /** The name of this place, for links to it. */
@@ -432,6 +434,15 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    * @default "baseline"
    */
   verticalAlign(value: NonUndefined<LayoutProps["verticalAlign"]>): T;
+  /**
+   * Put a box in a `Text` on the left or the right, and let the text flow around
+   * it. It starts at the line it is in, and `.margin()` keeps the text away.
+   *
+   * Lines next to it are filled one by one, whatever `.lineBreak()` and
+   * `.textWrap()` say.
+   * @example Text(Photo("lake.jpg").width(120).float("left").marginRight(12), article)
+   */
+  float(value: NonUndefined<LayoutProps["float"]>): T;
   /**
    * Make the whole node a link, in PDF and SVG
    * @param url `http:`, `https:`, `mailto:` or `tel:`, or `#` and the name of an
@@ -903,6 +914,10 @@ export function layoutPropsBuilder<T>(
     },
     opacity(value: number): T {
       props.opacity = value;
+      return this as unknown as T;
+    },
+    float(value): T {
+      props.float = value;
       return this as unknown as T;
     },
     verticalAlign(value): T {
