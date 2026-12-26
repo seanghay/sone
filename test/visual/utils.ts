@@ -24,11 +24,18 @@ export async function save(name: string, data: Uint8Array | string) {
   await fs.writeFile(path.join(ACTUAL, name), data);
 }
 
-/** Save a node as a JPG named after its scene. */
-export async function writeCanvasToFile(root: SoneNode, url: string) {
+/**
+ * Save a node as a JPG named after its scene. Large photos take a lower
+ * `quality`, as every version of a file stays in the git history.
+ */
+export async function writeCanvasToFile(
+  root: SoneNode,
+  url: string,
+  quality?: number,
+) {
   const { canvas } = await sone(root).canvasWithMetadata();
   const { name } = path.parse(fileURLToPath(url));
-  await save(`${name}.jpg`, canvas.toBuffer("jpg", { density: 2 }));
+  await save(`${name}.jpg`, canvas.toBuffer("jpg", { density: 2, quality }));
 }
 
 /**

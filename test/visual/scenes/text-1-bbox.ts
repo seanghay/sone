@@ -218,4 +218,7 @@ function overlayBboxes(node: SoneMetadata) {
 overlayBboxes(metadata);
 
 await ctx.done();
-await save("text-1-bbox.jpg", await canvas.toBuffer("jpg", { density: 2 }));
+await save(
+  "text-1-bbox.jpg",
+  await canvas.toBuffer("jpg", { density: 2, quality: 0.8 }),
+);

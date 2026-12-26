@@ -54,4 +54,4 @@ const root = Column(
   .padding(100)
   .maxWidth(1800);
 
-await writeCanvasToFile(root, import.meta.url);
+await writeCanvasToFile(root, import.meta.url, 0.8);

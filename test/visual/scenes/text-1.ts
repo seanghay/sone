@@ -160,4 +160,4 @@ const root = Column(
   .bg("#eee")
   .padding(40);
 
-await writeCanvasToFile(root, import.meta.url);
+await writeCanvasToFile(root, import.meta.url, 0.8);
