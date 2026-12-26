@@ -57,6 +57,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 - `.autofit()` with `.nowrap()` and an ellipsis shrinks the text instead of showing a very large `…`.
 - A table with `spacing` no longer fails when a row contains an empty child.
+- `.pdf()` of something without a width or a height no longer ends the process.
 - SVG files show opacity, filters, shadows and photos in the shape of text. They used to leave them out.
 - `toYoloDataset()` and `toCocoDataset()` no longer count every `Span` as a class of its own, which shifted the class numbers.
 

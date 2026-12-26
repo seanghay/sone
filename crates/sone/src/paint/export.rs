@@ -209,7 +209,9 @@ pub fn to_pdf(pages: &[Page]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut document = pdf::new_document(&mut out, None);
     for page in pages {
-        let mut open = document.begin_page((page.width, page.height), None);
+        // Skia has no pages without a size. Images are at least a pixel as well.
+        let size = (page.width.max(1.), page.height.max(1.));
+        let mut open = document.begin_page(size, None);
         open.canvas()
             .draw_picture(&page.drawing.picture, None, None);
         document = open.end_page();
