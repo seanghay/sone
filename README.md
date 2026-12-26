@@ -110,6 +110,15 @@ Grid(menu.gridArea("menu"), article.gridArea("main"))
 Text(Photo("lake.jpg").width(120).float("left").marginRight(12), article);
 ```
 
+**Vertical text.** `.writingMode("vertical-rl")` sets Japanese and Chinese from top to bottom, and `"vertical-lr"` Mongolian. Everything else works as in other text.
+
+```javascript
+Text("吾輩は猫である。", Span("名前").weight("bold"), "はまだ無い。")
+  .font("NotoSansJP")
+  .writingMode("vertical-rl")
+  .height(400);
+```
+
 **Columns.** `.columnCount()` sets text in columns, as in a newspaper. They are balanced, and go on from page to page.
 
 ```javascript

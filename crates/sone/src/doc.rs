@@ -284,6 +284,8 @@ pub struct FontSpec {
     pub axes: Vec<([u8; 4], f32)>,
     /// OpenType features, such as `tnum`.
     pub features: Vec<([u8; 4], i32)>,
+    /// For lines from top to bottom, in which some letters are upright.
+    pub vertical: bool,
     pub key: String,
 }
 
@@ -299,6 +301,7 @@ impl FontSpec {
             scale: 1.,
             axes: Vec::new(),
             features: Vec::new(),
+            vertical: false,
             key: String::new(),
         };
         spec.with(|_| {})
@@ -327,6 +330,9 @@ impl FontSpec {
         if !spec.features.is_empty() {
             // Apart from the axes, which are written in the same way.
             spec.key.push('\u{3}');
+        }
+        if spec.vertical {
+            spec.key.push('\u{4}');
         }
         for (tag, value) in &spec.features {
             let tag = u32::from_be_bytes(*tag);
@@ -580,6 +586,32 @@ impl Autofit {
     }
 }
 
+/// Lines from top to bottom, and the side the first one is at.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Vertical {
+    FromRight,
+    FromLeft,
+}
+
+impl Vertical {
+    fn new(props: &Props) -> Result<Option<Self>> {
+        let vertical = match props.str("writingMode") {
+            None | Some("horizontal-tb") => return Ok(None),
+            Some("vertical-rl") => Self::FromRight,
+            Some("vertical-lr") => Self::FromLeft,
+            Some(text) => return Err(format!("Invalid writingMode {text:?}.")),
+        };
+        if props.num("orientation").is_some_and(|turn| turn != 0.) {
+            return Err(
+                "Text cannot have both .writingMode() and .orientation(): the first is for \
+                 letters that stay upright, the second turns the whole text."
+                    .into(),
+            );
+        }
+        Ok(Some(vertical))
+    }
+}
+
 /// Paragraph-level settings of a text node.
 pub struct TextOptions {
     pub nowrap: bool,
@@ -599,13 +631,14 @@ pub struct TextOptions {
     /// Space between paragraphs, in pixels.
     pub paragraph_spacing: f32,
     pub orientation: i32,
+    pub vertical: Option<Vertical>,
     /// Offset text by the node's padding (the default for text nodes).
     pub inset: bool,
 }
 
 impl TextOptions {
-    fn new(props: &Props) -> Self {
-        Self {
+    fn new(props: &Props) -> Result<Self> {
+        Ok(Self {
             nowrap: props.flag("nowrap"),
             max_lines: props.num("maxLines").map(|n| n.max(0.) as usize),
             knuth_plass: props.str("lineBreak") == Some("knuth-plass"),
@@ -631,8 +664,14 @@ impl TextOptions {
             autofit: Autofit::new(props),
             paragraph_spacing: props.num("paragraphSpacing").unwrap_or(0.),
             orientation: props.num("orientation").unwrap_or(0.) as i32,
+            vertical: Vertical::new(props)?,
             inset: props.str("boxSizing") == Some("content-box"),
-        }
+        })
+    }
+
+    /// Whether the lines run from top to bottom, or the other way round.
+    pub fn is_turned(&self) -> bool {
+        matches!(self.orientation, 90 | 270) || self.vertical.is_some()
     }
 
     pub fn line_indent(&self, index: usize) -> f32 {
@@ -797,13 +836,23 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
             Some(image @ Value::Object(_)) => Some(Box::new(node(image, styles)?)),
             _ => None,
         };
+        let mut spans: Vec<Span> = children
+            .into_iter()
+            .filter_map(|c| span(c, styles).transpose())
+            .collect::<Result<_>>()?;
+        let mut style = Rc::new(Style::new(-1, &props)?);
+        let options = TextOptions::new(&props)?;
+        if options.vertical.is_some() {
+            let styles = spans.iter_mut().filter_map(|span| span.style.as_mut());
+            for style in styles.chain([&mut style]) {
+                let font = style.font.with(|font| font.vertical = true);
+                Rc::make_mut(style).font = font;
+            }
+        }
         text = Some(Text {
-            style: Rc::new(Style::new(-1, &props)?),
-            options: TextOptions::new(&props),
-            spans: children
-                .into_iter()
-                .filter_map(|c| span(c, styles).transpose())
-                .collect::<Result<_>>()?,
+            style,
+            options,
+            spans,
             clip_image,
         });
     } else {

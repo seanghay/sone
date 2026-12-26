@@ -35,6 +35,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.justifyItems()`, `.justifySelf()`, `.alignItems()` and `.alignSelf()` align nodes in their cells, `.justifyContent()` and `.alignContent()` the grid itself. `start` and `end` work wherever `flex-start` and `flex-end` do.
 - Pages break between the rows of a grid or a table, not through them.
 - Text flows around a box in it that has `.float("left")` or `.float("right")`, as in `Text(Photo("lake.jpg").width(120).float("left"), article)`.
+- `.writingMode("vertical-rl")` sets Japanese and Chinese from top to bottom, with the first line on the right, and `"vertical-lr"` Mongolian, with the first line on the left. Fonts with vertical glyphs and metrics use them. Letters of other scripts lie on their side, and boxes in the text stay upright, so `Text("12月", Text("27"), "日")` has a number across the line.
 - `Column(…).columnCount(2)` sets its content in columns, as in a newspaper. Text and boxes go on in the next column, and each page is filled before the next. `.columnFill("auto")` fills columns to the end instead of making them about as high as each other.
 - `Path().trim()`, `.roundCorners()` and `.roughen()`.
 - `transform` in metadata, for nodes that are drawn through one.
@@ -51,6 +52,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** the exported type `Required` is now `NonUndefined`.
 - **Breaking:** metadata has a compact shape that repeats nothing. It is five to nine times smaller, and `JSON.stringify()` now works on it. Boxes are `[x, y, width, height]` in `box`, text is in `paragraphs`, and span styles are listed once in `styles` on the root. The `SoneMetadata` types describe it, and text props equal to `TEXT_DEFAULTS` are left out.
 - **Breaking:** some lines break in different places, mostly in Khmer, and some rows with wrapped text are taller instead of overflowing.
+- **Breaking:** lines of Japanese and Chinese no longer begin with a full stop, a closing bracket, a small kana or the like, or end with an opening bracket.
 - **Breaking:** photos are smooth when scaled, instead of using the nearest pixel.
 - **Breaking:** linear gradients follow CSS in boxes that are not square: `45deg` is 45 degrees, `to top right` ends in the corner, and stops in pixels are pixels.
 - **Breaking:** `.blur()` is as strong as `blur()` in CSS, which is twice as strong as before.
@@ -85,6 +87,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 ### Fixed
 
 - `.autofit()` with `.nowrap()` and an ellipsis shrinks the text instead of showing a very large `…`.
+- `.autofit()` fits text with `.orientation(90)` or `.orientation(270)` into its box. It used to compare the lines with the wrong side.
 - A table with `spacing` no longer fails when a row contains an empty child.
 - `.pdf()` of something without a width or a height no longer ends the process.
 - Boxes with only a background or a border get a page when they are below the end of the last one. They used to be left out.

@@ -4,7 +4,8 @@ use std::{ffi::CString, sync::LazyLock};
 
 use serde_json::Value;
 use skia_safe::{
-    canvas::SaveLayerRec, pdf, Data, Font, GlyphId, Matrix, Paint, Path, PathBuilder, Point, Rect,
+    canvas::SaveLayerRec, pdf, Canvas, Data, Font, GlyphId, Matrix, Paint, Path, PathBuilder,
+    Point, Rect,
 };
 
 use super::{export::Page, faded, fill, svg::Mark, Painter, BLACK};
@@ -274,9 +275,14 @@ impl Painter<'_> {
                     run.starts.insert(0, cluster);
                 } else {
                     let last = run.ids.len() - 1;
-                    let x = run.positions[last].x + width(run.ids[last]);
+                    let mut at = run.positions[last];
+                    if run.upright {
+                        at.y += run.font.size();
+                    } else {
+                        at = Point::new(at.x + width(run.ids[last]), 0.);
+                    }
                     run.ids.push(blank);
-                    run.positions.push(Point::new(x, 0.));
+                    run.positions.push(at);
                     run.starts.push(cluster);
                 }
             }
@@ -285,16 +291,17 @@ impl Painter<'_> {
                 ids,
                 positions,
                 starts,
-                origin,
+                ..
             } = &run;
+            let canvas = self.canvas;
             let fits = starts.iter().all(|at| part.is_char_boundary(*at as usize));
-            if part.is_empty() || !fits {
-                self.canvas
-                    .draw_glyphs_at(ids, positions.as_slice(), *origin, font, paint);
-            } else {
-                self.canvas
-                    .draw_glyphs_utf8(ids, positions, starts, &part, *origin, font, paint);
-            }
+            run.draw(canvas, paint, |origin, paint| {
+                if part.is_empty() || !fits {
+                    canvas.draw_glyphs_at(ids, positions.as_slice(), origin, font, paint);
+                } else {
+                    canvas.draw_glyphs_utf8(ids, positions, starts, &part, origin, font, paint);
+                }
+            });
         }
     }
 
@@ -354,16 +361,45 @@ pub struct Run {
     pub positions: Vec<Point>,
     pub starts: Vec<u32>,
     pub origin: Point,
+    /// Whether the glyphs are upright on a line that is turned by 90°. Their
+    /// positions are then those on the page.
+    pub upright: bool,
 }
 
 impl Run {
     pub fn outline(&self, letters: &mut PathBuilder) {
+        let turn = self.turn();
         for (glyph, position) in self.ids.iter().zip(&self.positions) {
             if let Some(path) = self.font.get_path(*glyph) {
-                let at = *position + self.origin;
-                letters.add_path_with_transform(&path, &Matrix::translate(at), None);
+                let at = match &turn {
+                    Some(turn) => *turn * Matrix::translate(*position),
+                    None => Matrix::translate(*position + self.origin),
+                };
+                letters.add_path_with_transform(&path, &at, None);
             }
         }
+    }
+
+    /// From positions to the line they are on, if that is turned.
+    fn turn(&self) -> Option<Matrix> {
+        let turn = || Matrix::translate(self.origin) * Matrix::rotate_deg(-90.);
+        self.upright.then(turn)
+    }
+
+    /// Draw the glyphs with `draw`, which gets the origin and paint to use.
+    pub fn draw(&self, canvas: &Canvas, paint: &Paint, draw: impl FnOnce(Point, &Paint)) {
+        let Some(turn) = self.turn() else {
+            return draw(self.origin, paint);
+        };
+        let mut paint = paint.clone();
+        // Gradients are not turned back with the letters.
+        if let (Some(shader), Some(back)) = (paint.shader(), turn.invert()) {
+            paint.set_shader(shader.with_local_matrix(&back));
+        }
+        canvas.save();
+        canvas.concat(&turn);
+        draw(Point::default(), &paint);
+        canvas.restore();
     }
 }
 

@@ -2,11 +2,14 @@
 pub mod breaks;
 pub mod floats;
 pub mod fonts;
+mod vertical;
 
 use std::rc::Rc;
 
 use crate::{
-    doc::{Direction, Script, Span, Style, Text, TextAlign, TextOptions, OBJECT},
+    doc::{
+        Direction, FontSpec, Script, Span, Style, Text, TextAlign, TextOptions, Vertical, OBJECT,
+    },
     error::Result,
     layout::Boxed,
     text::{
@@ -86,10 +89,12 @@ pub struct Inline {
     align: Align,
     /// For a box that text flows around, instead of one in a line.
     float: Option<Side>,
+    /// Whether it is upright in a line from top to bottom.
+    vertical: bool,
 }
 
 impl Inline {
-    pub fn new(boxed: Rc<Boxed>) -> Result<Self> {
+    pub fn new(boxed: Rc<Boxed>, vertical: bool) -> Result<Self> {
         let align = match boxed.node.props.str("verticalAlign") {
             Some(name) => {
                 Align::parse(name).ok_or_else(|| format!("Invalid verticalAlign {name:?}."))?
@@ -101,10 +106,11 @@ impl Inline {
             boxed,
             align,
             float,
+            vertical,
         })
     }
 
-    /// With the margins, which can be negative.
+    /// Along the line and across it, with the margins, which can be negative.
     fn size(&self) -> (f32, f32) {
         let Boxed {
             width,
@@ -112,10 +118,12 @@ impl Inline {
             margin,
             ..
         } = &*self.boxed;
-        (
-            (width + margin.left + margin.right).max(0.),
-            (height + margin.top + margin.bottom).max(0.),
-        )
+        let width = (width + margin.left + margin.right).max(0.);
+        let height = (height + margin.top + margin.bottom).max(0.);
+        match self.vertical {
+            true => (height, width),
+            false => (width, height),
+        }
     }
 
     /// How much of it is above the baseline, if that can be told without the
@@ -123,6 +131,7 @@ impl Inline {
     fn ascent(&self, x_height: f32) -> f32 {
         let (_, height) = self.size();
         match self.align {
+            _ if self.vertical => height / 2.,
             Align::Middle => (height + x_height) / 2.,
             _ => baseline(&self.boxed).map_or(height, |at| at + self.boxed.margin.top),
         }
@@ -131,7 +140,7 @@ impl Inline {
 
 /// Where the first line of text in a box has its baseline.
 fn baseline(boxed: &Boxed) -> Option<f32> {
-    let upright = |text: &&Text| text.options.orientation == 0;
+    let upright = |text: &&Text| text.options.orientation == 0 && text.options.vertical.is_none();
     if let (Some(layout), Some(_)) = (&boxed.text, boxed.node.text.as_ref().filter(upright)) {
         let mut paragraphs = layout.flow.paragraphs.iter();
         let line = paragraphs.find_map(|p| p.lines.iter().find(|line| line.height > 0.))?;
@@ -201,6 +210,25 @@ struct Piece<'a> {
     inline: Option<Inline>,
     link: i32,
     words: Rc<Vec<usize>>,
+    /// Whether it cannot begin a line. Only vertical text looks past the ends of
+    /// spans for that.
+    stays: bool,
+}
+
+/// Find where a vertical paragraph can break, whatever spans it consists of.
+fn break_upright(fonts: &mut Fonts, pieces: &mut [Piece]) {
+    let text: String = pieces.iter().map(|piece| piece.text).collect();
+    let breaks = fonts.letters(&text);
+    let mut start = 0;
+    for piece in pieces {
+        let end = start + piece.text.len();
+        let first = breaks.partition_point(|at| *at <= start);
+        let last = breaks.partition_point(|at| *at < end);
+        let inside = breaks[first..last.max(first)].iter();
+        piece.words = Rc::new(inside.map(|at| at - start).collect());
+        piece.stays = start > 0 && breaks.binary_search(&start).is_err();
+        start = end;
+    }
 }
 
 struct Breaker<'a> {
@@ -234,6 +262,16 @@ const SCRIPT_SIZE: f32 = 0.65;
 const RAISED: f32 = 0.35;
 const LOWERED: f32 = 0.15;
 
+/// Ascent and descent. Vertical lines have their baseline in the middle.
+fn metrics(fonts: &mut Fonts, font: &FontSpec) -> Result<(f32, f32)> {
+    let (ascent, descent) = fonts.metrics(font)?;
+    let half = (ascent + descent) / 2.;
+    Ok(match font.vertical {
+        true => (half, half),
+        false => (ascent, descent),
+    })
+}
+
 /// The style to draw superscript or subscript with, and how far to move it down.
 fn scripted(fonts: &mut Fonts, style: Rc<Style>, text: &str) -> Result<(Rc<Style>, f32)> {
     let tags: &[&[u8; 4]] = match style.script {
@@ -253,10 +291,15 @@ fn scripted(fonts: &mut Fonts, style: Rc<Style>, text: &str) -> Result<(Rc<Style
     }
     let size = style.font.size;
     let small = style.resized(size * SCRIPT_SIZE, style.font.scale);
-    let shift = match style.script {
+    let mut shift = match style.script {
         Some(Script::Super) => -RAISED * size,
         _ => LOWERED * size,
     };
+    if style.font.vertical {
+        // That is from baseline to baseline, not from middle to middle.
+        let (ascent, descent) = fonts.metrics(&style.font)?;
+        shift += (1. - SCRIPT_SIZE) * (ascent - descent) / 2.;
+    }
     Ok((Rc::new(small), shift))
 }
 
@@ -328,6 +371,7 @@ pub fn layout(
                     pieces.push(Piece {
                         shape: Rc::new(Shape::blank(text, width)),
                         words: Rc::default(),
+                        stays: false,
                         ascent,
                         descent: height - ascent,
                         shift: 0.,
@@ -339,14 +383,15 @@ pub fn layout(
                     continue;
                 }
                 let (style, shift) = scripted(fonts, style, text)?;
-                let (ascent, descent) = fonts.metrics(&style.font)?;
+                let (ascent, descent) = metrics(fonts, &style.font)?;
                 pieces.push(Piece {
                     shape: fonts.shape(&style.font, text)?,
-                    words: if options.nowrap {
+                    words: if options.nowrap || options.vertical.is_some() {
                         Rc::default()
                     } else {
                         fonts.words(text)
                     },
+                    stays: false,
                     style,
                     text,
                     ascent,
@@ -355,6 +400,9 @@ pub fn layout(
                     inline: None,
                     link: span.link,
                 });
+            }
+            if options.vertical.is_some() && !options.nowrap {
+                break_upright(fonts, &mut pieces);
             }
             let blank = |piece: &Piece| match &piece.inline {
                 Some(inline) => inline.float.is_some(),
@@ -494,7 +542,11 @@ impl Breaker<'_> {
                     continue;
                 }
                 let width = self.width(piece, from, end, line.width);
-                if !wraps || line.width + width <= room + EPSILON {
+                let tail = match line.segments.is_empty() {
+                    true => 0.,
+                    false => self.tail(piece, end),
+                };
+                if !wraps || line.width + width + tail <= room + EPSILON {
                     self.push(&mut line, piece, from, end)?;
                     next = after;
                     continue;
@@ -557,6 +609,23 @@ impl Breaker<'_> {
             }
         }
         out
+    }
+
+    /// The width of the pieces after a chunk that have to be on the same line.
+    fn tail(&self, piece: usize, end: usize) -> f32 {
+        if end < self.pieces[piece].text.len() {
+            return 0.;
+        }
+        let mut width = 0.;
+        for next in self.pieces[piece + 1..].iter().take_while(|p| p.stays) {
+            let end = next.words.first().copied().unwrap_or(next.text.len());
+            let shown = next.text[..end].trim_end_matches(SPACES).len();
+            width += next.shape.width(0, shown);
+            if end < next.text.len() {
+                break;
+            }
+        }
+        width
     }
 
     fn next_tab(&self, x: f32) -> f32 {
@@ -671,7 +740,11 @@ impl Breaker<'_> {
         for (piece, mut start, end) in self.chunks() {
             while start < end {
                 let width = self.width(piece, start, end, line.width);
-                if !wraps || line.width + width <= max_width + EPSILON {
+                let tail = match line.segments.is_empty() {
+                    true => 0.,
+                    false => self.tail(piece, end),
+                };
+                if !wraps || line.width + width + tail <= max_width + EPSILON {
                     self.push(&mut line, piece, start, end)?;
                     break;
                 }
@@ -785,6 +858,9 @@ impl Breaker<'_> {
                     last = Some(end - 1);
                 }
                 if end < count && blank[end] {
+                    continue;
+                }
+                if end < count && chunks[end].1 == 0 && self.pieces[chunks[end].0].stays {
                     continue;
                 }
                 let width = indent + last.map_or(0., |i| visible[i] - starts[start]);
@@ -1037,11 +1113,17 @@ impl Placed<'_> {
 
     /// A box among the text, and the position of its corner. It is on whole
     /// pixels, as the edges of boxes elsewhere are.
-    pub fn inline(&self) -> Option<(&Boxed, f32, f32)> {
+    pub fn inline(&self, frame: &Frame) -> Option<(&Boxed, f32, f32)> {
         let boxed = &*self.segment.inline.as_ref()?.boxed;
-        let x = (self.x + boxed.margin.left).round();
-        let y = (self.top() + boxed.margin.top).round();
+        let (x, y, ..) = self.area(frame);
+        let x = (x + boxed.margin.left).round();
+        let y = (y + boxed.margin.top).round();
         Some((boxed, x, y))
+    }
+
+    /// Its corner and size on the page.
+    pub fn area(&self, frame: &Frame) -> (f32, f32, f32, f32) {
+        frame.area(self.x, self.top(), self.width, self.segment.height())
     }
 
     pub fn top(&self) -> f32 {
@@ -1057,9 +1139,41 @@ pub struct Frame {
     pub y: f32,
     pub extent: f32,
     pub inset: f32,
+    pub vertical: Option<Upright>,
+}
+
+/// What is needed to go from vertical lines to the page.
+#[derive(Clone, Copy)]
+pub struct Upright {
+    /// The top right corner of the box, around which the lines are turned.
+    pub corner: (f32, f32),
+    /// The room for all lines, from right to left.
+    pub room: f32,
+    pub first: Vertical,
 }
 
 impl Frame {
+    /// The corner and size on the page of something along the lines.
+    fn area(&self, x: f32, y: f32, width: f32, height: f32) -> (f32, f32, f32, f32) {
+        match self.vertical {
+            None => (x, y, width, height),
+            Some(Upright { corner, .. }) => (corner.0 - y - height, corner.1 + x, height, width),
+        }
+    }
+
+    /// Where something begins that lies below the lines before it. The first line
+    /// can be on the left, but the top of each is always on the right.
+    fn top(&self, top: f32, height: f32) -> f32 {
+        match self.vertical {
+            Some(Upright {
+                first: Vertical::FromLeft,
+                room,
+                ..
+            }) => 2. * self.y + room - top - height,
+            _ => top,
+        }
+    }
+
     /// A box that text flows around, and the position of its corner, which is on
     /// whole pixels.
     pub fn float<'a>(&self, float: &'a Float) -> (&'a Boxed, f32, f32) {
@@ -1068,32 +1182,38 @@ impl Frame {
             Side::Left => float.inset,
             Side::Right => self.extent - self.inset - float.inset - float.width,
         };
-        let x = self.x + left + boxed.margin.left;
-        let y = self.y + float.top + boxed.margin.top;
+        let (width, height) = (float.width, float.height);
+        let top = self.top(self.y + float.top, height);
+        let (x, y, ..) = self.area(self.x + left, top, width, height);
+        let (x, y) = (x + boxed.margin.left, y + boxed.margin.top);
         (boxed, x.round(), y.round())
     }
 
-    /// Unwrapped text can be wider than its box, and then overflows it.
-    pub fn width(&self, paragraph: &Paragraph) -> f32 {
-        self.extent.max(paragraph.width) - self.inset
+    /// Unwrapped text can be wider than its box, and then overflows it. Next to
+    /// floats the lines are as wide as the box, or they would end up on those.
+    pub fn width(&self, flow: &Flow, paragraph: &Paragraph) -> f32 {
+        match flow.floats.is_empty() {
+            true => self.extent.max(paragraph.width) - self.inset,
+            false => self.extent - self.inset,
+        }
     }
 }
 
 /// Position every segment, one list per paragraph and line.
-pub fn place<'a>(
-    paragraphs: &'a [Paragraph],
-    options: &TextOptions,
-    frame: Frame,
-) -> Vec<Vec<Vec<Placed<'a>>>> {
+pub fn place<'a>(flow: &'a Flow, options: &TextOptions, frame: Frame) -> Vec<Vec<Vec<Placed<'a>>>> {
     let mut top = frame.y;
-    let mut out = Vec::with_capacity(paragraphs.len());
-    for paragraph in paragraphs {
+    let mut out = Vec::with_capacity(flow.paragraphs.len());
+    for paragraph in &flow.paragraphs {
         top += paragraph.space_before;
-        let width = frame.width(paragraph);
+        let width = frame.width(flow, paragraph);
         let mut lines = Vec::with_capacity(paragraph.lines.len());
         for (index, line) in paragraph.lines.iter().enumerate() {
             let (left, right) = line.taken;
-            let spare = width - left - right - line.width;
+            let mut spare = width - left - right - line.width;
+            if !flow.floats.is_empty() {
+                // Lines that are too long for the room run over its end.
+                spare = spare.max(0.);
+            }
             let stretch = if options.align == TextAlign::Justify && spare > 0. && line.spaces > 0 {
                 spare / line.spaces as f32
             } else {
@@ -1107,10 +1227,12 @@ pub fn place<'a>(
                     left + options.line_indent(paragraph.first + index)
                 }
                 (false, TextAlign::Unset) => left,
-                (true, TextAlign::Center) => left + line.width + spare / 2.,
-                (true, TextAlign::Left) => left + line.width,
+                (true, TextAlign::Center) => width - right - spare / 2.,
+                (true, TextAlign::Left) => width - right - spare,
                 (true, _) => width - right,
             };
+            let start = frame.top(top + line.skip, line.height - line.skip);
+            let baseline = start + line.baseline - line.skip;
             let mut placed = Vec::with_capacity(line.segments.len());
             for segment in &line.segments {
                 let drawn = segment.width + stretch * segment.spaces() as f32;
@@ -1120,7 +1242,7 @@ pub fn place<'a>(
                 placed.push(Placed {
                     segment,
                     x: frame.x + cursor,
-                    baseline: top + line.baseline + segment.style.offset_y + segment.shift,
+                    baseline: baseline + segment.style.offset_y + segment.shift,
                     width: drawn,
                     stretch,
                     rtl: segment.style.rtl.unwrap_or(paragraph.rtl),

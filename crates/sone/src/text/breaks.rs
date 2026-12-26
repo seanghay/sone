@@ -42,9 +42,27 @@ impl Drop for Iterator {
 const CHARACTER: usize = 0;
 const WORD: usize = 1;
 
-/// Punctuation that must not start a line, and that must not end one.
-const NOT_FIRST: &str = "។៕)]?!»៖$រៗ%,;:";
-const NOT_LAST: &str = "([«$#@";
+/// Punctuation and small kana that must not start a line, and what must not end
+/// one. `src/tools/linebreak.ts` has the same.
+const NOT_FIRST: &str = "\
+    ។៕)]?!»៖$រៗ%,;:、。，．・：；？！゛゜ヽヾゝゞ々〻ー）］｝｠〕〉》」』】〙〗〟〜～゠‼⁇⁈⁉％‰℃\
+    ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
+const NOT_LAST: &str = "([«$#@（［｛｟〔〈《「『【〘〖〝￥＄￡＃";
+
+/// More of these for lines from top to bottom, where a line can end after nearly
+/// every letter.
+const NOT_FIRST_UPRIGHT: &str = "–…‥.'’”}›";
+const NOT_LAST_UPRIGHT: &str = "‘“{‹";
+/// Dashes are not split either.
+const DASHES: &str = "—―─";
+
+/// Letters that are not written in words with spaces between them, but Korean is.
+fn is_upright(c: char) -> bool {
+    matches!(c,
+        '\u{2e80}'..='\u{312f}' | '\u{3190}'..='\u{a4cf}' | '\u{f900}'..='\u{faff}'
+        | '\u{fe30}'..='\u{fe4f}' | '\u{ff01}'..='\u{ff9f}' | '\u{1b000}'..='\u{1b16f}'
+        | '\u{20000}'..='\u{3ffff}')
+}
 
 /// Byte offsets of each boundary after the start, ending with the length.
 fn icu(kind: usize, text: &str) -> Vec<usize> {
@@ -124,10 +142,38 @@ pub fn graphemes(text: &str) -> Vec<usize> {
     out
 }
 
+/// Places a line from top to bottom may break, excluding both ends.
+pub fn upright(text: &str) -> Vec<usize> {
+    let around = |at: usize| {
+        let previous = text[..at].chars().next_back().unwrap_or(' ');
+        (previous, text[at..].chars().next().unwrap_or(' '))
+    };
+    let mut boundaries = icu(WORD, text);
+    boundaries.pop();
+    boundaries.extend(graphemes(text).into_iter().filter(|&at| {
+        let (previous, next) = around(at);
+        is_upright(previous) || is_upright(next)
+    }));
+    boundaries.sort_unstable();
+    boundaries.dedup();
+    boundaries = allowed(text, boundaries);
+    boundaries.retain(|&at| {
+        let (previous, next) = around(at);
+        let first = NOT_FIRST_UPRIGHT.contains(next) && !previous.is_whitespace();
+        let dash = DASHES.contains(previous) && previous == next;
+        !first && !dash && !NOT_LAST_UPRIGHT.contains(previous)
+    });
+    boundaries
+}
+
 /// Places a line may break, excluding both ends.
 pub fn words(text: &str) -> Vec<usize> {
     let mut boundaries = icu(WORD, text);
     boundaries.pop();
+    allowed(text, boundaries)
+}
+
+fn allowed(text: &str, mut boundaries: Vec<usize>) -> Vec<usize> {
     if boundaries.is_empty() {
         return boundaries;
     }
@@ -239,6 +285,38 @@ mod tests {
             ["Hello", " ", "big", " ", "world"]
         );
         assert_eq!(pieces(""), [""]);
+    }
+
+    #[test]
+    fn upright_lines_break_between_letters_but_not_at_punctuation() {
+        let pieces = |text: &'static str| {
+            let ends = upright(text).into_iter().chain([text.len()]);
+            let mut from = 0;
+            ends.map(|at| &text[std::mem::replace(&mut from, at)..at])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pieces("「猫」である。（笑）"),
+            ["「猫」", "で", "あ", "る。", "（笑）"]
+        );
+        assert_eq!(
+            pieces("きっとABC defを"),
+            ["きっ", "と", "ABC", " ", "def", "を"]
+        );
+        assert_eq!(pieces("中――文……"), ["中", "――", "文……"]);
+        assert_eq!(pieces("한국어 글"), ["한국어", " ", "글"]);
+        assert_eq!(pieces("end. “a”"), ["end.", " ", "“a”"]);
+    }
+
+    #[test]
+    fn lines_do_not_begin_or_end_with_the_wrong_punctuation() {
+        let text = "「猫」です。（笑）とスーパーへ、￥100";
+        for at in words(text) {
+            let previous = text[..at].chars().next_back().unwrap();
+            let next = text[at..].chars().next().unwrap();
+            assert!(!"。、」）ー".contains(next), "{next} at {at}");
+            assert!(!"「（￥".contains(previous), "{previous} at {at}");
+        }
     }
 
     #[test]

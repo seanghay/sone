@@ -10,7 +10,7 @@ use skia_safe::Rect;
 use crate::{
     layout::Boxed,
     paint::text::frame,
-    text::{place, Paragraph, Placed},
+    text::{place, Frame, Paragraph, Placed},
 };
 
 pub fn metadata(root: &Boxed) -> String {
@@ -57,12 +57,17 @@ fn node(out: &mut String, item: &Boxed, x: f32, y: f32) {
         // Positions are reported as if the text was not turned.
         let frame = frame(item, text, 0, (x, y));
         let paragraphs = &layout.flow.paragraphs;
-        let placed = place(paragraphs, &text.options, frame);
+        let placed = place(&layout.flow, &text.options, frame);
         out.push_str(r#","paragraphs":"#);
         list(out, paragraphs.iter().zip(&placed), |out, (item, lines)| {
-            paragraph(out, item, lines, frame.width(item))
+            let width = frame.width(&layout.flow, item);
+            paragraph(out, item, lines, width, &frame)
         });
-        let inline = placed.iter().flatten().flatten().filter_map(Placed::inline);
+        let inline = placed
+            .iter()
+            .flatten()
+            .flatten()
+            .filter_map(|placed| placed.inline(&frame));
         let floats = layout.flow.floats.iter().map(|float| frame.float(float));
         let inline: Vec<_> = floats.chain(inline).collect();
         if !inline.is_empty() {
@@ -73,14 +78,20 @@ fn node(out: &mut String, item: &Boxed, x: f32, y: f32) {
     out.push('}');
 }
 
-fn paragraph(out: &mut String, paragraph: &Paragraph, placed: &[Vec<Placed>], width: f32) {
+fn paragraph(
+    out: &mut String,
+    paragraph: &Paragraph,
+    placed: &[Vec<Placed>],
+    width: f32,
+    frame: &Frame,
+) {
     out.push('[');
     list(
         out,
         paragraph.lines.iter().zip(placed),
         |out, (line, segments)| {
             out.push('[');
-            list(out, segments, segment);
+            list(out, segments, |out, placed| segment(out, placed, frame));
             for value in [line.width, line.height, line.baseline] {
                 out.push(',');
                 number(out, value);
@@ -103,17 +114,12 @@ fn paragraph(out: &mut String, paragraph: &Paragraph, placed: &[Vec<Placed>], wi
 
 /// The style is an index into the document's styles, or -1 for the text node's
 /// own, which is left out unless a tab's leader follows it.
-fn segment(out: &mut String, placed: &Placed) {
+fn segment(out: &mut String, placed: &Placed, frame: &Frame) {
     let segment = placed.segment;
     out.push('[');
     string(out, &segment.text);
-    for value in [
-        placed.x,
-        placed.top(),
-        placed.width,
-        segment.height(),
-        segment.ascent,
-    ] {
+    let (x, y, width, height) = placed.area(frame);
+    for value in [x, y, width, height, segment.ascent] {
         out.push(',');
         number(out, value);
     }

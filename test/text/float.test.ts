@@ -148,6 +148,24 @@ describe("floats", () => {
     expect(last[1] + last[3]).toBeCloseTo(120, 0);
   });
 
+  test("a word that does not fit keeps other lines off the box", async () => {
+    const node = text(box(24, 20, "right"), "a bb abcdefghijklmnop cc");
+    expect((await layout(node.align("right"), 96)).lines).toEqual([
+      ["a bb", 24],
+      ["abcdefgh", 0],
+      ["ijklmnop", 0],
+      ["cc", 72],
+    ]);
+  });
+
+  test("a line that is too long begins next to the box", async () => {
+    const node = () => text(box(24, 20), "abcdefghij").nowrap();
+    for (const align of ["left", "center", "right"] as const) {
+      const { lines } = await layout(node().align(align), 96);
+      expect(lines).toEqual([["abcdefghij", 24]]);
+    }
+  });
+
   test("the natural width has room for the boxes", async () => {
     const node = Row(text(box(30, 10), box(20, 10, "right"), "aa bb"));
     const { metadata } = await sone(Row(node)).canvasWithMetadata();

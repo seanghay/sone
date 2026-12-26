@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { Span, sone, Text, type TextNode } from "../../src/index.ts";
+import { Column, Span, sone, Text, type TextNode } from "../../src/index.ts";
 import type { TextProps } from "../../src/nodes/index.ts";
 import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
 import { layoutNode, layoutText, measureText } from "../fixtures/paragraph.ts";
@@ -901,6 +901,26 @@ test("text expands tab stops into explicit spacing", async () => {
   expect(
     withTabsParagraph.lines[0].segments.some((segment) => segment.isTab),
   ).toBe(true);
+});
+
+test("autofit fills the width of text that is turned", async () => {
+  const node = Text("aaa bbb ccc ddd")
+    .font("GeistMono")
+    .size(10)
+    .lineHeight(1)
+    .orientation(90)
+    .autofit()
+    .size(10);
+  const root = Column(node.width(60).height(100)).alignItems("flex-start");
+  const { metadata } = await sone(root).canvasWithMetadata();
+  const text = metadata.children?.[0];
+  expect(text?.box).toEqual([0, 0, 60, 100]);
+  // Two lines of seven letters, or three with fewer: as large as fits in both.
+  const lines = text?.paragraphs?.[0][0] ?? [];
+  const all = lines.reduce((sum, [, , height]) => sum + height, 0);
+  expect(all).toBeGreaterThan(45);
+  expect(all).toBeLessThanOrEqual(60);
+  for (const [, width] of lines) expect(width).toBeLessThanOrEqual(100);
 });
 
 test("text orientation swaps the layout footprint at 90 degrees", async () => {

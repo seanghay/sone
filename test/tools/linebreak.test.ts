@@ -36,6 +36,16 @@ test("colon does not start a new line", () => {
 
 // --- START_SYM: sigil must stay with its following word ---
 
+test("Japanese punctuation does not start or end the wrong line", () => {
+  const text = "「猫」です。（笑）とスーパーへ、￥100";
+  const breaks = [...defaultLineBreakerIterator(text)].filter((at) => at > 0);
+  expect(breaks.length).toBeGreaterThan(3);
+  for (const at of breaks) {
+    expect("。、」）ー").not.toContain(text[at]);
+    expect("「（￥").not.toContain(text[at - 1]);
+  }
+});
+
 test("hash sign stays attached to following word", () => {
   // Break between '#' and 'bar' (index 5) suppressed because text[4]==='#'
   expect(Array.from(defaultLineBreakerIterator("foo #bar"))).toEqual([0, 3, 4]);

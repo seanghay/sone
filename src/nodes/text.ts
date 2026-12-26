@@ -153,6 +153,9 @@ export interface TextProps extends SpanProps, LayoutProps {
   /** text orientation in degrees — affects layout dimensions */
   orientation?: 0 | 90 | 180 | 270;
 
+  /** whether lines run from top to bottom, and the side the first one is at */
+  writingMode?: "horizontal-tb" | "vertical-rl" | "vertical-lr";
+
   /** image to display through text letterforms (clip-image effect) */
   clipImage?: PhotoNode;
 
@@ -171,6 +174,7 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "clipImage"
     | "textWrap"
     | "baseDir"
+    | "writingMode"
     | "textDir"
     | "fontVariations"
     | "fontFeatures"
@@ -184,6 +188,7 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "clipImage"
     | "textWrap"
     | "baseDir"
+    | "writingMode"
     | "textDir"
     | "fontVariations"
     | "fontFeatures"
@@ -299,6 +304,16 @@ export interface TextPropsBuilder<T>
   maxSize(value: NonUndefined<TextProps["maxSize"]>): T;
   minTextScale(value: NonUndefined<TextProps["minTextScale"]>): T;
   orientation(value: 0 | 90 | 180 | 270): T;
+  /**
+   * Write from top to bottom: `vertical-rl` for Japanese and Chinese, with the
+   * first line on the right, and `vertical-lr` for Mongolian.
+   *
+   * Lines are as long as the text is high, so set `.height()` to wrap it. Letters
+   * such as `あ` and `漢` are upright and others, such as `abc`, lie on their
+   * side. A box in the text is upright too: `Text("12")` for two digits next to
+   * each other. The top of a line is its left, as in `.align("left")`.
+   */
+  writingMode(value: NonUndefined<TextProps["writingMode"]>): T;
   clipImage(value: PhotoNode): T;
   baseDir(value: NonUndefined<TextProps["baseDir"]>): T;
   textWrap(value: NonUndefined<TextProps["textWrap"]>): T;
@@ -562,6 +577,10 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
     },
     tabLeader(char: NonUndefined<TextProps["tabLeader"]>): T {
       props.tabLeader = char;
+      return this as unknown as T;
+    },
+    writingMode(value: NonUndefined<TextProps["writingMode"]>): T {
+      props.writingMode = value;
       return this as unknown as T;
     },
     orientation(value: 0 | 90 | 180 | 270): T {

@@ -93,10 +93,10 @@ impl<'a> Context<'a> {
 
     /// Lay out a box that is part of a line: as wide as its content, but no
     /// wider than the text may be.
-    fn inline(&mut self, node: &Rc<Node>, width: Option<f32>) -> Result<Inline> {
+    fn inline(&mut self, node: &Rc<Node>, width: Option<f32>, vertical: bool) -> Result<Inline> {
         let key = (Rc::as_ptr(node), width.map(f32::to_bits));
         if let Some(boxed) = self.inline.get(&key) {
-            return Inline::new(boxed.clone());
+            return Inline::new(boxed.clone(), vertical);
         }
         let relative = |key| node.props.length(key).is_some_and(|l| l.percent != 0.);
         let free = Space {
@@ -116,7 +116,7 @@ impl<'a> Context<'a> {
         }
         let boxed = Rc::new(boxed);
         self.inline.insert(key, boxed.clone());
-        Inline::new(boxed)
+        Inline::new(boxed, vertical)
     }
 
     /// Lay out `node`, stretched to `space` where it has no size of its own.
@@ -565,8 +565,12 @@ impl<'c, 'f> Tree<'c, 'f> {
                 height: available.height.into_option(),
             };
             let narrow = available.width == AvailableSpace::MinContent;
+            let fixed = |text: &Text| match text.options.is_turned() {
+                true => known.width.is_some(),
+                false => known.height.is_some(),
+            };
             let result = match &node.text {
-                Some(text) => fit(context, text, space, known.height.is_some(), narrow)
+                Some(text) => fit(context, text, space, fixed(text), narrow)
                     .map(|layout| layout.size(text, space)),
                 None => Ok((0., 0.)),
             };
@@ -658,12 +662,12 @@ impl TextLayout {
     /// Whether the lines run from top to bottom.
     pub fn is_turned(&self, node: &Node) -> bool {
         let text = node.text.as_ref();
-        text.is_some_and(|text| matches!(text.options.orientation, 90 | 270))
+        text.is_some_and(|text| text.options.is_turned())
     }
 
     /// Content size, turned on its side with the text.
     fn size(&self, text: &Text, space: Space) -> (f32, f32) {
-        let turned = matches!(text.options.orientation, 90 | 270);
+        let turned = text.options.is_turned();
         let limit = if turned { None } else { space.width };
         let (width, height) = self.flow.size();
         let width = limit.map_or(width, |limit| width.min(limit));
@@ -676,7 +680,8 @@ impl TextLayout {
 }
 
 /// Lay out text in `space`, resizing it when autofit asks for that. `fixed`
-/// says the height is imposed rather than merely available, and `narrow` asks
+/// says the room for lines is imposed rather than merely available: the height,
+/// or the width if the text is turned. `narrow` asks
 /// for lines of one word.
 fn fit(
     context: &mut Context,
@@ -686,17 +691,23 @@ fn fit(
     narrow: bool,
 ) -> Result<TextLayout> {
     let options = &text.options;
-    let turned = matches!(options.orientation, 90 | 270);
-    let wrap = match if turned { space.height } else { space.width } {
+    let turned = options.is_turned();
+    let (along, across) = match turned {
+        true => (space.height, space.width),
+        false => (space.width, space.height),
+    };
+    let wrap = match along {
         Some(wrap) => wrap,
         None if narrow && !turned => text::WORDS,
         None => f32::NAN,
     };
     let own = &text.style.font;
     let inline = text.spans.iter().filter_map(|span| span.inline.as_ref());
-    let available = Some(wrap).filter(|width| width.is_finite());
+    let vertical = options.vertical.is_some();
+    // Boxes are upright in vertical lines.
+    let available = if vertical { across } else { along };
     let boxes = inline
-        .map(|node| context.inline(node, available))
+        .map(|node| context.inline(node, available, vertical))
         .collect::<Result<Vec<_>>>()?;
     let fonts = &mut *context.fonts;
     let mut at = |size: f32, scale: f32| -> Result<TextLayout> {
@@ -715,7 +726,7 @@ fn fit(
     };
     let size = autofit.clamp(own.size);
     let natural = at(size, own.scale)?;
-    let limit = match (options.nowrap, space.width, space.height) {
+    let limit = match (options.nowrap, along, across) {
         (true, Some(width), _) => width,
         (false, _, Some(height)) if fixed => height,
         _ => return Ok(natural),

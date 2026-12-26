@@ -1,8 +1,10 @@
 //! Painting text and the lines along it.
+use std::borrow::Cow;
+
 use skia_safe::{
     canvas::SaveLayerRec,
     paint::{Join, Style as PaintStyle},
-    BlendMode, Canvas, ClipOp, Color4f, Paint, PathBuilder, Point, QuickReject, Rect,
+    BlendMode, Canvas, ClipOp, Color4f, Matrix, Paint, PathBuilder, Point, QuickReject, Rect,
 };
 
 use super::{
@@ -14,10 +16,11 @@ use super::{
     Painter, BLACK,
 };
 use crate::{
+    css::shadow::Shadow,
     doc::{Decoration, Fill, Node, Stroke, Text},
     error::Result,
     layout::{Boxed, TextLayout},
-    text::{place, Frame, Placed},
+    text::{place, Frame, Placed, Upright},
 };
 
 /// The lines there can be along text.
@@ -54,6 +57,13 @@ fn runs<'a>(line: &'a [Placed], along: Along) -> Vec<Run<'a>> {
         };
         let usual = style.font.size * 0.08;
         let top = match along {
+            // Next to the letters, as there is no room below the baseline.
+            Along::Under if style.font.vertical => {
+                placed.baseline + style.font.size / 2. + decoration.offset.unwrap_or(0.)
+            }
+            Along::Over if style.font.vertical => {
+                placed.baseline - style.font.size / 2. - decoration.thickness.unwrap_or(usual)
+            }
             Along::Under => placed.baseline + decoration.offset.unwrap_or(usual),
             Along::Over => placed.top(),
             Along::Through => placed.baseline - (segment.ascent - segment.descent) / 2.,
@@ -126,35 +136,49 @@ impl Painter<'_> {
 
     fn glyphs(&mut self, item: &Boxed, text: &Text, layout: &TextLayout, area: Rect) -> Result<()> {
         let frame = frame(item, text, text.options.orientation, (area.left, area.top));
+        let turn = match frame.vertical {
+            Some(_) => 90,
+            None => text.options.orientation,
+        };
         self.scoped(|p| {
-            match text.options.orientation {
+            if frame.vertical.is_some() {
+                p.floats(layout, &frame)?;
+            }
+            match turn {
                 90 => p.canvas.translate((area.right, area.top)),
                 180 => p.canvas.translate((area.right, area.bottom)),
                 270 => p.canvas.translate((area.left, area.bottom)),
                 _ => p.canvas,
             };
-            if matches!(text.options.orientation, 90 | 180 | 270) {
-                p.canvas.rotate(text.options.orientation as f32, None);
+            if matches!(turn, 90 | 180 | 270) {
+                p.canvas.rotate(turn as f32, None);
+            }
+            if frame.vertical.is_none() {
+                p.floats(layout, &frame)?;
             }
             let origin = match text.options.orientation {
                 0 => (area.left, area.top),
                 _ => (0., 0.),
             };
-            for float in &layout.flow.floats {
-                let (boxed, x, y) = frame.float(float);
-                p.node(boxed, x, y)?;
-            }
             let paragraphs = &layout.flow.paragraphs;
-            let placed = place(paragraphs, &text.options, frame);
+            let placed = place(&layout.flow, &text.options, frame);
             for (at, (lines, paragraph)) in placed.iter().zip(paragraphs).enumerate() {
                 for (index, line) in lines.iter().enumerate() {
                     let last = index + 1 == lines.len() && at + 1 < placed.len();
                     let goes_on = paragraph.lines[index].trimmed || last;
-                    p.line(line, origin, &item.node, goes_on)?;
+                    p.line(line, origin, &frame, &item.node, goes_on)?;
                 }
             }
             Ok(())
         })
+    }
+
+    fn floats(&mut self, layout: &TextLayout, frame: &Frame) -> Result<()> {
+        for float in &layout.flow.floats {
+            let (boxed, x, y) = frame.float(float);
+            self.node(boxed, x, y)?;
+        }
+        Ok(())
     }
 
     /// `goes_on` is whether a space separates it from the text after it.
@@ -162,6 +186,7 @@ impl Painter<'_> {
         &mut self,
         line: &[Placed],
         origin: (f32, f32),
+        frame: &Frame,
         node: &Node,
         goes_on: bool,
     ) -> Result<()> {
@@ -193,8 +218,15 @@ impl Painter<'_> {
         self.decorations(line, Along::Under);
         self.decorations(line, Along::Over);
         for (index, placed) in line.iter().enumerate() {
-            if let Some((boxed, x, y)) = placed.inline() {
-                self.node(boxed, x, y)?;
+            if let Some((boxed, x, y)) = placed.inline(frame) {
+                self.scoped(|p| {
+                    if let Some(Upright { corner, .. }) = frame.vertical {
+                        p.canvas
+                            .rotate(-90., None)
+                            .translate((-corner.0, -corner.1));
+                    }
+                    p.node(boxed, x, y)
+                })?;
                 continue;
             }
             let segment = placed.segment;
@@ -299,7 +331,16 @@ impl Painter<'_> {
     fn segment(&mut self, placed: &Placed, origin: (f32, f32), space: bool) -> Result<()> {
         let segment = placed.segment;
         let style = &*segment.style;
-        for item in &style.shadows {
+        let vertical = style.font.vertical;
+        let turned = |shadow: &Shadow| Shadow {
+            offset: (shadow.offset.1, -shadow.offset.0),
+            ..shadow.clone()
+        };
+        let shadows: Cow<[Shadow]> = match vertical {
+            true => style.shadows.iter().map(turned).collect(),
+            false => (&style.shadows).into(),
+        };
+        for item in shadows.iter() {
             let color = item.color.unwrap_or(BLACK);
             self.layered = true;
             if self.svg {
@@ -324,9 +365,19 @@ impl Painter<'_> {
         match &style.fill {
             Fill::Solid(color) => self.run(placed, &Ink::Color(*color), space)?,
             Fill::Gradients(list) => {
-                let area = Rect::from_xywh(origin.0, origin.1, segment.width, segment.height());
+                let (width, height) = (segment.width, segment.height());
+                let area = if vertical {
+                    let left = -placed.top() - height;
+                    Rect::from_xywh(left, placed.x, height, placed.width)
+                } else {
+                    Rect::from_xywh(origin.0, origin.1, width, height)
+                };
                 let brush = list.iter().filter_map(|g| self.gradient(g, area)).last();
-                let brush = brush.unwrap_or_else(|| Brush::new(fill(BLACK)));
+                let mut brush = brush.unwrap_or_else(|| Brush::new(fill(BLACK)));
+                if let (true, Some(shader)) = (vertical, brush.paint.shader()) {
+                    let shader = shader.with_local_matrix(&Matrix::rotate_deg(-90.));
+                    brush.paint.set_shader(shader);
+                }
                 let ink = Ink::Paint(brush.paint.clone());
                 self.brushed(&brush, |p| p.run(placed, &ink, space))?;
             }
@@ -344,7 +395,8 @@ impl Painter<'_> {
         let stretches = placed.stretch != 0. && placed.segment.spaces() > 0;
         let font = &placed.segment.style.font;
         // Skia writes text as text to SVG, without any of these.
-        let special = !font.features.is_empty() || !font.axes.is_empty() || font.scale != 1.;
+        let special =
+            !font.features.is_empty() || !font.axes.is_empty() || font.scale != 1. || font.vertical;
         self.layered |= special;
         let solid;
         let paint = match ink {
@@ -365,6 +417,10 @@ impl Painter<'_> {
             } else {
                 self.write(runs, text, space, placed.rtl, paint);
             }
+            return Ok(());
+        }
+        if font.vertical {
+            draw(self.canvas, &self.runs(placed)?, paint);
             return Ok(());
         }
         if let (Some((shape, start, end)), false) = (&placed.segment.shape, stretches || placed.rtl)
@@ -433,8 +489,9 @@ impl Painter<'_> {
 
 fn draw(canvas: &Canvas, runs: &[pdf::Run], paint: &Paint) {
     for run in runs {
-        let positions = run.positions.as_slice();
-        canvas.draw_glyphs_at(&run.ids, positions, run.origin, &run.font, paint);
+        run.draw(canvas, paint, |origin, paint| {
+            canvas.draw_glyphs_at(&run.ids, &run.positions[..], origin, &run.font, paint);
+        });
     }
 }
 
@@ -448,6 +505,8 @@ enum Ink {
 /// the padding and border it starts from are those of another side, and it starts
 /// at the canvas origin, which drawing moves to the box.
 pub fn frame(item: &Boxed, text: &Text, orientation: i32, origin: (f32, f32)) -> Frame {
+    let vertical = text.options.vertical;
+    let orientation = if vertical.is_some() { 90 } else { orientation };
     let sides = |rect: taffy::Rect<f32>| match orientation {
         90 => (rect.top, rect.bottom, rect.right),
         270 => (rect.bottom, rect.top, rect.left),
@@ -459,6 +518,17 @@ pub fn frame(item: &Boxed, text: &Text, orientation: i32, origin: (f32, f32)) ->
     } else {
         (0., 0., 0.)
     };
+    let vertical = vertical.map(|first| {
+        let mut around = item.border.left + item.border.right;
+        if text.options.inset {
+            around += item.padding.left + item.padding.right;
+        }
+        Upright {
+            corner: (origin.0 + item.width, origin.1),
+            room: item.width - around,
+            first,
+        }
+    });
     let origin = match orientation {
         0 => origin,
         _ => (0., 0.),
@@ -471,5 +541,6 @@ pub fn frame(item: &Boxed, text: &Text, orientation: i32, origin: (f32, f32)) ->
             _ => item.width,
         },
         inset: border.0 + border.1 + padding.0 + padding.1,
+        vertical,
     }
 }

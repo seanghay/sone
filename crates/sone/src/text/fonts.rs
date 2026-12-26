@@ -16,6 +16,7 @@ use skia_safe::{
     Paint, Point, Typeface,
 };
 
+use super::vertical::Heights;
 use crate::{doc::FontSpec, error::Result, paint::pdf::Run, text::breaks};
 
 /// A FreeType font manager holding no fonts. System fonts are never consulted:
@@ -114,6 +115,18 @@ impl Shape {
         runs.flat_map(|run| run.ids.iter().copied().zip(run.starts.iter().copied()))
     }
 
+    /// Something that glyphs are found for when it is drawn.
+    pub fn advancing(advances: Vec<f32>) -> Self {
+        Self {
+            advances,
+            ..Self::blank("", 0.)
+        }
+    }
+
+    pub fn advances(&self) -> &[f32] {
+        &self.advances
+    }
+
     /// Draw part of the text with its top left corner at `at`, without shaping
     /// it again. Returns false if it cannot be cut out of the whole.
     pub fn paint(
@@ -150,6 +163,7 @@ impl Shape {
                 .map(|s| s - start as u32)
                 .collect(),
             origin,
+            upright: false,
         };
         Some(self.parts(start, end).map(run).collect())
     }
@@ -217,6 +231,7 @@ pub struct Fonts {
     metrics: HashMap<String, (f32, f32)>,
     words: Cache<Rc<Vec<usize>>>,
     forms: HashMap<u32, Rc<Forms>>,
+    pub(super) heights: HashMap<u32, Rc<Heights>>,
 }
 
 /// The characters that stand for one shape of an Arabic letter, by their glyph.
@@ -237,6 +252,7 @@ impl Fonts {
             metrics: HashMap::new(),
             words: Cache::new(8192),
             forms: HashMap::new(),
+            heights: HashMap::new(),
         }
     }
 
@@ -252,6 +268,7 @@ impl Fonts {
         self.runs.clear();
         self.metrics.clear();
         self.forms.clear();
+        self.heights.clear();
     }
 
     pub fn forms(&mut self, font: &Font) -> Rc<Forms> {
@@ -348,7 +365,9 @@ impl Fonts {
 
     /// Whether a feature gives every letter of `text` another glyph.
     pub fn covers(&mut self, plain: &FontSpec, changed: &FontSpec, text: &str) -> Result<bool> {
-        let (plain, changed) = (self.shape(plain, text)?, self.shape(changed, text)?);
+        let lying = |font: &FontSpec| font.with(|font| font.vertical = false);
+        let plain = self.shape(&lying(plain), text)?;
+        let changed = self.shape(&lying(changed), text)?;
         let blank = |start: u32| {
             let rest = text.get(start as usize..);
             rest.is_some_and(|rest| rest.starts_with(char::is_whitespace))
@@ -372,12 +391,26 @@ impl Fonts {
         words
     }
 
+    /// The same for lines from top to bottom.
+    pub fn letters(&mut self, text: &str) -> Rc<Vec<usize>> {
+        let key = ["\u{4}", text].concat();
+        if let Some(found) = self.words.get(&key) {
+            return found;
+        }
+        let letters = Rc::new(breaks::upright(text));
+        self.words.insert(key, letters.clone());
+        letters
+    }
+
     pub fn shape(&mut self, spec: &FontSpec, text: &str) -> Result<Rc<Shape>> {
         let key = [&spec.key, "\u{1}", text].concat();
         if let Some(found) = self.shapes.get(&key) {
             return Ok(found);
         }
-        let shape = Rc::new(self.advances(spec, text)?);
+        let shape = Rc::new(match spec.vertical {
+            true => self.standing(spec, text)?,
+            false => self.advances(spec, text)?,
+        });
         self.shapes.insert(key, shape.clone());
         Ok(shape)
     }
@@ -502,6 +535,11 @@ impl Fonts {
         if let Some(found) = self.runs.get(&key) {
             return Ok(found);
         }
+        if spec.vertical {
+            let runs = Rc::new(self.standing_runs(spec, text, rtl)?);
+            self.runs.insert(key, runs.clone());
+            return Ok(runs);
+        }
         let mut paragraph = self.build(spec, text, rtl, &Paint::default())?;
         let mut runs = Vec::new();
         paragraph.visit(|_, run| {
@@ -515,6 +553,7 @@ impl Fonts {
                 positions: run.positions().iter().copied().map(scaled).collect(),
                 starts: run.utf8_starts()[..run.count()].to_vec(),
                 origin: scaled(run.origin()),
+                upright: false,
             });
         });
         let runs = Rc::new(runs);
