@@ -35,7 +35,8 @@ export interface SpanProps {
   /** font weight @example 100-900 or "bold" */
   weight?: "normal" | "bold" | "lighter" | "bolder" | (string & {}) | number;
   /** spacing between characters */
-  letterSpacing?: number;
+  /** pixels, or relative to the font size such as `"-0.02em"` */
+  letterSpacing?: number | `${number}em`;
   /** spacing between words */
   wordSpacing?: number;
   /** text shadows */
@@ -46,6 +47,11 @@ export interface SpanProps {
   strokeWidth?: number;
 
   /** vertical offset for baseline adjustment */
+  /** horizontal scale of the letters: 0.8 makes them 20% narrower */
+  textScale?: number;
+  /** variable font axes by their four-letter tag, such as `{ wdth: 80 }` */
+  fontVariations?: Record<string, number>;
+
   offsetY?: number;
 
   /**
@@ -112,6 +118,8 @@ export interface TextProps extends SpanProps, LayoutProps {
   minSize?: number;
   /** largest font size `autofit` may choose, in pixels */
   maxSize?: number;
+  /** how narrow `autofit` may make the letters before it shrinks the font */
+  minTextScale?: number;
 
   /**
    * Base paragraph direction for bidirectional text rendering.
@@ -141,10 +149,18 @@ export type RequiredNonNullValues<T> = {
 export type DefaultTextProps = RequiredNonNullValues<
   Omit<
     TextProps,
-    keyof LayoutProps | "clipImage" | "textWrap" | "baseDir" | "textDir"
+    | keyof LayoutProps
+    | "clipImage"
+    | "textWrap"
+    | "baseDir"
+    | "textDir"
+    | "fontVariations"
   >
 > &
-  Pick<TextProps, "clipImage" | "textWrap" | "baseDir" | "textDir">;
+  Pick<
+    TextProps,
+    "clipImage" | "textWrap" | "baseDir" | "textDir" | "fontVariations"
+  >;
 
 export interface SpanPropsBuilder<T> {
   props: SpanProps;
@@ -155,6 +171,8 @@ export interface SpanPropsBuilder<T> {
   weight: (value: NonUndefined<TextProps["weight"]>) => T;
   letterSpacing: (value: NonUndefined<TextProps["letterSpacing"]>) => T;
   wordSpacing: (value: NonUndefined<TextProps["wordSpacing"]>) => T;
+  textScale: (value: NonUndefined<TextProps["textScale"]>) => T;
+  fontVariation: (axis: string, value: number) => T;
 
   underline: (value?: NonUndefined<TextProps["underline"]>) => T;
   underlineColor: (value?: TextProps["underlineColor"]) => T;
@@ -215,6 +233,7 @@ export interface TextPropsBuilder<T>
   autofit(value?: NonUndefined<TextProps["autofit"]>): T;
   minSize(value: NonUndefined<TextProps["minSize"]>): T;
   maxSize(value: NonUndefined<TextProps["maxSize"]>): T;
+  minTextScale(value: NonUndefined<TextProps["minTextScale"]>): T;
   orientation(value: 0 | 90 | 180 | 270): T;
   clipImage(value: PhotoNode): T;
   baseDir(value: NonUndefined<TextProps["baseDir"]>): T;
@@ -316,6 +335,19 @@ function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
       props.letterSpacing = value;
       return this as unknown as T;
     },
+    textScale(value: NonUndefined<TextProps["textScale"]>): T {
+      props.textScale = value;
+      return this as unknown as T;
+    },
+    fontVariation(axis: string, value: number): T {
+      if (!/^[ -~]{4}$/.test(axis)) {
+        throw new TypeError(
+          `Font variation axes have four-letter tags such as "wdth", not "${axis}".`,
+        );
+      }
+      props.fontVariations = { ...props.fontVariations, [axis]: value };
+      return this as unknown as T;
+    },
     wordSpacing(value: NonUndefined<TextProps["wordSpacing"]>): T {
       props.wordSpacing = value;
       return this as unknown as T;
@@ -368,6 +400,10 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
     },
     maxSize(value) {
       props.maxSize = value;
+      return this as unknown as T;
+    },
+    minTextScale(value) {
+      props.minTextScale = value;
       return this as unknown as T;
     },
     wrap(value?: boolean): T {

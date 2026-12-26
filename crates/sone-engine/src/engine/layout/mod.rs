@@ -352,7 +352,7 @@ impl<'c, 'f> Tree<'c, 'f> {
         };
         match &node.text {
             _ if hidden => {}
-            Some(text) => boxed.text = Some(fit(self.context.fonts, &node, text, content, true)?),
+            Some(text) => boxed.text = Some(fit(self.context.fonts, text, content, true)?),
             None if node.kind == Kind::Grid => {
                 boxed.children = grid::children(self.context, &node, content)?;
             }
@@ -395,7 +395,7 @@ impl<'c, 'f> Tree<'c, 'f> {
                     height: available.height.into_option(),
                 };
                 let result = match &node.text {
-                    Some(text) => fit(context.fonts, node, text, space, known.height.is_some())
+                    Some(text) => fit(context.fonts, text, space, known.height.is_some())
                         .map(|layout| layout.size(text, space)),
                     None if node.kind == Kind::Grid => grid::size(context, node, space),
                     None => Ok((0., 0.)),
@@ -502,34 +502,27 @@ impl TextLayout {
 
 /// Lay out text in `space`, resizing it when autofit asks for that. `fixed`
 /// says the height is imposed rather than merely available.
-fn fit(
-    fonts: &mut Fonts,
-    node: &Node,
-    text: &Text,
-    space: Space,
-    fixed: bool,
-) -> Result<TextLayout> {
+fn fit(fonts: &mut Fonts, text: &Text, space: Space, fixed: bool) -> Result<TextLayout> {
     let options = &text.options;
     let turned = matches!(options.orientation, 90 | 270);
     let wrap = if turned { space.height } else { space.width }.unwrap_or(f32::NAN);
-    let mut at = |style: Rc<TextStyle>| -> Result<TextLayout> {
+    let own = &text.style.font;
+    let mut at = |size: f32, scale: f32| -> Result<TextLayout> {
+        let style = if (size, scale) == (own.size, own.scale) {
+            text.style.clone()
+        } else {
+            Rc::new(text.style.resized(size, scale))
+        };
         Ok(TextLayout {
-            paragraphs: text::layout(fonts, text, &style, wrap)?,
+            paragraphs: text::layout(fonts, text, &style, scale / own.scale, wrap)?,
             style,
         })
     };
     let Some(autofit) = options.autofit else {
-        return at(text.style.clone());
+        return at(own.size, own.scale);
     };
-    let size = autofit.clamp(text.style.font.size);
-    let mut at = |size: f32| {
-        at(if size == text.style.font.size {
-            text.style.clone()
-        } else {
-            Rc::new(text.style.resized(&node.props, size))
-        })
-    };
-    let natural = at(size)?;
+    let size = autofit.clamp(own.size);
+    let natural = at(size, own.scale)?;
     let limit = match (options.nowrap, space.width, space.height) {
         (true, Some(width), _) => width,
         (false, _, Some(height)) if fixed => height,
@@ -544,8 +537,8 @@ fn fit(
         }
     };
     // Text cut to one line always fits, so size it by all of its words. A line
-    // limit does the same once there is a minimum size to cut at instead.
-    let whole = options.nowrap || autofit.min.is_some();
+    // limit does the same once there is a limit to cut at instead.
+    let whole = options.nowrap || autofit.min.is_some() || autofit.min_scale.is_some();
     let cut = |layout: &TextLayout| whole && layout.paragraphs.iter().any(|p| p.truncated);
     // The box was sized around the text, so there is nothing to fit.
     if (measure(&natural) - limit).abs() < 0.01 && !cut(&natural) {
@@ -553,36 +546,57 @@ fn fit(
     }
 
     let fits = |layout: &TextLayout| measure(layout) <= limit + 0.01 && !cut(layout);
-    let mut high = size;
+    let (mut high, mut scale, mut best) = (size, own.scale, None);
     if fits(&natural) {
         high = 200f32.max(size);
         if let Some(max) = autofit.max {
-            let largest = at(max)?;
+            let largest = at(max, scale)?;
             if fits(&largest) {
                 return Ok(largest);
             }
             high = max;
         }
+    } else if let Some(min) = autofit.min_scale.filter(|min| *min < scale) {
+        // Text that has to shrink is condensed first, so it shrinks less.
+        scale = min;
+        best = Some(at(size, scale)?).filter(fits);
     }
-    let (mut low, mut best) = (autofit.min.unwrap_or(1.), None);
-    while high - low > 1. {
-        let middle = ((low + high) / 2.).floor();
-        if middle <= low {
-            break;
+    if best.is_none() {
+        let mut low = autofit.min.unwrap_or(1.);
+        while high - low > 1. {
+            let middle = ((low + high) / 2.).floor();
+            if middle <= low {
+                break;
+            }
+            let layout = at(middle, scale)?;
+            if fits(&layout) {
+                low = middle;
+                best = Some(layout);
+            } else {
+                high = middle;
+            }
         }
-        let layout = at(middle)?;
+    }
+    let Some(mut best) = best else {
+        return match autofit.min {
+            Some(min) => at(min, scale),
+            None => Ok(natural),
+        };
+    };
+    // Condense no more than that size needs.
+    let size = best.style.font.size;
+    let mut wide = own.scale;
+    while wide - scale > 0.005 {
+        let middle = (scale + wide) / 2.;
+        let layout = at(size, middle)?;
         if fits(&layout) {
-            low = middle;
-            best = Some(layout);
+            scale = middle;
+            best = layout;
         } else {
-            high = middle;
+            wide = middle;
         }
     }
-    match (best, autofit.min) {
-        (Some(best), _) => Ok(best),
-        (None, Some(min)) => at(min),
-        (None, None) => Ok(natural),
-    }
+    Ok(best)
 }
 
 pub struct Children<'a>(std::slice::Iter<'a, NodeId>);

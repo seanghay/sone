@@ -168,7 +168,9 @@ Text("Hello ", Span("world").color("blue").weight("bold")).size(16)
 | `style(v)` | `"normal"` `"italic"` `"oblique"`. |
 | `lineHeight(v)` | Line height multiplier (e.g. `1.5`). |
 | `align(v)` | `"left"` `"right"` `"center"` `"justify"`. |
-| `letterSpacing(v)` | Letter spacing in pixels. |
+| `letterSpacing(v)` | Letter spacing in pixels, or relative to the font size such as `"-0.02em"`. |
+| `textScale(v)` | Horizontal scale of the letters. `0.8` makes them 20% narrower. |
+| `fontVariation(axis, v)` | Set an axis of a variable font, such as `fontVariation("wdth", 80)`. |
 | `wordSpacing(v)` | Word spacing in pixels. |
 | `paragraphSpacing(v)` | Space between paragraphs in pixels. Newlines separate paragraphs, and blank lines add no extra space. |
 | `indent(v)` | First-line indent in pixels. |
@@ -176,6 +178,7 @@ Text("Hello ", Span("world").color("blue").weight("bold")).size(16)
 | `tabLeader(v)` | Character to fill tab gaps (e.g. `"."` for dot leader, `"-"` for dash). |
 | `autofit(v?)` | Scale the font size up or down to fill the box: its height, or with `nowrap()` its width on a single line. |
 | `minSize(v)` / `maxSize(v)` | Limits for `autofit` in pixels, such as `.autofit().minSize(12).maxSize(48)`. |
+| `minTextScale(v)` | How narrow `autofit` may make the letters before it shrinks the font, such as `.autofit().minTextScale(0.85)`. |
 | `orientation(v)` | Rotation: `0` `90` `180` `270`. Layout footprint swaps at 90°/270°. |
 | `underline(v?)` | Underline thickness. |
 | `lineThrough(v?)` | Strikethrough thickness. |
@@ -196,7 +199,7 @@ An inline styled segment within `Text`. Takes a single string.
 Span("highlighted").color("orange").weight("bold").size(14)
 ```
 
-Supports all text styling methods: `color`, `size`, `weight`, `font`, `style`, `letterSpacing`, `wordSpacing`, `underline`, `lineThrough`, `overline`, `highlight`, `strokeColor`, `strokeWidth`, `dropShadow`, `offsetY`.
+Supports all text styling methods: `color`, `size`, `weight`, `font`, `style`, `letterSpacing`, `wordSpacing`, `textScale`, `fontVariation`, `underline`, `lineThrough`, `overline`, `highlight`, `strokeColor`, `strokeWidth`, `dropShadow`, `offsetY`.
 
 Additional span-level methods:
 

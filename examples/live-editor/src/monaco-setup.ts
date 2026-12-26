@@ -102,7 +102,9 @@ declare module "sone" {
     font(...families: FontValue[]): T;
     weight(value: "normal" | "bold" | "lighter" | "bolder" | number | string): T;
     style(value: "normal" | "italic" | "oblique"): T;
-    letterSpacing(value: number): T;
+    letterSpacing(value: number | \`\${number}em\`): T;
+    textScale(value: number): T;
+    fontVariation(axis: string, value: number): T;
     wordSpacing(value: number): T;
     underline(value?: number): T;
     lineThrough(value?: number): T;
@@ -140,6 +142,7 @@ declare module "sone" {
     autofit(value?: boolean): TextNode;
     minSize(value: number): TextNode;
     maxSize(value: number): TextNode;
+    minTextScale(value: number): TextNode;
   }
   export interface PhotoNode extends LayoutMethods<PhotoNode> {
     readonly type: "photo";

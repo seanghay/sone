@@ -63,6 +63,18 @@ Text(title)
 
 Short titles stop growing at 48px and long ones stop shrinking at 14px. With `textOverflow("ellipsis")`, a title that is still too long at the minimum ends in `…`.
 
+Add `.minTextScale()` to condense text before shrinking it, so it stays larger:
+
+```ts
+Text(name)
+  .size(48)
+  .autofit().minTextScale(0.85)
+  .nowrap()
+  .width(640)
+```
+
+A name that is a little too long keeps its size and gets up to 15% narrower. The font only shrinks when that is not enough. Text with room to spare is never condensed.
+
 ## When to use what
 
 | Goal | Use |

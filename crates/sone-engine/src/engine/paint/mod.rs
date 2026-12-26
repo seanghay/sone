@@ -493,7 +493,7 @@ impl Painter<'_> {
         let font = &placed.segment.style.font;
         let stretched;
         let font = if placed.stretch != 0. && placed.segment.spaces() > 0 {
-            stretched = font.with(font.size, font.word_spacing + placed.stretch);
+            stretched = font.with(|font| font.word_spacing += placed.stretch);
             &stretched
         } else {
             font
@@ -502,11 +502,37 @@ impl Painter<'_> {
         match ink {
             Ink::Color(color) => {
                 let run = self.fonts.paragraph(font, text, placed.rtl, *color)?;
-                run.paint(self.canvas, at);
+                if font.scale == 1. {
+                    run.paint(self.canvas, at);
+                } else {
+                    self.canvas.save();
+                    self.canvas.translate(at).scale((font.scale, 1.));
+                    run.paint(self.canvas, (0., 0.));
+                    self.canvas.restore();
+                }
             }
             Ink::Paint(paint) => {
-                let run = self.fonts.build(font, text, placed.rtl, paint)?;
-                run.paint(self.canvas, at);
+                let mut run = self.fonts.build(font, text, placed.rtl, paint)?;
+                if font.scale == 1. {
+                    run.paint(self.canvas, at);
+                } else {
+                    // Scaling the canvas would distort outlines and gradients.
+                    run.visit(|_, run| {
+                        let Some(run) = run else { return };
+                        let mut face = run.font().clone();
+                        face.set_scale_x(font.scale);
+                        let origin = run.origin();
+                        let glyphs = run.positions().iter();
+                        let glyphs = glyphs.map(|p| Point::new(p.x * font.scale, p.y));
+                        self.canvas.draw_glyphs_at(
+                            run.glyphs(),
+                            glyphs.collect::<Vec<_>>().as_slice(),
+                            (at.0 + origin.x * font.scale, at.1 + origin.y),
+                            &face,
+                            paint,
+                        );
+                    });
+                }
             }
         }
         Ok(())

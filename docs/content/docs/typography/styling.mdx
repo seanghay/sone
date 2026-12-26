@@ -32,10 +32,26 @@ Text("Body copy")
 | Method | Description |
 | --- | --- |
 | `align(v)` | `"left"` `"right"` `"center"` `"justify"`. |
-| `letterSpacing(v)` | Pixels. |
+| `letterSpacing(v)` | Pixels, or relative to the font size such as `"-0.02em"`. |
 | `wordSpacing(v)` | Pixels. |
 | `indent(v)` | First-line indent in pixels. |
 | `paragraphSpacing(v)` | Pixels between paragraphs, which newlines separate. |
+
+## Condensed text
+
+There are three ways to make text narrower:
+
+```ts
+Text("Quarterly report").letterSpacing("-0.02em")
+Text("Quarterly report").textScale(0.85)
+Text("របាយការណ៍").font("NotoSansKhmer").fontVariation("wdth", 80)
+```
+
+| Method | Description |
+| --- | --- |
+| `letterSpacing(v)` | Moves the letters closer together. Has no effect on joined scripts such as Arabic. |
+| `textScale(v)` | Squeezes or widens the letters of any font. They look distorted below about `0.8`. |
+| `fontVariation(axis, v)` | Sets an axis of a variable font. `"wdth"` is the width as the type designer drew it, in fonts that have it. |
 
 ## Paragraphs
 

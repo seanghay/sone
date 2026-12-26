@@ -34,6 +34,7 @@ export const DEFAULT_TEXT_PROPS: DefaultTextProps = {
   style: "normal",
   weight: 400,
   letterSpacing: 0,
+  textScale: 1,
   nowrap: false,
   maxLines: Number.NaN,
   lineBreak: "greedy",
@@ -59,6 +60,7 @@ export const DEFAULT_TEXT_PROPS: DefaultTextProps = {
   autofit: false,
   minSize: Number.NaN,
   maxSize: Number.NaN,
+  minTextScale: Number.NaN,
   tabStops: [],
   tabLeader: "",
   orientation: 0,
@@ -83,6 +85,8 @@ const INHERITED = [
   "weight",
   "letterSpacing",
   "wordSpacing",
+  "textScale",
+  "fontVariations",
   "strokeColor",
   "strokeWidth",
   "underline",
@@ -120,9 +124,14 @@ function warnAboutFilters(filters: string[]): void {
   }
 }
 
-function assignPresent(target: object, source: object): void {
+function assignPresent(target: SpanProps, source: SpanProps): void {
+  const inherited = target.fontVariations;
   for (const [key, value] of Object.entries(source)) {
     if (value != null) (target as Record<string, unknown>)[key] = value;
+  }
+  // Setting one axis keeps the others.
+  if (inherited != null && source.fontVariations != null) {
+    target.fontVariations = { ...inherited, ...source.fontVariations };
   }
 }
 
@@ -324,7 +333,14 @@ export async function compile(
         const value = (props as TextProps)[key];
         if (value != null) Object.assign(spanProps, { [key]: value });
       }
+      const inherited = spanProps.fontVariations;
       Object.assign(spanProps, child.props);
+      if (inherited != null) {
+        spanProps.fontVariations = {
+          ...inherited,
+          ...child.props.fontVariations,
+        };
+      }
       if (Array.isArray(spanProps.dropShadows)) {
         spanProps.dropShadows = resolveShadowList(spanProps.dropShadows);
       }

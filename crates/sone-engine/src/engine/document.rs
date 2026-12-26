@@ -124,6 +124,7 @@ fn metadata(item: &Boxed, x: f32, y: f32) -> Value {
         let placed = place(&layout.paragraphs, &text.options, frame);
         out["blocks"] = describe(&layout.paragraphs, &placed, frame);
         out["size"] = layout.style.font.size.into();
+        out["textScale"] = layout.style.font.scale.into();
     }
     out
 }

@@ -102,6 +102,7 @@ pub fn number(value: &Value) -> Option<f32> {
     }
 }
 
+#[derive(Clone)]
 pub struct Shadow {
     pub offset: (f32, f32),
     pub blur: f32,
@@ -123,9 +124,27 @@ fn shadows(values: &[Value]) -> Vec<Shadow> {
         .collect()
 }
 
+#[derive(Clone)]
 pub enum Fill {
     Solid(Color4f),
     Gradients(Vec<Gradient>),
+}
+
+/// Letter spacing, in pixels or relative to the font size.
+#[derive(Clone, Copy)]
+pub enum Tracking {
+    Px(f32),
+    Em(f32),
+}
+
+impl Tracking {
+    fn new(value: Option<&Value>) -> Self {
+        let amount = value.and_then(number).unwrap_or(0.);
+        match value.and_then(Value::as_str) {
+            Some(text) if text.trim_end().ends_with("em") => Self::Em(amount),
+            _ => Self::Px(amount),
+        }
+    }
 }
 
 /// Everything that affects shaping. `key` identifies it in the caches.
@@ -136,48 +155,70 @@ pub struct FontSpec {
     pub weight: f32,
     /// 0 upright, 1 italic, 2 oblique.
     pub slant: u32,
-    pub letter_spacing: f32,
+    pub tracking: Tracking,
     pub word_spacing: f32,
+    /// Horizontal scale of the glyphs. Spacing is not scaled.
+    pub scale: f32,
+    /// Variable font axes besides the weight, which these can override.
+    pub axes: Vec<([u8; 4], f32)>,
     pub key: String,
 }
 
 impl FontSpec {
-    pub fn new(
-        families: Vec<String>,
-        size: f32,
-        weight: f32,
-        slant: u32,
-        letter_spacing: f32,
-        word_spacing: f32,
-    ) -> Self {
-        let key = format!(
-            "{}\u{1}{size}\u{1}{weight}\u{1}{slant}\u{1}{letter_spacing}\u{1}{word_spacing}",
-            families.join("\u{2}")
-        );
-        Self {
+    pub fn new(families: Vec<String>, size: f32) -> Self {
+        let spec = Self {
             families,
             size,
-            weight,
-            slant,
-            letter_spacing,
-            word_spacing,
-            key,
-        }
+            weight: 400.,
+            slant: 0,
+            tracking: Tracking::Px(0.),
+            word_spacing: 0.,
+            scale: 1.,
+            axes: Vec::new(),
+            key: String::new(),
+        };
+        spec.with(|_| {})
     }
 
-    pub fn with(&self, size: f32, word_spacing: f32) -> Self {
-        Self::new(
-            self.families.clone(),
-            size,
-            self.weight,
-            self.slant,
-            self.letter_spacing,
-            word_spacing,
-        )
+    /// A changed copy, with the key to match.
+    pub fn with(&self, change: impl FnOnce(&mut Self)) -> Self {
+        let mut spec = self.clone();
+        change(&mut spec);
+        spec.key = format!(
+            "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{:?}",
+            spec.families.join("\u{2}"),
+            spec.size,
+            spec.weight,
+            spec.slant,
+            spec.letter_spacing(),
+            spec.word_spacing,
+            spec.scale,
+            spec.axes,
+        );
+        spec
+    }
+
+    pub fn letter_spacing(&self) -> f32 {
+        match self.tracking {
+            Tracking::Px(pixels) => pixels,
+            Tracking::Em(ratio) => ratio * self.size,
+        }
     }
 }
 
+/// A usable horizontal scale: glyphs cannot be flat or mirrored.
+fn text_scale(props: &Props, key: &str) -> Option<f32> {
+    props.num(key).map(|scale| scale.max(0.01))
+}
+
+fn axes(value: Option<&Value>) -> Vec<([u8; 4], f32)> {
+    let axes = value.and_then(Value::as_object).into_iter().flatten();
+    axes.filter_map(|(tag, value)| Some((tag.as_bytes().try_into().ok()?, number(value)?)))
+        .collect()
+}
+
 /// Resolved styling of one run of text.
+#[derive(Clone)]
 pub struct Style {
     /// Index into the document's style table, or -1 for the text node itself.
     pub id: i32,
@@ -227,24 +268,24 @@ impl Style {
             let on = props.get(on)?.as_f64()? != 0.;
             on.then(|| props.str(colour).map_or(own, color::parse))
         };
+        let families = props.list("font").iter();
+        let families = families.filter_map(|f| f.as_str().map(Into::into));
+        let size = props.num("size").unwrap_or(DEFAULT_SIZE);
+        let font = FontSpec::new(families.collect(), size).with(|font| {
+            font.weight = weight(props.get("weight"));
+            font.slant = match props.str("style") {
+                Some("italic") => 1,
+                Some("oblique") => 2,
+                _ => 0,
+            };
+            font.tracking = Tracking::new(props.get("letterSpacing"));
+            font.word_spacing = props.num("wordSpacing").unwrap_or(0.);
+            font.scale = text_scale(props, "textScale").unwrap_or(1.);
+            font.axes = axes(props.get("fontVariations"));
+        });
         Self {
             id,
-            font: FontSpec::new(
-                props
-                    .list("font")
-                    .iter()
-                    .filter_map(|f| f.as_str().map(Into::into))
-                    .collect(),
-                props.num("size").unwrap_or(DEFAULT_SIZE),
-                weight(props.get("weight")),
-                match props.str("style") {
-                    Some("italic") => 1,
-                    Some("oblique") => 2,
-                    _ => 0,
-                },
-                props.num("letterSpacing").unwrap_or(0.),
-                props.num("wordSpacing").unwrap_or(0.),
-            ),
+            font,
             shadows: shadows(props.list("dropShadows")),
             stroke: props
                 .str("strokeColor")
@@ -260,11 +301,13 @@ impl Style {
         }
     }
 
-    /// The same style at another font size, for autofit.
-    pub fn resized(&self, props: &Props, size: f32) -> Self {
+    /// The same style in another font size or scale, for autofit.
+    pub fn resized(&self, size: f32, scale: f32) -> Self {
         Self {
-            font: self.font.with(size, self.font.word_spacing),
-            ..Self::new(self.id, props)
+            font: self
+                .font
+                .with(|font| (font.size, font.scale) = (size, scale)),
+            ..self.clone()
         }
     }
 }
@@ -290,6 +333,8 @@ pub enum Direction {
 pub struct Autofit {
     pub min: Option<f32>,
     pub max: Option<f32>,
+    /// How far to condense text before making it smaller.
+    pub min_scale: Option<f32>,
 }
 
 impl Autofit {
@@ -300,6 +345,7 @@ impl Autofit {
             min,
             // As in CSS `clamp()`, the minimum wins over a smaller maximum.
             max: max.map(|max| max.max(min.unwrap_or(max))),
+            min_scale: text_scale(props, "minTextScale"),
         })
     }
 

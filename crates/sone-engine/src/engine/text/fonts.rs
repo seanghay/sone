@@ -262,7 +262,7 @@ impl Fonts {
 
         let mut total = 0.;
         for slot in &mut advances {
-            total += std::mem::replace(slot, total);
+            total += std::mem::replace(slot, total * spec.scale);
         }
         Ok(Shape(advances))
     }
@@ -287,7 +287,8 @@ impl Fonts {
         Ok(paragraph)
     }
 
-    /// Shape one unwrapped run.
+    /// Shape one unwrapped run. It is `spec.scale` times too wide, as Skia
+    /// cannot scale the glyphs of a paragraph: that is up to the caller.
     pub fn build(
         &mut self,
         spec: &FontSpec,
@@ -316,8 +317,8 @@ impl Fonts {
             .set_color(Color::BLACK)
             .set_font_size(spec.size)
             .set_font_families(&self.resolve(&spec.families)?)
-            .set_letter_spacing(spec.letter_spacing)
-            .set_word_spacing(spec.word_spacing)
+            .set_letter_spacing(spec.letter_spacing() / spec.scale)
+            .set_word_spacing(spec.word_spacing / spec.scale)
             .set_font_style(FontStyle::new(
                 Weight::from(spec.weight as i32),
                 Width::NORMAL,
@@ -328,10 +329,16 @@ impl Fonts {
                 },
             ));
         // Static faces ignore the axis; variable ones need it set explicitly.
-        let axes = [Coordinate {
-            axis: FourByteTag::from(('w', 'g', 'h', 't')),
-            value: spec.weight,
-        }];
+        let weight =
+            (!spec.axes.iter().any(|(tag, _)| tag == b"wght")).then_some((*b"wght", spec.weight));
+        let axes: Vec<_> = weight
+            .iter()
+            .chain(&spec.axes)
+            .map(|&(tag, value)| Coordinate {
+                axis: FourByteTag::from(u32::from_be_bytes(tag)),
+                value,
+            })
+            .collect();
         style.set_font_arguments(
             &FontArguments::new()
                 .set_variation_design_position(VariationPosition { coordinates: &axes }),
@@ -362,6 +369,7 @@ impl Fonts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::doc::Tracking;
 
     fn fonts() -> Fonts {
         let mut fonts = Fonts::new();
@@ -384,7 +392,10 @@ mod tests {
             ("النص المميز باللون", 1., 0.),
         ] {
             let family = vec!["NotoSansArabic".into()];
-            let spec = FontSpec::new(family, 20., 400., 0, letters, words);
+            let spec = FontSpec::new(family, 20.).with(|font| {
+                font.tracking = Tracking::Px(letters);
+                font.word_spacing = words;
+            });
             let whole = fonts
                 .build(&spec, text, false, &Paint::default())
                 .unwrap()

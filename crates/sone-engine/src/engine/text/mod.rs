@@ -110,17 +110,26 @@ fn starts_rtl<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
 }
 
 /// Lay out a text node at `max_width`; NaN or infinity never wraps. `base`
-/// styles bare strings, separately from the node so autofit can resize it.
+/// styles bare strings, separately from the node so autofit can resize it, and
+/// `condense` scales the width of the spans to match.
 pub fn layout(
     fonts: &mut Fonts,
     text: &Text,
     base: &Rc<Style>,
+    condense: f32,
     max_width: f32,
 ) -> Result<Vec<Paragraph>> {
     let options = &text.options;
     let mut blocks: Vec<Vec<(Rc<Style>, &str)>> = vec![Vec::new()];
     for span in &text.spans {
-        let style = span.style.as_ref().unwrap_or(base);
+        let style = match &span.style {
+            Some(style) if condense != 1. => {
+                let font = &style.font;
+                &Rc::new(style.resized(font.size, font.scale * condense))
+            }
+            Some(style) => style,
+            None => base,
+        };
         for (index, part) in span.text.split('\n').enumerate() {
             if index > 0 {
                 blocks.push(Vec::new());

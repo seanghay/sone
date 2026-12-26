@@ -7,12 +7,14 @@ use skia_safe::{
 
 use crate::engine::css::color::{self, parse_float};
 
+#[derive(Clone, Copy)]
 enum Length {
     Auto,
     Pixels(f32),
     Percent(f32),
 }
 
+#[derive(Clone)]
 pub struct Gradient {
     repeating: bool,
     /// Degrees clockwise from "to top".

@@ -294,6 +294,7 @@ interface Geometry {
   margin: SoneMetadataPosition;
   children: Geometry[];
   size?: number;
+  textScale?: number;
   blocks?: SoneParagraphBlock[];
 }
 
@@ -307,12 +308,12 @@ function createMetadata({ document, root, styles }: Layout): SoneMetadata {
   collect(root);
 
   const describe = (geometry: Geometry): SoneMetadata => {
-    const { id, children, blocks, size, ...box } = geometry;
+    const { id, children, blocks, size, textScale, ...box } = geometry;
     const node = nodes.get(id) as CompiledNode;
     const { type } = node;
     let { props } = node;
     if (blocks != null) {
-      props = { ...props, size, blocks };
+      props = { ...props, size, textScale, blocks };
       for (const { paragraph } of blocks) {
         for (const line of paragraph.lines) {
           for (const segment of line.segments) {
