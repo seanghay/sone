@@ -15,6 +15,7 @@ use taffy::{
 };
 
 use crate::{
+    css::length as calc,
     doc::{Kind, Node, Style as TextStyle, Text},
     error::Result,
     text::{self, fonts::Fonts, Paragraph},
@@ -206,12 +207,12 @@ impl<'c, 'f> Tree<'c, 'f> {
         };
         let margin = style
             .margin
-            .map(|m| m.resolve_to_option(space.width.unwrap_or(0.), |_, _| 0.));
+            .map(|m| m.resolve_to_option(space.width.unwrap_or(0.), calc::resolve));
         let inset = |a: taffy::LengthPercentage, b: taffy::LengthPercentage| {
             let basis = space.width.unwrap_or(0.);
             let resolve = |v| {
                 taffy::LengthPercentageAuto::from(v)
-                    .resolve_to_option(basis, |_, _| 0.)
+                    .resolve_to_option(basis, calc::resolve)
                     .unwrap_or(0.)
             };
             resolve(a) + resolve(b)
@@ -379,30 +380,25 @@ impl<'c, 'f> Tree<'c, 'f> {
             ..
         } = self;
         let Entry { node, style, .. } = &nodes[usize::from(id)];
-        compute_leaf_layout(
-            inputs,
-            style,
-            |_, _| 0.,
-            |known, available| {
-                // Known dimensions include padding and border. The available
-                // space already reflects them, as content size.
-                let space = Space {
-                    width: available.width.into_option(),
-                    height: available.height.into_option(),
-                };
-                let result = match &node.text {
-                    Some(text) => fit(context.fonts, text, space, known.height.is_some())
-                        .map(|layout| layout.size(text, space)),
-                    None if node.kind == Kind::Grid => grid::size(context, node, space),
-                    None => Ok((0., 0.)),
-                };
-                let (width, height) = result.unwrap_or_else(|message| {
-                    error.get_or_insert(message);
-                    (0., 0.)
-                });
-                Size { width, height }
-            },
-        )
+        compute_leaf_layout(inputs, style, calc::resolve, |known, available| {
+            // Known dimensions include padding and border. The available
+            // space already reflects them, as content size.
+            let space = Space {
+                width: available.width.into_option(),
+                height: available.height.into_option(),
+            };
+            let result = match &node.text {
+                Some(text) => fit(context.fonts, text, space, known.height.is_some())
+                    .map(|layout| layout.size(text, space)),
+                None if node.kind == Kind::Grid => grid::size(context, node, space),
+                None => Ok((0., 0.)),
+            };
+            let (width, height) = result.unwrap_or_else(|message| {
+                error.get_or_insert(message);
+                (0., 0.)
+            });
+            Size { width, height }
+        })
     }
 }
 
@@ -435,7 +431,7 @@ fn trailing(style: &Style, layout: Layout, place: Place, at: (f64, f64)) -> (f64
         if reversed {
             return f64::from(basis) - at - f64::from(own);
         }
-        let resolve = |v: taffy::LengthPercentageAuto| v.resolve_to_option(basis, |_, _| 0.);
+        let resolve = |v: taffy::LengthPercentageAuto| v.resolve_to_option(basis, calc::resolve);
         let offset = resolve(start).or_else(|| resolve(end).map(|v| -v));
         f64::from(margin + offset.unwrap_or(0.))
     };
@@ -655,8 +651,8 @@ impl LayoutPartialTree for Tree<'_, '_> {
         self.entry_mut(id).layout = *layout;
     }
 
-    fn resolve_calc_value(&self, _: taffy::CalcHandle, _: f32) -> f32 {
-        0.
+    fn resolve_calc_value(&self, value: taffy::CalcHandle, basis: f32) -> f32 {
+        calc::resolve(value, basis)
     }
 
     fn compute_child_layout(&mut self, id: NodeId, mut inputs: LayoutInput) -> LayoutOutput {
@@ -669,7 +665,7 @@ impl LayoutPartialTree for Tree<'_, '_> {
         // The node's own maximum width limits it in the same way.
         let style = &self.entry(id).style;
         let resolve = |v: taffy::LengthPercentageAuto| {
-            v.resolve_to_option(inputs.parent_size.width.unwrap_or(0.), |_, _| 0.)
+            v.resolve_to_option(inputs.parent_size.width.unwrap_or(0.), calc::resolve)
                 .unwrap_or(0.)
         };
         let max = match style.max_size.width.expand() {
@@ -701,7 +697,7 @@ impl LayoutPartialTree for Tree<'_, '_> {
         ) {
             let margin = self.entry(id).style.margin;
             let margin = [margin.left, margin.right]
-                .map(|m| m.resolve_to_option(limit, |_, _| 0.).unwrap_or(0.));
+                .map(|m| m.resolve_to_option(limit, calc::resolve).unwrap_or(0.));
             let limit = (limit - margin[0] - margin[1]).max(0.);
             inputs.available_space.width = AvailableSpace::Definite(limit);
         }
@@ -738,7 +734,7 @@ impl Tree<'_, '_> {
             };
             let margin: f32 = [style.margin.left, style.margin.right]
                 .iter()
-                .map(|m| m.resolve_to_option(0., |_, _| 0.).unwrap_or(0.))
+                .map(|m| m.resolve_to_option(0., calc::resolve).unwrap_or(0.))
                 .sum();
             if margin > 0. && style.size.width.is_auto() {
                 capped.push((item, style.max_size.width, max, margin));
@@ -773,7 +769,7 @@ impl Tree<'_, '_> {
         );
         let resolve = |v| {
             taffy::LengthPercentageAuto::from(v)
-                .resolve_to_option(inputs.parent_size.width.unwrap_or(0.), |_, _| 0.)
+                .resolve_to_option(inputs.parent_size.width.unwrap_or(0.), calc::resolve)
                 .unwrap_or(0.)
         };
         let inset = resolve(style.padding.left)
@@ -786,7 +782,7 @@ impl Tree<'_, '_> {
             taffy::BoxSizing::BorderBox => 0.,
         };
         let own = |dimension: Option<f32>| dimension.map(|w| w + extra);
-        let max = own(style.max_size.width.resolve_to_option(basis, |_, _| 0.));
+        let max = own(style.max_size.width.resolve_to_option(basis, calc::resolve));
         let definite = |d: Dimension| match d.expand() {
             taffy::ExpandedDimension::Length(points) => Some(points),
             taffy::ExpandedDimension::Percent(share) => inputs.parent_size.width.map(|w| w * share),

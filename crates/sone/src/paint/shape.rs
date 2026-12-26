@@ -65,8 +65,11 @@ impl Corner {
         }
         let at = |along: f32, across: f32| (u.0 * along + v.0 * across, u.1 * along + v.1 * across);
         path.r_cubic_to(at(a, 0.), at(a + b, 0.), at(a + b + c, d));
+        // Each axis can have a radius of its own, which scales `u` or `v`.
+        let along = (u.0 + v.0).abs();
+        let down = (u.1 + v.1).abs();
         path.r_arc_to(
-            (radius, radius),
+            (radius * along, radius * down),
             0.,
             ArcSize::Small,
             PathDirection::CW,
@@ -112,23 +115,99 @@ fn budgets(radii: &mut [f32; 4], width: f32, height: f32) -> [f32; 4] {
 
 /// The outline of a `width` by `height` box at the origin.
 pub fn outline(props: &Props, width: f32, height: f32, may_cut: bool) -> Path {
+    grown(props, (width, height), Sides::default(), may_cut)
+}
+
+/// Amounts for the top, right, bottom and left.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Sides {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+impl Sides {
+    pub fn all(value: f32) -> Self {
+        Self {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+
+    pub fn map(self, change: impl Fn(f32) -> f32) -> Self {
+        Self {
+            top: change(self.top),
+            right: change(self.right),
+            bottom: change(self.bottom),
+            left: change(self.left),
+        }
+    }
+}
+
+/// The outline of a box with its sides moved outwards by `by`, or inwards where
+/// that is negative. The corners stay parallel, as those of CSS shadows and of
+/// the inside of a border do.
+pub fn grown(props: &Props, (width, height): (f32, f32), by: Sides, may_cut: bool) -> Path {
     let mut radii = radii(props, width.min(height));
     let mut path = PathBuilder::new();
-    if radii == [0.; 4] {
-        path.add_rect(Rect::from_wh(width, height), None, None);
+    let left = -by.left;
+    let top = -by.top;
+    let (right, bottom) = (width + by.right, height + by.bottom);
+    if right <= left || bottom <= top {
         return path.detach();
     }
+    if radii == [0.; 4] {
+        path.add_rect(Rect::new(left, top, right, bottom), None, None);
+        return path.detach();
+    }
+
+    let smoothing = props.num("cornerSmoothing").unwrap_or(0.).clamp(0., 1.);
+    let budgets = if radii == [radii[0]; 4] {
+        [width.min(height) / 2.; 4]
+    } else if may_cut && props.str("corner") == Some("cut") {
+        [0.; 4]
+    } else {
+        budgets(&mut radii, width, height)
+    };
+    // Across and down, for the corners clockwise from the top left.
+    let moved = [
+        (by.left, by.top),
+        (by.right, by.top),
+        (by.right, by.bottom),
+        (by.left, by.bottom),
+    ];
+    let grow = |radius: f32, by: f32| {
+        if radius <= 0. {
+            0.
+        } else if by > radius {
+            // A slightly rounded corner must not become a very round one.
+            radius + by * (1. + (radius / by - 1.).powi(3))
+        } else {
+            (radius + by).max(0.)
+        }
+    };
+    let corner = |i: usize| {
+        let (x, y) = (grow(radii[i], moved[i].0), grow(radii[i], moved[i].1));
+        if x <= 0. || y <= 0. {
+            return (0., 0.);
+        }
+        (x, y)
+    };
+    let [tl, tr, br, bl] = [corner(0), corner(1), corner(2), corner(3)];
+
     if may_cut && props.str("corner") == Some("cut") {
-        let [tl, tr, br, bl] = radii;
-        path.move_to((tl, 0.));
+        path.move_to((left + tl.0, top));
         for point in [
-            (width - tr, 0.),
-            (width, tr),
-            (width, height - br),
-            (width - br, height),
-            (bl, height),
-            (0., height - bl),
-            (0., tl),
+            (right - tr.0, top),
+            (right, top + tr.1),
+            (right, bottom - br.1),
+            (right - br.0, bottom),
+            (left + bl.0, bottom),
+            (left, bottom - bl.1),
+            (left, top + tl.1),
         ] {
             path.line_to(point);
         }
@@ -136,22 +215,24 @@ pub fn outline(props: &Props, width: f32, height: f32, may_cut: bool) -> Path {
         return path.detach();
     }
 
-    let smoothing = props.num("cornerSmoothing").unwrap_or(0.).clamp(0., 1.);
-    let budgets = if radii == [radii[0]; 4] {
-        [width.min(height) / 2.; 4]
-    } else {
-        budgets(&mut radii, width, height)
+    // The curve for the larger radius, and how much to squash it each way.
+    let curve = |i: usize, (x, y): (f32, f32)| {
+        let radius = x.max(y);
+        let budget = budgets[i] + moved[i].0.max(moved[i].1);
+        let shape = Corner::new(radius, smoothing, budget);
+        let scale = |r: f32| if radius > 0. { r / radius } else { 1. };
+        (shape, scale(x), scale(y))
     };
-    let corner = |i: usize| Corner::new(radii[i], smoothing, budgets[i]);
-    let [tl, tr, br, bl] = [corner(0), corner(1), corner(2), corner(3)];
-    path.move_to((width - tr.p, 0.));
-    tr.draw(&mut path, (1., 0.), (0., 1.));
-    path.line_to((width, height - br.p));
-    br.draw(&mut path, (0., 1.), (-1., 0.));
-    path.line_to((bl.p, height));
-    bl.draw(&mut path, (-1., 0.), (0., -1.));
-    path.line_to((0., tl.p));
-    tl.draw(&mut path, (0., -1.), (1., 0.));
+    let [(tl, tlx, tly), (tr, trx, tr_y), (br, brx, bry), (bl, blx, bly)] =
+        [curve(0, tl), curve(1, tr), curve(2, br), curve(3, bl)];
+    path.move_to((right - tr.p * trx, top));
+    tr.draw(&mut path, (trx, 0.), (0., tr_y));
+    path.line_to((right, bottom - br.p * bry));
+    br.draw(&mut path, (0., bry), (-brx, 0.));
+    path.line_to((left + bl.p * blx, bottom));
+    bl.draw(&mut path, (-blx, 0.), (0., -bly));
+    path.line_to((left, top + tl.p * tly));
+    tl.draw(&mut path, (0., -tly), (tlx, 0.));
     path.close();
     path.detach()
 }

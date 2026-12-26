@@ -1,6 +1,7 @@
 /**
  * Lists.
  */
+import type { Length, LengthPercentage } from "../css/units.ts";
 import type { SoneNode } from "./index.ts";
 import {
   type LayoutProps,
@@ -26,9 +27,9 @@ export interface ListProps extends LayoutProps {
     | SpanNode
     | ((index: number) => SpanNode);
   /** Gap between marker and item content (default: 8) */
-  markerGap?: number;
+  markerGap?: LengthPercentage;
   /** Top and bottom padding applied to each marker (default: 0) */
-  markerOffset?: number;
+  markerOffset?: Length;
   /** Starting number for decimal lists — named startIndex because "start" is taken by LayoutProps (CSS inset-inline-start) */
   startIndex?: number;
 }

@@ -1,6 +1,7 @@
 /**
  * Tables.
  */
+import type { LengthPercentage } from "../css/units.ts";
 import type { SoneNode } from "./index.ts";
 import {
   type LayoutProps,
@@ -12,7 +13,7 @@ import type { TextDefaultNode } from "./text.ts";
 
 // FIXME: Table doesn't support children layout similar to Text component
 export interface TableProps extends LayoutProps {
-  spacing?: number[];
+  spacing?: LengthPercentage[];
 }
 
 export interface TablePropsBuilder<T>

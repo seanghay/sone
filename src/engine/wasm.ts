@@ -260,6 +260,10 @@ function adapt(m: WasmModule): NativeEngine {
       withInputs([source], (text) =>
         Array.from(floats(m._sone_path_bounds(...text))),
       ),
+    parseLength: (source) =>
+      withInputs([source], (text) =>
+        Array.from(floats(m._sone_length(...text))),
+      ),
     parseSvgPath: (source) =>
       withInputs([source], (text) => optional(m._sone_svg_path(...text))),
     decodeImage: (data) =>

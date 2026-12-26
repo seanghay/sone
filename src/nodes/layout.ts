@@ -4,6 +4,7 @@
 import type { colors } from "../css/colors.ts";
 import type { GradientNode } from "../css/gradient.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
+import type { Length, LengthPercentage } from "../css/units.ts";
 import type { PhotoNode } from "./photo.ts";
 
 /**
@@ -63,73 +64,74 @@ export interface LayoutProps {
   alignItems?: AlignItems;
   alignSelf?: AlignItems;
   aspectRatio?: number;
-  borderBottomWidth?: number;
-  borderEndWidth?: number;
-  borderLeftWidth?: number;
-  borderRightWidth?: number;
-  borderStartWidth?: number;
-  borderTopWidth?: number;
-  borderWidth?: number;
-  borderInlineWidth?: number;
-  borderBlockWidth?: number;
-  bottom?: number | `${number}%`;
+  borderBottomWidth?: Length;
+  borderEndWidth?: Length;
+  borderLeftWidth?: Length;
+  borderRightWidth?: Length;
+  borderStartWidth?: Length;
+  borderTopWidth?: Length;
+  borderWidth?: Length;
+  borderInlineWidth?: Length;
+  borderBlockWidth?: Length;
+  bottom?: LengthPercentage;
   boxSizing?: "border-box" | "content-box";
   direction?: "ltr" | "rtl";
   display?: "none" | "flex" | "contents";
-  end?: number | `${number}%`;
+  end?: LengthPercentage;
   flex?: number;
-  flexBasis?: number | "auto" | `${number}%`;
+  flexBasis?: LengthPercentage | "auto";
   flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
-  rowGap?: number;
-  gap?: number;
-  columnGap?: number;
+  rowGap?: LengthPercentage;
+  gap?: LengthPercentage;
+  columnGap?: LengthPercentage;
   flexGrow?: number;
   flexShrink?: number;
   flexWrap?: "wrap" | "nowrap" | "wrap-reverse";
-  height?: number | "auto" | `${number}%`;
+  height?: LengthPercentage | "auto";
   justifyContent?: JustifyContent;
-  left?: number | `${number}%`;
-  margin?: number | "auto" | `${number}%`;
-  marginBottom?: number | "auto" | `${number}%`;
-  marginEnd?: number | "auto" | `${number}%`;
-  marginLeft?: number | "auto" | `${number}%`;
-  marginRight?: number | "auto" | `${number}%`;
-  marginStart?: number | "auto" | `${number}%`;
-  marginTop?: number | "auto" | `${number}%`;
-  marginInline?: number | "auto" | `${number}%`;
-  marginBlock?: number | "auto" | `${number}%`;
-  maxHeight?: number | `${number}%`;
-  maxWidth?: number | `${number}%`;
-  minHeight?: number | `${number}%`;
-  minWidth?: number | `${number}%`;
+  left?: LengthPercentage;
+  margin?: LengthPercentage | "auto";
+  marginBottom?: LengthPercentage | "auto";
+  marginEnd?: LengthPercentage | "auto";
+  marginLeft?: LengthPercentage | "auto";
+  marginRight?: LengthPercentage | "auto";
+  marginStart?: LengthPercentage | "auto";
+  marginTop?: LengthPercentage | "auto";
+  marginInline?: LengthPercentage | "auto";
+  marginBlock?: LengthPercentage | "auto";
+  maxHeight?: LengthPercentage;
+  maxWidth?: LengthPercentage;
+  minHeight?: LengthPercentage;
+  minWidth?: LengthPercentage;
   overflow?: "visible" | "hidden" | "scroll";
   /** Page breaking hint — only meaningful when pageHeight is set in render config */
   pageBreak?: "before" | "after" | "avoid";
-  padding?: number | `${number}%`;
-  paddingBottom?: number | `${number}%`;
-  paddingEnd?: number | `${number}%`;
-  paddingLeft?: number | `${number}%`;
-  paddingRight?: number | `${number}%`;
-  paddingStart?: number | `${number}%`;
-  paddingTop?: number | `${number}%`;
-  paddingInline?: number | `${number}%`;
-  paddingBlock?: number | `${number}%`;
+  padding?: LengthPercentage;
+  paddingBottom?: LengthPercentage;
+  paddingEnd?: LengthPercentage;
+  paddingLeft?: LengthPercentage;
+  paddingRight?: LengthPercentage;
+  paddingStart?: LengthPercentage;
+  paddingTop?: LengthPercentage;
+  paddingInline?: LengthPercentage;
+  paddingBlock?: LengthPercentage;
   position?: "absolute" | "relative" | "static";
-  right?: number | `${number}%`;
-  start?: number | `${number}%`;
-  top?: number | `${number}%`;
-  insetInline?: number | `${number}%`;
-  insetBlock?: number | `${number}%`;
-  inset?: number | `${number}%`;
-  width?: number | "auto" | `${number}%`;
+  right?: LengthPercentage;
+  start?: LengthPercentage;
+  top?: LengthPercentage;
+  insetInline?: LengthPercentage;
+  insetBlock?: LengthPercentage;
+  inset?: LengthPercentage;
+  width?: LengthPercentage | "auto";
 
   borderColor?: ColorValue;
   background?: Array<ColorValue | PhotoNode | GradientNode>;
   rotation?: number;
   scale?: [number, number];
-  translateX?: number;
-  translateY?: number;
-  cornerRadius?: number[];
+  /** A percentage is of the node's own size. */
+  translateX?: LengthPercentage;
+  translateY?: LengthPercentage;
+  cornerRadius?: Length[];
   cornerSmoothing?: number;
   corner?: "cut" | "round";
   opacity?: number;
@@ -165,10 +167,10 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    * @example borderWidth(10, 20, 30) // top, left/right, bottom
    * @example borderWidth(10, 20, 30, 40) // top, right, bottom, left
    */
-  borderWidth(all: number): T;
-  borderWidth(topBottom: number, leftRight: number): T;
-  borderWidth(top: number, leftRight: number, bottom: number): T;
-  borderWidth(top: number, right: number, bottom: number, left: number): T;
+  borderWidth(all: Length): T;
+  borderWidth(topBottom: Length, leftRight: Length): T;
+  borderWidth(top: Length, leftRight: Length, bottom: Length): T;
+  borderWidth(top: Length, right: Length, bottom: Length, left: Length): T;
 
   borderColor(value: NonUndefined<LayoutProps["borderColor"]>): T;
 
@@ -275,9 +277,9 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   overflow(value: NonUndefined<LayoutProps["overflow"]>): T;
   pageBreak(value: NonUndefined<LayoutProps["pageBreak"]>): T;
 
-  /** CSS-like transforms */
-  translateX(value: number): T;
-  translateY(value: number): T;
+  /** CSS-like transforms. Percentages are of the node's own size. */
+  translateX(value: LengthPercentage): T;
+  translateY(value: LengthPercentage): T;
   /** @param value rotation in degrees */
   rotate(value: number): T;
   /** uniform scaling */
@@ -306,11 +308,12 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
 
   /**
    * CSS box-shadow
-   * @example .shadow("2px 2px 4px rgba(0,0,0,0.3)")
+   * @example .shadow("2px 2px 4px rgb(0 0 0 / 30%)")
+   * @example .shadow("inset 0 0 0 2px red")
    */
-  shadow(...values: string[]): T;
-  /** @param value blur radius in pixels */
-  blur(value: number): T;
+  shadow(...values: NonUndefined<LayoutProps["shadows"]>): T;
+  /** @param value strength of the blur, as in CSS `blur()` */
+  blur(value: Length): T;
   /** @param value 1.0 = normal, 2.0 = twice as bright */
   brightness(value: number): T;
   /** @param value 1.0 = normal */
@@ -435,10 +438,10 @@ export function layoutPropsBuilder<T>(
       return this as unknown as T;
     },
     borderWidth(
-      top: number,
-      right?: number,
-      bottom?: number,
-      left?: number,
+      top: Length,
+      right?: Length,
+      bottom?: Length,
+      left?: Length,
     ): T {
       applyBoxShorthand(props, BORDER_BOX, top, right, bottom, left);
       return this as unknown as T;
@@ -589,7 +592,10 @@ export function layoutPropsBuilder<T>(
       props.end = value;
       return this as unknown as T;
     },
-    size(width: number, height?: number): T {
+    size(
+      width: NonUndefined<LayoutProps["width"]>,
+      height?: NonUndefined<LayoutProps["height"]>,
+    ): T {
       props.width = width;
       props.height = height == null ? width : height;
       return this as unknown as T;
@@ -682,15 +688,15 @@ export function layoutPropsBuilder<T>(
       props.cornerSmoothing = value;
       return this as unknown as T;
     },
-    shadow(...values: string[]): T {
+    shadow(...values: NonUndefined<LayoutProps["shadows"]>): T {
       if (props.shadows == null) {
         props.shadows = [];
       }
       props.shadows.push(...values);
       return this as unknown as T;
     },
-    blur(value: number): T {
-      addFilter(`blur(${value}px)`);
+    blur(value: Length): T {
+      addFilter(`blur(${value})`);
       return this as unknown as T;
     },
     brightness(value: number): T {

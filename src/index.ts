@@ -19,6 +19,8 @@ export { SoneCanvas } from "./canvas/canvas.ts";
 export { SoneImage } from "./canvas/image.ts";
 export { SonePath } from "./canvas/path.ts";
 export { fontBuilder } from "./css/font.ts";
+export type { CssShadowProperties } from "./css/shadow.ts";
+export type { Length, LengthPercentage, LengthUnit } from "./css/units.ts";
 export { configureSkia, getSkia } from "./engine/load.ts";
 export * from "./nodes/index.ts";
 export type {

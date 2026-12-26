@@ -6,21 +6,18 @@
  * be true regardless of input.
  *
  * Sections:
- *   1. parseShadow
- *   2. isColor
- *   3. defaultLineBreakerIterator
- *   4. fontBuilder
- *   5. CSS gradients
- *   6. Corner radii
- *   7. Layout rendering (Column / Row / Grid / Text / transforms)
- *   8. YOLO dataset
- *   9. COCO dataset
+ *   1. CSS values
+ *   2. defaultLineBreakerIterator
+ *   3. fontBuilder
+ *   4. CSS gradients
+ *   5. Corner radii
+ *   6. Layout rendering (Column / Row / Grid / Text / transforms)
+ *   7. YOLO dataset
+ *   8. COCO dataset
  */
 import { expect, test } from "vitest";
 import { colors } from "../../src/css/colors.ts";
 import { fontBuilder } from "../../src/css/font.ts";
-import { isColor } from "../../src/css/gradient.ts";
-import { parseShadow } from "../../src/css/shadow.ts";
 import {
   Column,
   Grid,
@@ -34,6 +31,7 @@ import {
 } from "../../src/index.ts";
 import type { SpanProps } from "../../src/nodes/index.ts";
 import { defaultLineBreakerIterator } from "../../src/tools/linebreak.ts";
+import { pixelsOf } from "../fixtures/pixels.ts";
 
 // ── Deterministic PRNG (xorshift32) ──────────────────────────────────────────
 
@@ -89,164 +87,64 @@ async function buildMeta(root: ReturnType<typeof Column>) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §1  parseShadow
+// §1  CSS values
 // ═══════════════════════════════════════════════════════════════════════════════
 
-test("parseShadow: never throws on arbitrary strings", () => {
-  const inputs = [
-    "",
-    "   ",
-    "none",
-    "0",
-    "0px 0px",
-    "garbage garbage garbage",
-    "inset",
-    "inset inset inset",
-    "1px 2px 3px 4px 5px 6px 7px",
-    "rgba(0,0,0,0.5) 1px 2px",
-    "1px 2px rgba(255, 128, 0, 0.3)",
-    ",",
-    ",,,,",
-    "1px 2px, 3px 4px, 5px 6px rgba(0,0,0,0.1)",
-    "1px 2px rgb(0,0,0)",
-    "1px 2px hsl(0,0%,0%)",
-    "-1px -2px -3px",
-    "999999px 999999px 999999px",
-    "1.5px 2.5px 3.5px",
-    `${"1px 2px 3px rgba(0,0,0,0.1), ".repeat(50)}1px 2px`,
-    "\x00\x01\x02",
-    "inset 0 0 0 0 transparent",
-  ];
-
-  for (const input of inputs) {
-    expect(
-      () => parseShadow(input),
-      `input: ${JSON.stringify(input)}`,
-    ).not.toThrow();
-    const result = parseShadow(input);
-    expect(Array.isArray(result)).toBe(true);
-    for (const s of result) {
-      expect(typeof s.inset).toBe("boolean");
-      expect("offsetX" in s).toBe(true);
-      expect("offsetY" in s).toBe(true);
-      expect("blurRadius" in s).toBe(true);
-    }
+/** Either draws, or says which value is wrong. */
+async function drawsOrExplains(node: ReturnType<typeof Column>, value: string) {
+  try {
+    const canvas = await sone(node).canvas();
+    canvas.delete();
+  } catch (error) {
+    expect((error as Error).message, JSON.stringify(value)).toMatch(/Invalid/);
   }
-});
+}
 
-test("parseShadow: result always has length >= 1", () => {
+test("CSS values: random text never crashes the engine", async () => {
   const rng = makePrng(0xdeadbeef);
-  for (let i = 0; i < 300; i++) {
-    const shadow = rng.str(40);
-    expect(() => parseShadow(shadow)).not.toThrow();
-    expect(parseShadow(shadow).length).toBeGreaterThanOrEqual(1);
-  }
-});
-
-test("parseShadow: comma-join splits into independent entries", () => {
-  // parseShadow("a, b") should yield same shadows as [parseShadow("a")[0], parseShadow("b")[0]]
-  const pairs = [
-    ["1px 2px red", "3px 4px blue"],
-    ["inset 0 0 4px black", "2px 2px 8px rgba(0,0,0,0.2)"],
-    ["0 1px 3px #000", "0 4px 6px #ccc"],
+  const parts = [
+    ...["1px", "-2.5mm", "0", "calc(", ")", "50%", ",", "/", "inset", "red"],
+    ...[
+      "#abc",
+      "rgb(",
+      "oklch(",
+      "none",
+      "in oklab",
+      "at",
+      "to",
+      "NaN",
+      "1e99",
+    ],
+    ...["linear-gradient(", "conic-gradient(", "radial-gradient(", "\u200b"],
   ];
-  for (const [a, b] of pairs) {
-    const combined = parseShadow(`${a}, ${b}`);
-    const separate = [...parseShadow(a), ...parseShadow(b)];
-    expect(combined).toHaveLength(separate.length);
+  for (let i = 0; i < 400; i++) {
+    const value = rng.bool(0.3)
+      ? rng.str(30)
+      : Array.from({ length: rng.int(1, 8) }, () => rng.pick(parts)).join(" ");
+    const box = () => Column().size(20);
+    await drawsOrExplains(box().bg(value), value);
+    await drawsOrExplains(box().bg("white").shadow(value), value);
+    await drawsOrExplains(box().borderWidth(1).borderColor(value), value);
+    await drawsOrExplains(box().padding(value as `${number}px`), value);
+    const node = box().bg("red");
+    node.props.filters = [value];
+    await drawsOrExplains(node, value);
   }
 });
 
-test("parseShadow: inset flag is correctly identified", () => {
-  expect(parseShadow("inset 2px 4px 6px blue")[0].inset).toBe(true);
-  expect(parseShadow("2px 4px 6px blue")[0].inset).toBe(false);
-  expect(parseShadow("2px inset 4px blue")[0].inset).toBe(true);
-});
-
-test("parseShadow: numeric fields are numbers (not strings) for px inputs", () => {
-  const s = parseShadow("2px 4px 6px 8px red")[0];
-  expect(typeof s.offsetX).toBe("number");
-  expect(typeof s.offsetY).toBe("number");
-  expect(typeof s.blurRadius).toBe("number");
-  expect(s.offsetX).toBe(2);
-  expect(s.offsetY).toBe(4);
-  expect(s.blurRadius).toBe(6);
-  expect(s.spreadRadius).toBe(8);
+test("CSS values: every named color draws as its hex value", async () => {
+  const names = Object.keys(colors) as (keyof typeof colors)[];
+  const cells = names.map((name) => Column().size(1, 1).bg(name));
+  const at = await pixelsOf(sone(Row(...cells)));
+  names.forEach((name, x) => {
+    const [r, g, b] = at(x, 0);
+    const hex = [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+    expect(`#${hex}`, name).toBe(colors[name]);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §2  isColor
-// ═══════════════════════════════════════════════════════════════════════════════
-
-test("isColor: never throws on arbitrary strings", () => {
-  const rng = makePrng(0xc0ffee);
-  for (let i = 0; i < 500; i++) {
-    const s = rng.str(30);
-    expect(() => isColor(s)).not.toThrow();
-    expect(typeof isColor(s)).toBe("boolean");
-  }
-});
-
-test("isColor: every CSS named color in the colors table is valid", () => {
-  for (const name of Object.keys(colors)) {
-    expect(isColor(name), `named color: ${name}`).toBe(true);
-  }
-});
-
-test("isColor: transparent is always valid", () => {
-  expect(isColor("transparent")).toBe(true);
-});
-
-test("isColor: all 3/4/6/8-char hex formats are valid", () => {
-  expect(isColor("#abc")).toBe(true);
-  expect(isColor("#abcd")).toBe(true);
-  expect(isColor("#aabbcc")).toBe(true);
-  expect(isColor("#aabbccdd")).toBe(true);
-  expect(isColor("#ABC")).toBe(true);
-  expect(isColor("#AABBCC")).toBe(true);
-});
-
-test("isColor: invalid hex lengths are rejected", () => {
-  expect(isColor("#a")).toBe(false);
-  expect(isColor("#ab")).toBe(false);
-  expect(isColor("#abcde")).toBe(false);
-  expect(isColor("#abcdefg")).toBe(false);
-});
-
-test("isColor: rgb/rgba/hsl/hsla are valid for in-range values", () => {
-  expect(isColor("rgb(0,0,0)")).toBe(true);
-  expect(isColor("rgb(255,255,255)")).toBe(true);
-  expect(isColor("rgb(0, 128, 255)")).toBe(true);
-  expect(isColor("rgba(0,0,0,0)")).toBe(true);
-  expect(isColor("rgba(255,255,255,1)")).toBe(true);
-  expect(isColor("rgba(128,128,128,0.5)")).toBe(true);
-  expect(isColor("hsl(0,0%,0%)")).toBe(true);
-  expect(isColor("hsl(360,100%,100%)")).toBe(true);
-  expect(isColor("hsla(180,50%,50%,0.75)")).toBe(true);
-});
-
-test("isColor: gradients and other non-colors are rejected", () => {
-  expect(isColor("linear-gradient(red, blue)")).toBe(false);
-  expect(isColor("")).toBe(false);
-  expect(isColor("123")).toBe(false);
-  expect(isColor("not-a-color")).toBe(false);
-  expect(isColor("RED")).toBe(false); // named colors are case-sensitive
-  expect(isColor("Blue")).toBe(false);
-});
-
-test("isColor: named colors are case-sensitive (only lowercase valid)", () => {
-  const prng = makePrng(0xfeed);
-  const names = Object.keys(colors);
-  for (let i = 0; i < 30; i++) {
-    const name = prng.pick(names);
-    expect(isColor(name)).toBe(true);
-    expect(isColor(name.toUpperCase())).toBe(false);
-    expect(isColor(name[0]!.toUpperCase() + name.slice(1))).toBe(false);
-  }
-});
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// §3  defaultLineBreakerIterator
+// §2  defaultLineBreakerIterator
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("defaultLineBreakerIterator: never throws on arbitrary strings", () => {
@@ -331,7 +229,7 @@ test("defaultLineBreakerIterator: URL interior positions are protected", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §4  fontBuilder / indicesOf / isWhitespace
+// §3  fontBuilder / indicesOf / isWhitespace
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("fontBuilder: never throws on any SpanProps combination", () => {
@@ -374,7 +272,7 @@ test("fontBuilder: empty props returns a string (not throws)", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §5  CSS gradients
+// §4  CSS gradients
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("gradients: random linear gradients cover the whole box", async () => {
@@ -412,7 +310,7 @@ test("gradients: malformed input rejects instead of crashing", async () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §6  Corner radii
+// §5  Corner radii
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("radii: any values keep the middle filled and stay in the box", async () => {
@@ -433,7 +331,7 @@ test("radii: any values keep the middle filled and stay in the box", async () =>
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §7  Layout rendering — Column / Row / Grid / Text / transforms
+// §6  Layout rendering — Column / Row / Grid / Text / transforms
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("rendering: empty Column does not crash", async () => {
@@ -733,7 +631,7 @@ test("rendering: many random Text nodes do not crash and produce finite layout",
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §8  YOLO dataset invariants
+// §7  YOLO dataset invariants
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("YOLO: cx/cy/w/h always in [0,1] across all granularities", async () => {
@@ -886,7 +784,7 @@ test("YOLO: random scenes never crash, all bbox invariants hold", async () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §9  COCO dataset invariants
+// §8  COCO dataset invariants
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("COCO: category IDs are 1-based and match annotation category_id", async () => {

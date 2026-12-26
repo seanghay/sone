@@ -5,6 +5,7 @@
 
 import { SoneCanvas } from "../canvas/canvas.ts";
 import type { SoneImage } from "../canvas/image.ts";
+import { type AbsoluteLength, lengthOf } from "../css/units.ts";
 import { FontRegistry, GENERIC_FAMILIES } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
 import type { NativeDocument, NativePicture } from "../engine/types.ts";
@@ -35,15 +36,15 @@ export type SoneHeaderFooter = SoneNode | ((info: SonePageInfo) => SoneNode);
  */
 export interface SoneRenderConfig {
   /** canvas width (auto-sized if not specified) */
-  width?: number;
+  width?: AbsoluteLength;
   /** canvas height (auto-sized if not specified) */
-  height?: number;
+  height?: AbsoluteLength;
   /** canvas background color */
   background?: ColorValue;
   /** image cache for performance */
   cache?: Map<string | Uint8Array, SoneImage>;
-  /** When set, enables pagination — each page is this many pixels tall */
-  pageHeight?: number;
+  /** When set, enables pagination — each page is this tall */
+  pageHeight?: AbsoluteLength;
   /**
    * Node (or function returning a node) rendered at the top of every page.
    * When a function, it receives `{ pageNumber, totalPages }` per page.
@@ -55,13 +56,18 @@ export interface SoneRenderConfig {
    */
   footer?: SoneHeaderFooter;
   /**
-   * Page margins (pixels). A single number applies to all sides; an object
+   * Page margins, such as `20` or `"15mm"`. A single value applies to all sides; an object
    * sets each side individually. Left/right expand the canvas; top/bottom
    * add space between the header/footer bands and the content area.
    */
   margin?:
-    | number
-    | { top?: number; right?: number; bottom?: number; left?: number };
+    | AbsoluteLength
+    | {
+        top?: AbsoluteLength;
+        right?: AbsoluteLength;
+        bottom?: AbsoluteLength;
+        left?: AbsoluteLength;
+      };
   /**
    * Controls the height of the last page.
    * - `"uniform"` (default) — every page canvas is the same height; the last
@@ -70,6 +76,10 @@ export interface SoneRenderConfig {
    */
   lastPageHeight?: "uniform" | "content";
 }
+
+/** A configured length in pixels. */
+const pixels = (value: AbsoluteLength | undefined): number | undefined =>
+  value == null ? undefined : lengthOf(value);
 
 interface Layout {
   document: NativeDocument;
@@ -112,7 +122,12 @@ async function layoutNode(
   const source = serialize(root);
   const document = await fonts
     .engine()
-    .layout(source.json, source.images, config?.width, config?.height);
+    .layout(
+      source.json,
+      source.images,
+      pixels(config?.width),
+      pixels(config?.height),
+    );
   return { document, root, source };
 }
 
@@ -129,13 +144,16 @@ async function drawWhole(document: NativeDocument, background?: ColorValue) {
 
 function parseMargin(margin: SoneRenderConfig["margin"]) {
   if (margin == null) return { top: 0, right: 0, bottom: 0, left: 0 };
-  if (typeof margin === "number")
-    return { top: margin, right: margin, bottom: margin, left: margin };
+  if (typeof margin !== "object") {
+    const all = lengthOf(margin);
+    return { top: all, right: all, bottom: all, left: all };
+  }
+  const { top = 0, right = 0, bottom = 0, left = 0 } = margin;
   return {
-    top: margin.top ?? 0,
-    right: margin.right ?? 0,
-    bottom: margin.bottom ?? 0,
-    left: margin.left ?? 0,
+    top: lengthOf(top),
+    right: lengthOf(right),
+    bottom: lengthOf(bottom),
+    left: lengthOf(left),
   };
 }
 
@@ -170,7 +188,9 @@ export class Renderer {
     node: SoneNode,
     config?: SoneRenderConfig,
   ): Promise<SoneCanvas[]> {
+    await ready();
     const margin = parseMargin(config?.margin);
+    const configured = pixels(config?.width);
     const documents: NativeDocument[] = [];
     const layout = async (
       target: SoneNode,
@@ -186,12 +206,12 @@ export class Renderer {
       // Without one, the canvas is the content plus the margins.
       const content = await layout(
         node,
-        config?.width == null
+        configured == null
           ? config
-          : { ...config, width: config.width - margin.left - margin.right },
+          : { ...config, width: configured - margin.left - margin.right },
       );
-      const width = config?.width ?? content.width + margin.left + margin.right;
-      const pageHeight = config?.pageHeight ?? content.height;
+      const width = configured ?? content.width + margin.left + margin.right;
+      const pageHeight = pixels(config?.pageHeight) ?? content.height;
 
       // Headers and footers span the full canvas width. One given as a function
       // is laid out once with placeholder numbers to learn its height, then again

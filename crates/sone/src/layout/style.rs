@@ -6,61 +6,50 @@ use taffy::{
     LengthPercentage, LengthPercentageAuto, Overflow, Point, Position, Rect, Size, Style,
 };
 
-use crate::{css::color::parse_float, doc::Props};
+use crate::{css::length::Length, doc::Props};
 
 #[derive(Clone, Copy)]
-enum Length {
-    Points(f32),
-    Percent(f32),
+enum Extent {
+    Length(Length),
     Auto,
 }
 
-fn length(value: &Value) -> Option<Length> {
+fn length(value: &Value) -> Option<Extent> {
     match value {
-        Value::Number(n) => Some(Length::Points(n.as_f64()? as f32)),
-        Value::String(s) if s == "auto" => Some(Length::Auto),
-        Value::String(s) if s.ends_with('%') => parse_float(s).map(|n| Length::Percent(n / 100.)),
-        Value::String(s) => parse_float(s).map(Length::Points),
+        Value::Number(n) => Some(Extent::Length(Length::px(n.as_f64()? as f32))),
+        Value::String(s) if s == "auto" => Some(Extent::Auto),
+        // `doc.rs` has turned down what is not a length.
+        Value::String(s) => Length::read(s).map(Extent::Length),
         _ => None,
     }
 }
 
-impl From<Length> for LengthPercentageAuto {
-    fn from(value: Length) -> Self {
-        match value {
-            Length::Points(n) => Self::length(n),
-            Length::Percent(n) => Self::percent(n),
-            Length::Auto => Self::auto(),
+macro_rules! from_size {
+    ($($kind:ident: $auto:expr),*) => {$(
+        impl From<Extent> for $kind {
+            fn from(value: Extent) -> Self {
+                match value {
+                    Extent::Length(Length { px, percent: 0. }) => Self::length(px),
+                    Extent::Length(Length { px: 0., percent }) => Self::percent(percent),
+                    Extent::Length(mixed) => Self::calc(mixed.handle()),
+                    Extent::Auto => $auto,
+                }
+            }
         }
-    }
+    )*};
 }
+from_size!(
+    LengthPercentageAuto: Self::auto(),
+    LengthPercentage: Self::length(0.),
+    Dimension: Self::auto()
+);
 
-impl From<Length> for LengthPercentage {
-    fn from(value: Length) -> Self {
-        match value {
-            Length::Points(n) => Self::length(n),
-            Length::Percent(n) => Self::percent(n),
-            Length::Auto => Self::length(0.),
-        }
-    }
-}
-
-impl From<Length> for Dimension {
-    fn from(value: Length) -> Self {
-        match value {
-            Length::Points(n) => Self::length(n),
-            Length::Percent(n) => Self::percent(n),
-            Length::Auto => Self::auto(),
-        }
-    }
-}
-
-fn get<T: From<Length>>(props: &Props, key: &str) -> Option<T> {
+fn get<T: From<Extent>>(props: &Props, key: &str) -> Option<T> {
     props.get(key).and_then(length).map(T::from)
 }
 
 /// Resolve the longhands of a box side. The most specific one wins.
-fn sides<T: From<Length> + Copy>(props: &Props, names: [&str; 9], rtl: bool, unset: T) -> Rect<T> {
+fn sides<T: From<Extent> + Copy>(props: &Props, names: [&str; 9], rtl: bool, unset: T) -> Rect<T> {
     let [all, inline, block, top, right, bottom, left, start, end] = names;
     let pick = |keys: &[&str]| keys.iter().find_map(|key| get(props, key)).unwrap_or(unset);
     let (at_left, at_right) = if rtl { (end, start) } else { (start, end) };

@@ -9,7 +9,11 @@ use serde_json::{Map, Value};
 use skia_safe::Color4f;
 
 use crate::{
-    css::color::{self, parse_float},
+    css::{
+        color::{self, parse_float},
+        length::Length,
+        shadow::Shadow,
+    },
     error::Result,
     paint::gradient::Gradient,
 };
@@ -93,36 +97,131 @@ impl Props {
     pub fn nums(&self, key: &str) -> Vec<f32> {
         self.list(key).iter().filter_map(number).collect()
     }
+
+    pub fn color(&self, key: &str) -> Result<Option<Color4f>> {
+        self.str(key).map(color::parse).transpose()
+    }
+
+    pub fn length(&self, key: &str) -> Option<Length> {
+        match self.get(key)? {
+            Value::String(text) => Length::read(text),
+            value => number(value).map(Length::px),
+        }
+    }
+
+    /// Turn down what would otherwise be ignored later on.
+    fn check(&self) -> Result<()> {
+        for (key, value) in &self.0 {
+            let one = std::slice::from_ref(value);
+            let values = value.as_array().map_or(one, Vec::as_slice);
+            for text in values.iter().filter_map(Value::as_str) {
+                let key = key.as_str();
+                let valid = if LENGTHS.contains(&key) {
+                    text == "auto" || Length::read(text).is_some()
+                } else if PIXELS.contains(&key) {
+                    Length::read(text).is_some_and(|length| length.percent == 0.)
+                } else if key == "letterSpacing" {
+                    Tracking::parse(text).is_some()
+                } else {
+                    if matches!(key, "borderColor" | "stroke") {
+                        color::parse(text)?;
+                    }
+                    true
+                };
+                if !valid {
+                    return Err(format!("Invalid {key} {text:?}."));
+                }
+            }
+        }
+        Ok(())
+    }
 }
+
+/// Props that take a length, a percentage or `auto`.
+const LENGTHS: &[&str] = &[
+    "borderBlockWidth",
+    "borderBottomWidth",
+    "borderEndWidth",
+    "borderInlineWidth",
+    "borderLeftWidth",
+    "borderRightWidth",
+    "borderStartWidth",
+    "borderTopWidth",
+    "borderWidth",
+    "bottom",
+    "columnGap",
+    "end",
+    "flexBasis",
+    "gap",
+    "height",
+    "inset",
+    "insetBlock",
+    "insetInline",
+    "left",
+    "margin",
+    "marginBlock",
+    "marginBottom",
+    "marginEnd",
+    "marginInline",
+    "marginLeft",
+    "marginRight",
+    "marginStart",
+    "marginTop",
+    "maxHeight",
+    "maxWidth",
+    "minHeight",
+    "minWidth",
+    "padding",
+    "paddingBlock",
+    "paddingBottom",
+    "paddingEnd",
+    "paddingInline",
+    "paddingLeft",
+    "paddingRight",
+    "paddingStart",
+    "paddingTop",
+    "right",
+    "rowGap",
+    "start",
+    "top",
+    "translateX",
+    "translateY",
+    "width",
+];
+
+/// Props that take a length but no percentage.
+const PIXELS: &[&str] = &[
+    "cornerRadius",
+    "hangingIndentSize",
+    "indentSize",
+    "lineThrough",
+    "maxSize",
+    "minSize",
+    "offsetY",
+    "overline",
+    "paragraphSpacing",
+    "strokeDashArray",
+    "strokeDashOffset",
+    "strokeWidth",
+    "tabStops",
+    "underline",
+    "wordSpacing",
+];
 
 pub fn number(value: &Value) -> Option<f32> {
     match value {
         Value::Number(n) => n.as_f64().map(|n| n as f32),
-        Value::String(s) => parse_float(s),
+        Value::String(s) => Length::read(s)
+            .filter(|length| length.percent == 0.)
+            .map(|length| length.px)
+            .or_else(|| parse_float(s)),
         _ => None,
     }
 }
 
-#[derive(Clone)]
-pub struct Shadow {
-    pub offset: (f32, f32),
-    pub blur: f32,
-    pub color: Option<Color4f>,
-}
-
-fn shadows(values: &[Value]) -> Vec<Shadow> {
-    values
-        .iter()
-        .filter(|value| value.is_object())
-        .map(|value| {
-            let part = |key| value.get(key).and_then(number).unwrap_or(0.);
-            Shadow {
-                offset: (part("offsetX"), part("offsetY")),
-                blur: part("blurRadius"),
-                color: value.get("color").and_then(Value::as_str).map(color::parse),
-            }
-        })
-        .collect()
+fn shadows(values: &[Value]) -> Result<Vec<Shadow>> {
+    let lists: Vec<_> = values.iter().map(Shadow::parse).collect::<Result<_>>()?;
+    Ok(lists.into_iter().flatten().collect())
 }
 
 #[derive(Clone)]
@@ -139,12 +238,20 @@ pub enum Tracking {
 }
 
 impl Tracking {
+    fn parse(text: &str) -> Option<Self> {
+        let length = Length::read(text).filter(|length| length.percent == 0.);
+        length.map(|length| Self::Px(length.px)).or_else(|| {
+            let ratio = text.trim().strip_suffix("em")?.parse::<f32>().ok()?;
+            ratio.is_finite().then_some(Self::Em(ratio))
+        })
+    }
+
     fn new(value: Option<&Value>) -> Self {
-        let amount = value.and_then(number).unwrap_or(0.);
-        match value.and_then(Value::as_str) {
-            Some(text) if text.trim_end().ends_with("em") => Self::Em(amount),
-            _ => Self::Px(amount),
+        match value {
+            Some(Value::String(text)) => Self::parse(text),
+            value => value.and_then(number).map(Self::Px),
         }
+        .unwrap_or(Self::Px(0.))
     }
 }
 
@@ -257,11 +364,11 @@ fn weight(value: Option<&Value>) -> f32 {
 }
 
 impl Style {
-    fn new(id: i32, props: &Props) -> Self {
+    fn new(id: i32, props: &Props) -> Result<Self> {
         let fill = match props.get("color") {
-            Some(Value::String(value)) => Fill::Solid(color::parse(value)),
+            Some(Value::String(value)) => Fill::Solid(color::parse(value)?),
             Some(Value::Array(list)) => {
-                Fill::Gradients(list.iter().filter_map(Gradient::parse).collect())
+                Fill::Gradients(list.iter().map(Gradient::parse).collect::<Result<_>>()?)
             }
             _ => Fill::Solid(BLACK),
         };
@@ -271,8 +378,11 @@ impl Style {
             Fill::Gradients(_) => BLACK,
         };
         let decoration = |on: &str, colour: &str| {
-            let on = props.get(on)?.as_f64()? != 0.;
-            on.then(|| props.str(colour).map_or(own, color::parse))
+            let on = props.num(on).is_some_and(|width| width != 0.);
+            Ok::<_, String>(match on {
+                true => Some(props.color(colour)?.unwrap_or(own)),
+                false => None,
+            })
         };
         let families = props.list("font").iter();
         let families = families.filter_map(|f| f.as_str().map(Into::into));
@@ -289,22 +399,28 @@ impl Style {
             font.scale = text_scale(props, "textScale").unwrap_or(1.);
             font.axes = axes(props.get("fontVariations"));
         });
-        Self {
+        let mut shadows = shadows(props.list("dropShadows"))?;
+        for shadow in &mut shadows {
+            if shadow.inset || shadow.spread != 0. {
+                return Err("Text shadows cannot be inset or have a spread.".into());
+            }
+            shadow.color.get_or_insert(own);
+        }
+        Ok(Self {
             id,
             font,
-            shadows: shadows(props.list("dropShadows")),
+            shadows,
             stroke: props
-                .str("strokeColor")
-                .map(color::parse)
+                .color("strokeColor")?
                 .zip(props.num("strokeWidth").filter(|w| *w != 0.)),
             offset_y: props.num("offsetY").unwrap_or(0.),
             rtl: props.str("textDir").map(|dir| dir == "rtl"),
-            underline: decoration("underline", "underlineColor"),
-            overline: decoration("overline", "overlineColor"),
-            line_through: decoration("lineThrough", "lineThroughColor"),
-            highlight: props.str("highlightColor").map(color::parse),
+            underline: decoration("underline", "underlineColor")?,
+            overline: decoration("overline", "overlineColor")?,
+            line_through: decoration("lineThrough", "lineThroughColor")?,
+            highlight: props.color("highlightColor")?,
             fill,
-        }
+        })
     }
 
     /// The same style in another font size or scale, for autofit.
@@ -462,8 +578,12 @@ pub fn parse(json: &str) -> Result<Rc<Node>> {
         Value::Array(list) => list
             .into_iter()
             .enumerate()
-            .map(|(id, props)| Rc::new(Style::new(id as i32, &Props::new(Some(props)))))
-            .collect(),
+            .map(|(id, props)| {
+                let props = Props::new(Some(props));
+                props.check()?;
+                Style::new(id as i32, &props).map(Rc::new)
+            })
+            .collect::<Result<_>>()?,
         _ => Vec::new(),
     };
     Ok(Rc::new(node(document["root"].take(), &styles)?))
@@ -475,6 +595,7 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
     };
     let kind = Kind::parse(value.get("type").and_then(Value::as_str).unwrap_or(""))?;
     let mut props = Props::new(value.remove("props"));
+    props.check()?;
     let children = match value.remove("children") {
         Some(Value::Array(list)) => list,
         _ => Vec::new(),
@@ -483,12 +604,12 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
     let background = match props.0.remove("background") {
         Some(Value::Array(list)) => Some(
             list.into_iter()
-                .filter_map(|item| match &item {
-                    Value::String(value) => Some(Ok(Background::Color(color::parse(value)))),
-                    Value::Object(map) if map.get("type")?.as_str()? == "photo" => {
-                        Some(node(item, styles).map(Background::Photo))
+                .map(|item| match &item {
+                    Value::String(value) => color::parse(value).map(Background::Color),
+                    Value::Object(map) if map.get("type").is_some_and(|t| t == "photo") => {
+                        node(item, styles).map(Background::Photo)
                     }
-                    _ => Gradient::parse(&item).map(|g| Ok(Background::Gradient(g))),
+                    _ => Gradient::parse(&item).map(Background::Gradient),
                 })
                 .collect::<Result<_>>()?,
         ),
@@ -503,7 +624,7 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
             _ => None,
         };
         text = Some(Text {
-            style: Rc::new(Style::new(-1, &props)),
+            style: Rc::new(Style::new(-1, &props)?),
             options: TextOptions::new(&props),
             spans: children
                 .into_iter()
@@ -520,7 +641,7 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
     Ok(Node {
         id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
         kind,
-        shadows: shadows(props.list("shadows")),
+        shadows: shadows(props.list("shadows"))?,
         props,
         children: nodes,
         text,

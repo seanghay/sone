@@ -78,6 +78,8 @@ export interface NativeEngine {
   ) => NativeHighlighter;
   /** CSS gradients as a JSON tree. */
   parseGradients(source: string): string;
+  /** Pixels, and the fraction that is a percentage, of a CSS length. */
+  parseLength(source: string): number[];
   /** Left, top, right and bottom. */
   pathBounds(source: string): number[];
   parseSvgPath(source: string): Float32Array | null;

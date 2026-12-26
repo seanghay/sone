@@ -13,6 +13,11 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.minSize()` and `.maxSize()` limit the font size `.autofit()` picks, and `.paragraphSpacing()` adds space between paragraphs.
 - `.textScale()` condenses or widens letters, `.fontVariation()` sets the axes of variable fonts, and `.letterSpacing()` accepts sizes such as `"-0.02em"`. `.minTextScale()` lets `.autofit()` condense text before shrinking it.
 - `createSone({ fonts })` creates a renderer with fonts of its own, separate from `Font`.
+- Radial and conic gradients and the `repeating-` forms, which used to draw nothing, and mixing in other color spaces: `linear-gradient(in oklab, red, blue)`.
+- Every CSS color syntax wherever a color is accepted: `rgb(255 0 0 / 50%)`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()` and `color-mix()`. Colors outside sRGB are mapped into it.
+- `mm`, `cm`, `in`, `pt`, `pc`, `Q`, `em` and `rem` wherever a length is accepted, and `calc()`, as in `.width("calc(100% - 20px)")`. 1in is 96 pixels.
+- `inset` and spread in `.shadow()`, and shadows on photos and on boxes without a background.
+- `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.
 - `configureSkia()` to choose an engine or say where `sone.wasm` is, and `getSkia()` for drawing by hand.
 - `SoneCanvas` and `SonePath`, and the `ExportOptions`, `OutputFormat` and `FontSource` types.
 
@@ -25,6 +30,11 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** the exported type `Required` is now `NonUndefined`.
 - **Breaking:** metadata has a compact shape that repeats nothing. It is five to nine times smaller, and `JSON.stringify()` now works on it. Boxes are `[x, y, width, height]` in `box`, text is in `paragraphs`, and span styles are listed once in `styles` on the root. The `SoneMetadata` types describe it, and text props equal to `TEXT_DEFAULTS` are left out.
 - **Breaking:** some lines break in different places, mostly in Khmer, and some rows with wrapped text are taller instead of overflowing.
+- **Breaking:** photos are smooth when scaled, instead of using the nearest pixel.
+- **Breaking:** linear gradients follow CSS in boxes that are not square: `45deg` is 45 degrees, `to top right` ends in the corner, and stops in pixels are pixels.
+- **Breaking:** `.blur()` is as strong as `blur()` in CSS, which is twice as strong as before.
+- **Breaking:** a shadow no longer shows through a box that is transparent.
+- **Breaking:** an invalid color, length, shadow, gradient or filter value is an error that names it. Some used to draw in black or be ignored.
 - Layout, drawing and encoding run off the main thread in Node.js, so rendering a long document no longer holds up a server.
 - PNG images with up to 256 colors are written with a palette, and opaque ones without an alpha channel. The pixels are the same, and the files are often much smaller.
 

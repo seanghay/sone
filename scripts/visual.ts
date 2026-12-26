@@ -20,9 +20,9 @@ import { ACTUAL } from "../test/visual/utils.ts";
 
 /**
  * How far a color channel may be off, of 255. Processors round differently: the
- * addon and WebAssembly are up to 14 apart where a photo is resized.
+ * addon and WebAssembly are up to 22 apart where a photo is resized.
  */
-const COLOR = 20;
+const COLOR = 24;
 /** How far a number in a PDF or a text file may be off. */
 const NUMBER = 0.01;
 

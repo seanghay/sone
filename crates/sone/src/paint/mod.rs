@@ -11,23 +11,23 @@ use skia_safe::{
     dash_path_effect, image_filters,
     paint::{Cap, Join, Style as PaintStyle},
     utils::parse_path,
-    BlendMode, Canvas, ClipOp, Color4f, Image, Paint, Path, PathBuilder, PathFillType, Point, Rect,
+    BlendMode, Canvas, ClipOp, Color4f, CubicResampler, FilterMode, Image, MipmapMode, Paint, Path,
+    PathBuilder, PathFillType, Point, Rect, SamplingOptions, TileMode,
 };
 
 use crate::{
     css,
-    css::color,
-    doc::{Background, Fill, Kind, Node, Props, Shadow, Text},
+    css::{color, shadow::Shadow},
+    doc::{Background, Fill, Kind, Node, Props, Text},
     error::Result,
     layout::table::Table,
     layout::{Boxed, TextLayout},
-    paint::gradient::Gradient,
+    paint::{gradient::Gradient, shape::Sides},
     text::fonts::Fonts,
     text::{place, Frame, Placed},
 };
 
 const BLACK: Color4f = Color4f::new(0., 0., 0., 1.);
-const CLEAR: Color4f = Color4f::new(0., 0., 0., 0.);
 
 pub struct Painter<'a> {
     pub canvas: &'a Canvas,
@@ -55,7 +55,7 @@ fn faded(mut paint: Paint, alpha: f32) -> Paint {
 }
 
 fn gradient(gradient: &Gradient, area: Rect) -> Option<Paint> {
-    let shader = gradient.shader(area.left, area.top, area.width(), area.height())?;
+    let shader = gradient.shader(area)?;
     let mut paint = fill(BLACK);
     paint.set_shader(shader);
     Some(paint)
@@ -80,8 +80,19 @@ fn svg_path(source: &str) -> Path {
     parse_path::from_svg(source).unwrap_or_default()
 }
 
-fn border_color(props: &Props) -> Color4f {
-    props.str("borderColor").map_or(BLACK, color::parse)
+fn border_color(props: &Props) -> Result<Color4f> {
+    Ok(props.color("borderColor")?.unwrap_or(BLACK))
+}
+
+/// How to read pixels when an image is drawn `scale` times its size.
+fn sampling(props: &Props, scale: f32) -> SamplingOptions {
+    if props.str("imageRendering") == Some("pixelated") {
+        SamplingOptions::from(FilterMode::Nearest)
+    } else if scale > 1. {
+        CubicResampler::mitchell().into()
+    } else {
+        SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
+    }
 }
 
 impl Painter<'_> {
@@ -101,7 +112,7 @@ impl Painter<'_> {
         self.scoped(|p| {
             let node = &*item.node;
             let area = Rect::from_xywh(x, y, item.width, item.height);
-            p.transform(&node.props, area);
+            p.transform(&node.props, area)?;
             match (node.kind, &node.text, &item.text) {
                 (Kind::Text, Some(text), Some(layout)) => {
                     p.decorate(item, area)?;
@@ -121,13 +132,13 @@ impl Painter<'_> {
                 p.node(child, x + child.x, y + child.y)?;
             }
             if let Some(table) = &item.table {
-                p.separators(&node.props, table, area);
+                p.separators(&node.props, table, area)?;
             }
             Ok(())
         })
     }
 
-    fn transform(&mut self, props: &Props, area: Rect) {
+    fn transform(&mut self, props: &Props, area: Rect) -> Result<()> {
         let canvas = self.canvas;
         // A layer composites the node as a group, but costs an offscreen
         // buffer, so it is only opened when something needs it.
@@ -135,11 +146,14 @@ impl Painter<'_> {
         let filters = props.list("filters");
         if opacity < 1. || !filters.is_empty() {
             let mut paint = faded(fill(BLACK), opacity);
-            paint.set_image_filter(filter::parse(filters.iter().filter_map(|f| f.as_str())));
+            paint.set_image_filter(filter::parse(filters.iter().filter_map(|f| f.as_str()))?);
             canvas.save_layer(&SaveLayerRec::default().paint(&paint));
         }
-        let shift = |key| props.num(key).unwrap_or(0.);
-        canvas.translate((shift("translateX"), shift("translateY")));
+        let shift = |key, size| props.length(key).map_or(0., |length| length.at(size));
+        canvas.translate((
+            shift("translateX", area.width()),
+            shift("translateY", area.height()),
+        ));
         let center = area.center();
         if let Some(degrees) = props.num("rotation").filter(|r| *r != 0.) {
             canvas.rotate(degrees, Some(center));
@@ -149,6 +163,7 @@ impl Painter<'_> {
             canvas.scale((sx, sy));
             canvas.translate(-center);
         }
+        Ok(())
     }
 
     /// Clip to a path given relative to the top left of `area`.
@@ -161,16 +176,15 @@ impl Painter<'_> {
     fn decorate(&mut self, item: &Boxed, area: Rect) -> Result<()> {
         let node = &*item.node;
         let bordered = has_border(item);
-        if node.background.is_none() && !bordered {
+        if node.background.is_none() && !bordered && node.shadows.is_empty() {
             return Ok(());
         }
         let outline = shape::outline(&node.props, item.width, item.height, true);
+        let placed = outline.with_offset((area.left, area.top));
+        let solid = |b: &Background| matches!(b, Background::Color(color) if color.a >= 1.);
+        let opaque = node.background.iter().flatten().any(solid);
+        self.shadows(node, &placed, area, opaque);
         if let Some(backgrounds) = &node.background {
-            let placed = outline.with_offset((area.left, area.top));
-            for item in &node.shadows {
-                let color = item.color.unwrap_or(BLACK);
-                self.canvas.draw_path(&placed, &shadow(item, color));
-            }
             self.scoped(|p| {
                 p.canvas.clip_path(&placed, ClipOp::Intersect, true);
                 for background in backgrounds {
@@ -184,7 +198,7 @@ impl Painter<'_> {
                             }
                         }
                         Background::Photo(photo) => p.scoped(|p| {
-                            p.transform(&photo.props, area);
+                            p.transform(&photo.props, area)?;
                             p.photo(photo, None, area)
                         })?,
                     }
@@ -192,15 +206,87 @@ impl Painter<'_> {
                 Ok(())
             })?;
         }
+        self.inset_shadows(item, area);
         if bordered {
-            self.border(item, &node.props, &outline, area);
+            self.border(item, &node.props, &outline, area)?;
         }
         Ok(())
     }
 
-    fn border(&mut self, item: &Boxed, props: &Props, outline: &Path, area: Rect) {
+    /// Shadows outside a box, whose outline is `placed`. They do not show
+    /// through it, as in CSS. An opaque box covers its own, and then leaving
+    /// them whole avoids a seam along its edge.
+    fn shadows(&mut self, node: &Node, placed: &Path, area: Rect, opaque: bool) {
+        let shadows = node.shadows.iter().filter(|shadow| !shadow.inset);
+        if shadows.clone().next().is_none() {
+            return;
+        }
+        self.canvas.save();
+        if !opaque {
+            self.canvas.clip_path(placed, ClipOp::Difference, true);
+        }
+        for item in shadows {
+            let paint = shadow(item, item.color.unwrap_or(BLACK));
+            if item.spread == 0. {
+                self.canvas.draw_path(placed, &paint);
+                continue;
+            }
+            let size = (area.width(), area.height());
+            let path = shape::grown(&node.props, size, Sides::all(item.spread), true);
+            let path = path.with_offset((area.left, area.top));
+            self.canvas.draw_path(&path, &paint);
+        }
+        self.canvas.restore();
+    }
+
+    /// Shadows that fall into a box from the inner edge of its border.
+    fn inset_shadows(&mut self, item: &Boxed, area: Rect) {
+        let node = &*item.node;
+        let mut shadows = node.shadows.iter().filter(|shadow| shadow.inset).peekable();
+        if shadows.peek().is_none() {
+            return;
+        }
+        let size = (area.width(), area.height());
+        let border = Sides {
+            top: item.border.top,
+            right: item.border.right,
+            bottom: item.border.bottom,
+            left: item.border.left,
+        };
+        let inner = |by: f32| {
+            let sides = border.map(|width| -width - by);
+            let path = shape::grown(&node.props, size, sides, true);
+            path.with_offset((area.left, area.top))
+        };
+        self.canvas.save();
+        self.canvas.clip_path(&inner(0.), ClipOp::Intersect, true);
+        for shadow in shadows {
+            let sigma = shadow.blur / 2.;
+            // Everything around a hole the shape of the box.
+            let (x, y) = shadow.offset;
+            let reach = shadow.blur * 2. + shadow.spread.abs() + x.abs().max(y.abs()) + 1.;
+            let hole = inner(shadow.spread).with_offset(shadow.offset);
+            let mut path = PathBuilder::new();
+            path.add_rect(area.with_outset((reach, reach)), None, None);
+            path.add_path(&hole, None);
+            let path = path.detach().with_fill_type(PathFillType::EvenOdd);
+            let mut paint = fill(shadow.color.unwrap_or(BLACK));
+            if sigma > 0. {
+                paint.set_image_filter(image_filters::blur(
+                    (sigma, sigma),
+                    TileMode::Decal,
+                    None,
+                    None,
+                ));
+            }
+            self.canvas.draw_path(&path, &paint);
+        }
+        self.canvas.restore();
+    }
+
+    fn border(&mut self, item: &Boxed, props: &Props, outline: &Path, area: Rect) -> Result<()> {
         let sides = item.border;
-        let color = border_color(props);
+        let color = border_color(props)?;
         if sides.left == sides.top && sides.top == sides.right && sides.right == sides.bottom {
             // Stroke at double width and clip away the outer half, which keeps
             // the border inside the box and follows its corners.
@@ -211,7 +297,7 @@ impl Painter<'_> {
             self.canvas.clip_path(&outline, ClipOp::Intersect, true);
             self.canvas.draw_path(&outline, &paint);
             self.canvas.restore();
-            return;
+            return Ok(());
         }
         let line = |width: f32, from: (f32, f32), to: (f32, f32)| {
             if width > 0. {
@@ -227,6 +313,7 @@ impl Painter<'_> {
         line(sides.bottom, (l, bottom), (r, bottom));
         line(sides.left, (left, t), (left, b));
         line(sides.right, (right, t), (right, b));
+        Ok(())
     }
 
     /// `item` is the photo's own box, or `None` when it fills another node.
@@ -257,11 +344,14 @@ impl Painter<'_> {
         );
 
         let outline = shape::outline(props, width, height, false);
+        let clip = props.str("clipPath").map(svg_path);
+        if item.is_some() {
+            let placed = clip.as_ref().unwrap_or(&outline);
+            let placed = placed.with_offset((area.left, area.top));
+            self.shadows(node, &placed, area, false);
+        }
         self.scoped(|p| {
-            match props.str("clipPath") {
-                Some(clip) => p.clip(&svg_path(clip), area),
-                None => p.clip(&outline, area),
-            }
+            p.clip(clip.as_ref().unwrap_or(&outline), area);
             for background in node.background.iter().flatten() {
                 if let Background::Color(color) = background {
                     p.canvas.draw_rect(area, &fill(*color));
@@ -275,16 +365,21 @@ impl Painter<'_> {
                 p.canvas.scale(flip);
                 p.canvas.translate(-center);
             }
-            p.canvas.draw_image_rect(
+            let scale = (target.width() / source.width()).max(target.height() / source.height());
+            p.canvas.draw_image_rect_with_sampling_options(
                 &image,
                 Some((&source, SrcRectConstraint::Strict)),
                 target,
+                sampling(props, scale),
                 &fill(BLACK),
             );
             Ok(())
         })?;
-        if let Some(item) = item.filter(|item| has_border(item)) {
-            self.border(item, props, &outline, area);
+        if let Some(item) = item {
+            self.inset_shadows(item, area);
+            if has_border(item) {
+                self.border(item, props, &outline, area)?;
+            }
         }
         Ok(())
     }
@@ -307,13 +402,13 @@ impl Painter<'_> {
 
         if let Some(value) = props.str("fill") {
             let paint = match color::is_color(value) {
-                true => fill(color::parse(value)),
+                true => fill(color::parse(value)?),
                 false => {
                     let parsed = css::gradients(value)?;
-                    let first = parsed.as_array().into_iter().flatten();
                     let area = Rect::from_wh(size.0, size.1);
-                    let mut paints = first.filter_map(|g| gradient(&Gradient::parse(g)?, area));
-                    paints.next().unwrap_or_else(|| fill(BLACK))
+                    let first = parsed.get(0).map(Gradient::parse).transpose()?;
+                    let paint = first.and_then(|first| gradient(&first, area));
+                    paint.unwrap_or_else(|| fill(BLACK))
                 }
             };
             let paint = faded(paint, props.num("fillOpacity").unwrap_or(1.));
@@ -326,7 +421,7 @@ impl Painter<'_> {
 
         let width = props.num("strokeWidth").unwrap_or(1.);
         if let Some(color) = props.str("stroke").filter(|_| width > 0.) {
-            let mut paint = stroke(color::parse(color), width);
+            let mut paint = stroke(color::parse(color)?, width);
             paint.set_stroke_cap(match props.str("strokeLineCap") {
                 Some("round") => Cap::Round,
                 Some("square") => Cap::Square,
@@ -356,11 +451,11 @@ impl Painter<'_> {
 
     /// Lines between table cells, except where a cell spans across them. They
     /// are drawn as one path, which is much cheaper than a line at a time.
-    fn separators(&mut self, props: &Props, table: &Table, area: Rect) {
+    fn separators(&mut self, props: &Props, table: &Table, area: Rect) -> Result<()> {
         let width = props.num("borderWidth");
-        let paint = stroke(border_color(props), width.unwrap_or(1.));
+        let paint = stroke(border_color(props)?, width.unwrap_or(1.));
         if width == Some(0.) {
-            return;
+            return Ok(());
         }
         let shift = width.unwrap_or(0.);
         let mut path = PathBuilder::new();
@@ -402,6 +497,7 @@ impl Painter<'_> {
             }
         }
         self.canvas.draw_path(&path.detach(), &paint);
+        Ok(())
     }
 
     fn text(&mut self, item: &Boxed, text: &Text, layout: &TextLayout, area: Rect) -> Result<()> {
@@ -458,7 +554,7 @@ impl Painter<'_> {
         line(self, style.highlight, placed.top(), segment.height());
 
         for item in &style.shadows {
-            let color = item.color.unwrap_or(CLEAR);
+            let color = item.color.unwrap_or(BLACK);
             let paint = shadow(item, color);
             self.canvas
                 .save_layer(&SaveLayerRec::default().paint(&paint));

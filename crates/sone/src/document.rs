@@ -89,7 +89,7 @@ impl Document {
         let area = Rect::from_wh(page.width, page.height);
         let canvas = recorder.begin_recording(area, false);
         if let Some(color) = background {
-            canvas.draw_rect(area, &skia_safe::Paint::new(color::parse(color), None));
+            canvas.draw_rect(area, &skia_safe::Paint::new(color::parse(color)?, None));
         }
         if let Some((top, height)) = page.clip {
             let band = Rect::from_xywh(0., top, page.width, height);

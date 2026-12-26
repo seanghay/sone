@@ -5,8 +5,13 @@
  */
 
 import type { SoneImage } from "../canvas/image.ts";
-import { type GradientNode, isColor } from "../css/gradient.ts";
-import { type CssShadowProperties, parseShadow } from "../css/shadow.ts";
+import { type GradientNode, isGradient } from "../css/gradient.ts";
+import {
+  absolute,
+  type LengthPercentage,
+  lengthOf,
+  toPixels,
+} from "../css/units.ts";
 import { engine } from "../engine/load.ts";
 import {
   type ColorValue,
@@ -24,10 +29,13 @@ import {
   type TextProps,
 } from "../nodes/index.ts";
 
+/** Text properties once the font size is known. */
+type ResolvedTextProps = DefaultTextProps & { size: number };
+
 /**
  * Default text styling properties used as fallbacks
  */
-export const DEFAULT_TEXT_PROPS: DefaultTextProps = {
+export const DEFAULT_TEXT_PROPS: ResolvedTextProps = {
   size: 11,
   color: "black",
   font: ["sans-serif"],
@@ -98,6 +106,104 @@ const INHERITED = [
   "dropShadows",
 ] as const satisfies ReadonlyArray<keyof SpanProps>;
 
+/** Props that are, or contain, CSS lengths. */
+const WITH_LENGTHS = new Set([
+  "background",
+  "borderBlockWidth",
+  "borderBottomWidth",
+  "borderEndWidth",
+  "borderInlineWidth",
+  "borderLeftWidth",
+  "borderRightWidth",
+  "borderStartWidth",
+  "borderTopWidth",
+  "borderWidth",
+  "bottom",
+  "color",
+  "columnGap",
+  "cornerRadius",
+  "dropShadows",
+  "end",
+  "fill",
+  "filters",
+  "flexBasis",
+  "gap",
+  "hangingIndentSize",
+  "height",
+  "indentSize",
+  "inset",
+  "insetBlock",
+  "insetInline",
+  "left",
+  "letterSpacing",
+  "lineThrough",
+  "margin",
+  "marginBlock",
+  "marginBottom",
+  "marginEnd",
+  "marginInline",
+  "marginLeft",
+  "marginRight",
+  "marginStart",
+  "marginTop",
+  "maxHeight",
+  "maxSize",
+  "maxWidth",
+  "minHeight",
+  "minSize",
+  "minWidth",
+  "offsetY",
+  "overline",
+  "padding",
+  "paddingBlock",
+  "paddingBottom",
+  "paddingEnd",
+  "paddingInline",
+  "paddingLeft",
+  "paddingRight",
+  "paddingStart",
+  "paddingTop",
+  "paragraphSpacing",
+  "right",
+  "rowGap",
+  "shadows",
+  "spacing",
+  "start",
+  "strokeDashArray",
+  "strokeDashOffset",
+  "strokeWidth",
+  "tabStops",
+  "top",
+  "translateX",
+  "translateY",
+  "underline",
+  "width",
+  "wordSpacing",
+]);
+
+/** Turn `em` and `rem` into pixels. `em` is the size of the node's own text. */
+function resolveUnits(
+  props: Record<string, unknown>,
+  em: number,
+  rem: number,
+): void {
+  const resolve = (value: unknown) =>
+    typeof value === "string" ? toPixels(value, em, rem) : value;
+  for (const [key, value] of Object.entries(props)) {
+    if (!WITH_LENGTHS.has(key)) continue;
+    if (Array.isArray(value)) {
+      if (value.some((item) => typeof item === "string")) {
+        props[key] = value.map(resolve);
+      }
+    } else if (typeof value === "string") {
+      // Tracking follows the size that autofit chooses.
+      if (key === "letterSpacing" && /^[-+\d.]+em$/.test(value.trim()))
+        continue;
+      props[key] = resolve(value);
+    }
+  }
+}
+
 const FILTERS = new Set([
   "blur",
   "brightness",
@@ -163,6 +269,8 @@ function resolveMarker(
 function configurePhotoProps(node: PhotoNode, image: SoneImage) {
   const props = node.props;
   const ratio = image.width / image.height;
+  props.width = absolute(props.width);
+  props.height = absolute(props.height);
 
   if (props.preserveAspectRatio) {
     if (typeof props.width === "number" && typeof props.height !== "number") {
@@ -179,23 +287,11 @@ function configurePhotoProps(node: PhotoNode, image: SoneImage) {
   props.image = image;
 }
 
-/** Expand any CSS shadow strings in a list into parsed shadow properties. */
-function resolveShadowList(
-  list: Array<CssShadowProperties | string>,
-): CssShadowProperties[] {
-  const items: CssShadowProperties[] = [];
-  for (const item of list) {
-    if (typeof item === "string") items.push(...parseShadow(item));
-    else items.push(item);
-  }
-  return items;
-}
-
 /** Parse a string `color` prop into a gradient descriptor; leave plain colors. */
 function resolveGradientColor(props: {
   color?: ColorValue | GradientNode[];
 }): void {
-  if (typeof props.color === "string" && !isColor(props.color)) {
+  if (typeof props.color === "string" && isGradient(props.color)) {
     props.color = parseGradients(props.color);
   }
 }
@@ -282,7 +378,18 @@ export async function compile(
   let nextId = 0;
   const loading: Promise<void>[] = [];
 
-  const photo = (node: PhotoNode): CompiledNode | undefined => {
+  const sizeOf = (
+    size: LengthPercentage | undefined,
+    inherited: number,
+  ): number => {
+    if (size == null) return inherited;
+    if (typeof size === "number") return size;
+    return lengthOf(toPixels(size, inherited, rem), inherited);
+  };
+  let rem = DEFAULT_TEXT_PROPS.size;
+  if (root?.type === "text-default") rem = sizeOf(root.props.size, rem);
+
+  const photo = (node: PhotoNode, em: number): CompiledNode | undefined => {
     const src = node.props.src as unknown;
     if (typeof src !== "string" && !(src instanceof Uint8Array)) return;
     const compiled = {
@@ -291,6 +398,7 @@ export async function compile(
       props: { ...node.props },
       children: [],
     };
+    decorate(compiled.props, em);
     loading.push(
       loadImage(src).then((image) =>
         configurePhotoProps(compiled as unknown as PhotoNode, image),
@@ -299,19 +407,22 @@ export async function compile(
     return compiled;
   };
 
-  const backgrounds = (list: Array<ColorValue | PhotoNode | GradientNode>) =>
+  const backgrounds = (
+    list: Array<ColorValue | PhotoNode | GradientNode>,
+    em: number,
+  ) =>
     list.flatMap((item): unknown[] => {
       if (typeof item === "string") {
-        return isColor(item) ? [item] : parseGradients(item);
+        return isGradient(item) ? parseGradients(item) : [item];
       }
       if (item.type !== "photo") return [item];
-      const compiled = photo(item);
+      const compiled = photo(item, em);
       return compiled == null ? [] : [compiled];
     });
 
   const text = (
     node: TextNode,
-    defaults: DefaultTextProps,
+    defaults: ResolvedTextProps,
     props: CompiledNode["props"],
   ): CompiledNode["children"] => {
     props.flexShrink ??= 1;
@@ -319,11 +430,10 @@ export async function compile(
     const own = { ...props };
     Object.assign(props, defaults);
     assignPresent(props, own);
-    if (Array.isArray(props.dropShadows)) {
-      props.dropShadows = resolveShadowList(props.dropShadows);
-    }
     resolveGradientColor(props);
-    if (props.clipImage != null) props.clipImage = photo(props.clipImage);
+    if (props.clipImage != null) {
+      props.clipImage = photo(props.clipImage, props.size);
+    }
 
     return node.children.map((child) => {
       if (typeof child === "string") return child;
@@ -333,15 +443,16 @@ export async function compile(
         if (value != null) Object.assign(spanProps, { [key]: value });
       }
       const inherited = spanProps.fontVariations;
-      Object.assign(spanProps, child.props);
+      const size = sizeOf(child.props.size, props.size);
+      const own: SpanProps = { ...child.props };
+      if (own.size != null) own.size = size;
+      resolveUnits(own as Record<string, unknown>, size, rem);
+      Object.assign(spanProps, own);
       if (inherited != null) {
         spanProps.fontVariations = {
           ...inherited,
           ...child.props.fontVariations,
         };
-      }
-      if (Array.isArray(spanProps.dropShadows)) {
-        spanProps.dropShadows = resolveShadowList(spanProps.dropShadows);
       }
       resolveGradientColor(spanProps);
       return { ...child, props: spanProps };
@@ -350,20 +461,22 @@ export async function compile(
 
   const visit = (
     node: SoneNode,
-    defaults: DefaultTextProps,
+    defaults: ResolvedTextProps,
   ): CompiledNode[] => {
     if (node == null) return [];
     if (node.type === "text-default") {
       const inherited = { ...defaults };
-      assignPresent(inherited, node.props);
+      const own: Record<string, unknown> = { ...node.props };
+      const size = sizeOf(node.props.size, defaults.size);
+      if (own.size != null) own.size = size;
+      resolveUnits(own, size, rem);
+      assignPresent(inherited, own);
       return node.children.flatMap((child) => visit(child, inherited));
     }
 
     if (node.type === "photo") {
-      const compiled = photo(node);
-      if (compiled == null) return [];
-      decorate(compiled.props);
-      return [compiled];
+      const compiled = photo(node, defaults.size);
+      return compiled == null ? [] : [compiled];
     }
 
     const props: CompiledNode["props"] = { ...node.props };
@@ -373,7 +486,12 @@ export async function compile(
       props,
       children: [],
     };
-    decorate(props);
+    let em = defaults.size;
+    if (node.type === "text") {
+      em = sizeOf(node.props.size, em);
+      if (props.size != null) props.size = em;
+    }
+    decorate(props, em);
 
     switch (node.type) {
       case "text":
@@ -394,19 +512,17 @@ export async function compile(
     const children: SoneNode[] =
       node.type === "list" ? withMarkers(node) : node.children;
     compiled.children = children.flatMap((child) => visit(child, defaults));
-    if (node.type === "table" && Array.isArray(node.props.spacing)) {
-      applyCellSpacing(compiled, node.props.spacing);
+    if (node.type === "table" && Array.isArray(props.spacing)) {
+      applyCellSpacing(compiled, props.spacing);
     }
     return [compiled];
   };
 
   /** Props any kind of node can have. */
-  const decorate = (props: CompiledNode["props"]) => {
-    if (Array.isArray(props.shadows)) {
-      props.shadows = resolveShadowList(props.shadows);
-    }
+  const decorate = (props: CompiledNode["props"], em: number) => {
+    resolveUnits(props, em, rem);
     if (Array.isArray(props.background)) {
-      props.background = backgrounds(props.background);
+      props.background = backgrounds(props.background, em);
     }
     if (Array.isArray(props.filters)) warnAboutFilters(props.filters);
   };

@@ -7,7 +7,7 @@ use skia_safe::{Data, Image, Picture};
 
 use crate::{
     bindings::worker::{Stop, Studio, Worker},
-    css,
+    css::{self, length::Length},
     document::{self, Document},
     error,
     highlight::Highlighter,
@@ -256,6 +256,13 @@ pub fn parse_gradients(source: String) -> Result<String> {
 #[napi]
 pub fn path_bounds(source: String) -> Result<Vec<f64>> {
     css::path_bounds(&source).map(Into::into).map_err(fail)
+}
+
+/// Pixels, and the fraction that is a percentage, of a CSS length.
+#[napi]
+pub fn parse_length(source: String) -> Result<Vec<f64>> {
+    let Length { px, percent } = Length::parse(&source).map_err(fail)?;
+    Ok(vec![px.into(), percent.into()])
 }
 
 /// Returns null when the path data is invalid.

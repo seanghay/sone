@@ -1,6 +1,7 @@
 /**
  * SVG paths.
  */
+import type { Length } from "../css/units.ts";
 import {
   type ColorValue,
   type LayoutProps,
@@ -19,13 +20,13 @@ export interface PathProps extends LayoutProps {
   bounds?: number[];
   /** outline color */
   stroke?: ColorValue;
-  strokeWidth?: number;
+  strokeWidth?: Length;
   strokeLineCap?: "butt" | "round" | "square";
   strokeLineJoin?: "bevel" | "miter" | "round";
   strokeMiterLimit?: number;
   /** dash pattern @example [5, 5] = 5px dash, 5px gap */
-  strokeDashArray?: number[];
-  strokeDashOffset?: number;
+  strokeDashArray?: Length[];
+  strokeDashOffset?: Length;
   /** fill color */
   fill?: ColorValue;
   /** @param value 0.0 to 1.0 */

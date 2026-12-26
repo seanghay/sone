@@ -29,6 +29,9 @@ export interface PhotoProps extends LayoutProps {
   /** resolved image (set during compilation) */
   image?: SoneImage;
 
+  /** `pixelated` keeps hard edges when scaling, for QR codes and pixel art */
+  imageRendering?: "auto" | "pixelated";
+
   /** SVG path string to clip the image (path coords relative to photo top-left) */
   clipPath?: string;
 }
@@ -51,6 +54,8 @@ export interface PhotoPropsBuilder<T>
   flipHorizontal(value?: NonUndefined<PhotoProps["flipHorizontal"]>): T;
   flipVertical(value?: NonUndefined<PhotoProps["flipVertical"]>): T;
   fill(value: NonUndefined<PhotoProps["fill"]>): T;
+  /** How to scale the image: smoothly, or `pixelated` with hard edges */
+  imageRendering(value: NonUndefined<PhotoProps["imageRendering"]>): T;
   clipPath(value: string): T;
 }
 
@@ -107,6 +112,10 @@ export function Photo(src: string | Uint8Array): PhotoNode {
     },
     fill(value) {
       props.fill = value;
+      return this;
+    },
+    imageRendering(value) {
+      props.imageRendering = value;
       return this;
     },
     clipPath(value: string) {

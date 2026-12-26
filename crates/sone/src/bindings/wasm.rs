@@ -8,7 +8,7 @@ use std::{cell::RefCell, rc::Rc, slice};
 use skia_safe::{Data, Image, Picture};
 
 use crate::{
-    css,
+    css::{self, length::Length},
     document::{self, Document},
     error::Result,
     paint::{
@@ -296,6 +296,12 @@ pub unsafe extern "C" fn sone_gradients(source: *const u8, count: usize) -> i32 
 pub unsafe extern "C" fn sone_path_bounds(source: *const u8, count: usize) -> i32 {
     let bounds = text(source, count).and_then(css::path_bounds);
     with(|s| s.length(bounds.map(|b| floats(&b.map(|n| n as f32)))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sone_length(source: *const u8, count: usize) -> i32 {
+    let length = text(source, count).and_then(Length::parse);
+    with(|s| s.length(length.map(|l| floats(&[l.px, l.percent]))))
 }
 
 /// -1 when the path data is invalid.

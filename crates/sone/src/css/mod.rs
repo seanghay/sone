@@ -4,6 +4,8 @@
 //! `background()` and `color()` accept that tree directly and metadata reports
 //! it.
 pub mod color;
+pub mod length;
+pub mod shadow;
 
 use serde_json::{json, Value};
 
@@ -36,8 +38,9 @@ const EXTENTS: [&str; 6] = [
     "contain",
     "cover",
 ];
-const LENGTHS: [&str; 9] = ["px", "em", "rem", "vw", "vh", "vmin", "vmax", "ch", "ex"];
+const LENGTHS: [&str; 7] = ["px", "mm", "cm", "in", "pt", "pc", "Q"];
 const ANGLES: [&str; 4] = ["deg", "rad", "grad", "turn"];
+const HUES: [&str; 4] = ["shorter", "longer", "increasing", "decreasing"];
 const GRADIENTS: [&str; 6] = [
     "linear-gradient",
     "repeating-linear-gradient",
@@ -67,7 +70,10 @@ fn typed(kind: &str, value: &str) -> Value {
 
 impl<'a> Scanner<'a> {
     fn fail<T>(&self, message: &str) -> Result<T> {
-        Err(format!("{}: {message}", self.rest))
+        Err(match self.rest {
+            "" => format!("{message} at the end."),
+            rest => format!("{message} at {rest:?}."),
+        })
     }
 
     fn space(&mut self) {
@@ -155,12 +161,17 @@ impl<'a> Scanner<'a> {
             return Ok(None);
         };
         self.open()?;
+        // The colour space may be on either side of the direction.
+        let mut interpolation = self.interpolation()?;
         let orientation = match () {
             _ if kind.ends_with("linear-gradient") => self.linear(),
             _ if kind.ends_with("radial-gradient") => self.radial()?,
             _ => self.conic()?,
         };
-        if orientation.is_some() && !self.eat(",") {
+        if interpolation.is_none() {
+            interpolation = self.interpolation()?;
+        }
+        if (orientation.is_some() || interpolation.is_some()) && !self.eat(",") {
             return self.fail("Missing comma before color stops");
         }
         let stops = self.list(|s| s.stop().map(Some))?;
@@ -168,6 +179,30 @@ impl<'a> Scanner<'a> {
         let mut out = json!({ "type": kind, "colorStops": stops });
         if let Some(orientation) = orientation {
             out["orientation"] = orientation;
+        }
+        if let Some(interpolation) = interpolation {
+            out["interpolation"] = interpolation.into();
+        }
+        Ok(Some(out))
+    }
+
+    /// `in <space>`, and for spaces with a hue which way round to go.
+    fn interpolation(&mut self) -> Result<Option<String>> {
+        self.space();
+        let head = self.rest.get(..3).unwrap_or("");
+        if !head.eq_ignore_ascii_case("in ") {
+            return Ok(None);
+        }
+        self.take(3);
+        self.space();
+        let part = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        let end = self.rest.find(|c| !part(c)).unwrap_or(self.rest.len());
+        let mut out = self.take(end).to_ascii_lowercase();
+        if let Some(way) = self.any(&HUES) {
+            if !self.eat("hue") {
+                return self.fail("Missing \"hue\"");
+            }
+            out = format!("{out} {} hue", way.to_ascii_lowercase());
         }
         Ok(Some(out))
     }
@@ -208,56 +243,61 @@ impl<'a> Scanner<'a> {
         Ok(found.then_some(out))
     }
 
+    /// A shape, a size and a position, each optional and the first two in either
+    /// order.
     fn radial(&mut self) -> Result<Option<Value>> {
-        let Some(first) = self.shape()? else {
-            return Ok(None);
-        };
-        let mut out = vec![first];
-        let before = self.rest;
-        if self.eat(",") {
-            match self.shape()? {
-                Some(next) => out.push(next),
-                None => self.rest = before,
+        let (mut shape, mut size) = (None, None);
+        for _ in 0..2 {
+            if shape.is_none() {
+                shape = self.any(&["circle", "ellipse"]);
+            }
+            if size.is_none() {
+                size = match self.any(&EXTENTS) {
+                    Some(extent) => Some(typed("extent-keyword", extent)),
+                    None => self.radii()?,
+                };
             }
         }
-        Ok(Some(out.into()))
-    }
-
-    fn shape(&mut self) -> Result<Option<Value>> {
-        let extent = |s: &mut Self| s.any(&EXTENTS).map(|e| typed("extent-keyword", e));
-        let mut out = if let Some(name) = self.word("circle") {
-            let mut circle = typed("shape", name);
-            if let Some(style) = self.length().or_else(|| extent(self)) {
-                circle["style"] = style;
-            }
-            circle
-        } else if let Some(name) = self.word("ellipse") {
-            let mut ellipse = typed("shape", name);
-            if let Some(style) = self.positioning()?.or_else(|| extent(self)) {
-                ellipse["style"] = style;
-            }
-            ellipse
-        } else if let Some(extent) = extent(self) {
-            extent
-        } else {
-            let keyword = self.at()?;
-            let has_keyword = keyword.is_some();
-            let position = match keyword {
-                Some(at) => Some(at),
-                None => self.positioning()?,
-            };
-            return Ok(position.map(|at| {
-                let mut out = json!({ "type": "default-radial", "at": at });
-                if has_keyword {
-                    out["hasAtKeyword"] = true.into();
+        let at = self.at()?;
+        let mut out = match (shape, size) {
+            (None, None) if at.is_none() => return Ok(None),
+            (None, None) => json!({ "type": "default-radial", "hasAtKeyword": true }),
+            (None, Some(size)) if size["type"] == "extent-keyword" => size,
+            (shape, size) => {
+                let ellipse = size.as_ref().is_some_and(|size| size["type"] == "position");
+                let implied = if ellipse { "ellipse" } else { "circle" };
+                let shape = shape.unwrap_or(implied);
+                let radius = size.as_ref().is_some_and(|s| s["type"] != "extent-keyword");
+                if radius && !shape.eq_ignore_ascii_case(implied) {
+                    return self.fail("A circle has one radius and an ellipse two");
+                }
+                let mut out = typed("shape", shape);
+                if let Some(size) = size {
+                    out["style"] = size;
                 }
                 out
-            }));
+            }
         };
-        if let Some(at) = self.at()? {
+        if let Some(at) = at {
             out["at"] = at;
         }
-        Ok(Some(out))
+        Ok(Some(json!([out])))
+    }
+
+    /// One radius, or a pair as a position.
+    fn radii(&mut self) -> Result<Option<Value>> {
+        let before = self.rest;
+        let Some(first) = self.distance()? else {
+            return Ok(None);
+        };
+        if first["type"] == "position-keyword" {
+            self.rest = before;
+            return Ok(None);
+        }
+        Ok(Some(match self.distance()? {
+            Some(second) => json!({ "type": "position", "value": { "x": first, "y": second } }),
+            None => first,
+        }))
     }
 
     fn at(&mut self) -> Result<Option<Value>> {
@@ -271,22 +311,53 @@ impl<'a> Scanner<'a> {
     }
 
     fn positioning(&mut self) -> Result<Option<Value>> {
-        let (x, y) = (self.distance()?, self.distance()?);
-        if x.is_none() && y.is_none() {
+        let mut parts = Vec::new();
+        while parts.len() < 4 {
+            match self.distance()? {
+                Some(part) => parts.push(part),
+                None => break,
+            }
+        }
+        // `right 10px bottom 20px` comes down to a distance from the top left.
+        if parts.len() > 2 {
+            let css = |part: &Value| {
+                let value = part["value"].as_str().unwrap_or("");
+                match part["type"].as_str() {
+                    Some("position-keyword") => value.into(),
+                    Some("calc") => format!("calc({value})"),
+                    unit => format!("{value}{}", unit.unwrap_or("")),
+                }
+            };
+            let parts: Vec<String> = parts.iter().map(css).collect();
+            let length::Position { x, y } = length::Position::parse(&parts.join(" "))?;
+            let calc =
+                |l: length::Length| typed("calc", &format!("{}% + {}px", l.percent * 100., l.px));
+            let value = json!({ "x": calc(x), "y": calc(y) });
+            return Ok(Some(json!({ "type": "position", "value": value })));
+        }
+        let mut parts = parts.into_iter();
+        let Some(x) = parts.next() else {
             return Ok(None);
-        }
-        let mut value = json!({});
-        if let Some(x) = x {
-            value["x"] = x;
-        }
-        if let Some(y) = y {
+        };
+        let mut value = json!({ "x": x });
+        if let Some(y) = parts.next() {
             value["y"] = y;
         }
         Ok(Some(json!({ "type": "position", "value": value })))
     }
 
+    /// Zero needs no unit.
     fn length(&mut self) -> Option<Value> {
-        self.unit(&LENGTHS).map(|(value, unit)| typed(unit, value))
+        if let Some((value, unit)) = self.unit(&LENGTHS) {
+            return Some(typed(unit, value));
+        }
+        let count = decimal(self.rest);
+        let (number, rest) = self.rest.split_at(count);
+        let ends = !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '%');
+        if !ends || number.parse() != Ok(0.) {
+            return None;
+        }
+        Some(typed("px", self.take(count)))
     }
 
     fn percent(&mut self) -> Option<&'a str> {
@@ -324,10 +395,14 @@ impl<'a> Scanner<'a> {
         let Some(mut color) = self.color()? else {
             return self.fail("Expected color definition");
         };
-        if let Some(length) = self.distance()? {
-            color["length"] = length;
-            if let Some(second) = self.distance()? {
-                color["length2"] = second;
+        for key in ["length", "length2"] {
+            let place = match self.unit(&ANGLES) {
+                Some((value, unit)) => Some(typed(unit, value)),
+                None => self.distance()?,
+            };
+            match place {
+                Some(place) => color[key] = place,
+                None => break,
             }
         }
         Ok(color)
@@ -349,12 +424,43 @@ impl<'a> Scanner<'a> {
             .take_while(u8::is_ascii_alphabetic)
             .count();
         let name = self.rest[..count].to_ascii_lowercase();
-        let color = match name.as_str() {
-            "" => return Ok(None),
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let before = self.rest;
+        // Commas and plain numbers have a shape of their own in the tree. Every
+        // newer syntax stays as text.
+        if let Ok(color) = self.classic(&name, count) {
+            return Ok(Some(color));
+        }
+        self.rest = before;
+        let end = self
+            .rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+        let end = end.unwrap_or(self.rest.len());
+        if !self.rest[end..].starts_with('(') {
+            return Ok(Some(typed("literal", self.take(end))));
+        }
+        let mut depth = 0;
+        for (at, c) in self.rest.char_indices() {
+            depth += match c {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            if c == ')' && depth == 0 {
+                return Ok(Some(typed("literal", self.take(at + 1))));
+            }
+        }
+        self.fail("Missing )")
+    }
+
+    fn classic(&mut self, name: &str, count: usize) -> Result<Value> {
+        let color = match name {
             "rgb" | "rgba" => {
                 self.take(count);
                 self.open()?;
-                self.channels(&name, "rgba", Self::number)?
+                self.channels(name, "rgba", Self::number)?
             }
             "hsl" | "hsla" => {
                 self.take(count);
@@ -365,7 +471,7 @@ impl<'a> Scanner<'a> {
                          (-360 to 360), not a percentage",
                     );
                 }
-                self.channels(&name, "hsla", |s| match s.percent() {
+                self.channels(name, "hsla", |s| match s.percent() {
                     Some(value) => Ok(value),
                     None => s.fail("Expected percentage value for saturation and lightness in HSL"),
                 })?
@@ -383,10 +489,10 @@ impl<'a> Scanner<'a> {
                 }
                 typed("var", self.take(end))
             }
-            _ => return Ok(Some(typed("literal", self.take(count)))),
+            _ => return self.fail("Not a color with commas"),
         };
         self.close()?;
-        Ok(Some(color))
+        Ok(color)
     }
 
     /// Three channels and an optional alpha, split by commas or spaces.
@@ -418,11 +524,13 @@ pub fn gradients(source: &str) -> Result<Value> {
     let mut scanner = Scanner {
         rest: source.strip_suffix(';').unwrap_or(source),
     };
-    let list = scanner.list(Scanner::gradient)?;
-    if !scanner.rest.is_empty() {
-        return scanner.fail("Invalid input not EOF");
-    }
-    Ok(list.into())
+    let list = scanner
+        .list(Scanner::gradient)
+        .and_then(|list| match scanner.rest.trim_start() {
+            "" => Ok(list.into()),
+            _ => scanner.fail("Unexpected text"),
+        });
+    list.map_err(|reason| format!("Invalid gradient {source:?}: {reason}"))
 }
 
 /// Numbers in SVG path data, which may run together as in `1-2.5.5`.

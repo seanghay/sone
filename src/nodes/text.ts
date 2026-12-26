@@ -3,6 +3,7 @@
  */
 import type { GradientNode } from "../css/gradient.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
+import type { Length, LengthPercentage } from "../css/units.ts";
 import type { SoneNode } from "./index.ts";
 import {
   type ColorValue,
@@ -24,8 +25,8 @@ export type FontValue = "sans-serif" | "serif" | "monospace" | (string & {});
 export interface SpanProps {
   /** Debug identifier for development */
   tag?: string;
-  /** font size in pixels */
-  size?: number;
+  /** font size in pixels, or relative to the text around it: `"1.5em"` */
+  size?: LengthPercentage;
   /** text color or gradient */
   color?: ColorValue | GradientNode[];
   /** font family stack @example ["Arial", "sans-serif"] */
@@ -35,15 +36,15 @@ export interface SpanProps {
   weight?: "normal" | "bold" | "lighter" | "bolder" | (string & {}) | number;
   /** spacing between characters */
   /** pixels, or relative to the font size such as `"-0.02em"` */
-  letterSpacing?: number | `${number}em`;
+  letterSpacing?: Length;
   /** spacing between words */
-  wordSpacing?: number;
+  wordSpacing?: Length;
   /** text shadows */
   dropShadows?: Array<CssShadowProperties | string>;
   /** text outline color */
   strokeColor?: ColorValue;
   /** text outline width */
-  strokeWidth?: number;
+  strokeWidth?: Length;
 
   /** vertical offset for baseline adjustment */
   /** horizontal scale of the letters: 0.8 makes them 20% narrower */
@@ -51,7 +52,7 @@ export interface SpanProps {
   /** variable font axes by their four-letter tag, such as `{ wdth: 80 }` */
   fontVariations?: Record<string, number>;
 
-  offsetY?: number;
+  offsetY?: Length;
 
   /**
    * Text rendering direction for this span.
@@ -62,15 +63,15 @@ export interface SpanProps {
   textDir?: "ltr" | "rtl";
 
   /** underline thickness */
-  underline?: number;
+  underline?: Length;
   underlineColor?: ColorValue | null;
 
   /** strikethrough thickness */
-  lineThrough?: number;
+  lineThrough?: Length;
   lineThroughColor?: ColorValue | null;
 
   /** overline thickness */
-  overline?: number;
+  overline?: Length;
   overlineColor?: ColorValue | null;
 
   /** background highlight */
@@ -92,13 +93,13 @@ export interface TextProps extends SpanProps, LayoutProps {
   /** line height multiplier @example 1.5 = 150% */
   lineHeight?: number;
   /** space between paragraphs, which newlines separate, in pixels */
-  paragraphSpacing?: number;
+  paragraphSpacing?: Length;
   /** first line indent in pixels */
-  indentSize?: number;
+  indentSize?: Length;
   /** subsequent lines indent */
-  hangingIndentSize?: number;
+  hangingIndentSize?: Length;
   /** tab stop positions in pixels, relative to the text content left edge */
-  tabStops?: number[];
+  tabStops?: Length[];
   /** character used to fill tab stop gaps, e.g. "." for dot leader (MS Word style) */
   tabLeader?: string;
   /** text alignment */
@@ -114,9 +115,9 @@ export interface TextProps extends SpanProps, LayoutProps {
   /** scale the font to fill the box: its width with `nowrap`, else its height */
   autofit?: boolean;
   /** smallest font size `autofit` may choose, in pixels */
-  minSize?: number;
+  minSize?: Length;
   /** largest font size `autofit` may choose, in pixels */
-  maxSize?: number;
+  maxSize?: Length;
   /** how narrow `autofit` may make the letters before it shrinks the font */
   minTextScale?: number;
 
@@ -224,7 +225,7 @@ export interface TextPropsBuilder<T>
   align(value: NonUndefined<TextProps["align"]>): T;
   indent(value: NonUndefined<TextProps["indentSize"]>): T;
   hangingIndent(value: NonUndefined<TextProps["hangingIndentSize"]>): T;
-  tabStops(...values: number[]): T;
+  tabStops(...values: Length[]): T;
   tabLeader(char: NonUndefined<TextProps["tabLeader"]>): T;
   autofit(value?: NonUndefined<TextProps["autofit"]>): T;
   minSize(value: NonUndefined<TextProps["minSize"]>): T;

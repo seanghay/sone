@@ -18,6 +18,7 @@ const WASM_EXPORTS: &[&str] = &[
     "metadata",
     "gradients",
     "path_bounds",
+    "length",
     "svg_path",
     "image",
     "image_width",
