@@ -12,7 +12,8 @@ use skia_safe::{
         FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextAlign, TextDirection,
         TextStyle, TypefaceFontProvider,
     },
-    Color, Color4f, Data, Font, FontArguments, FontMgr, FontStyle, FourByteTag, Paint, Typeface,
+    Canvas, Color, Color4f, Data, Font, FontArguments, FontMgr, FontStyle, FourByteTag, GlyphId,
+    Paint, Point, Typeface,
 };
 
 use crate::engine::{doc::FontSpec, text::breaks, Result};
@@ -72,14 +73,88 @@ impl<V: Clone> Cache<V> {
     }
 }
 
-/// Cumulative advance at each byte offset of a shaped run.
-pub struct Shape(Vec<f32>);
+/// Glyphs in one font, in order from left to right.
+struct Glyphs {
+    font: Font,
+    ids: Vec<GlyphId>,
+    /// From the start of the text, on the baseline.
+    positions: Vec<Point>,
+    /// Byte offset of the cluster each glyph belongs to.
+    starts: Vec<u32>,
+    ascent: f32,
+    leading: f32,
+}
+
+/// A shaped run.
+pub struct Shape {
+    /// Cumulative advance at each byte offset.
+    advances: Vec<f32>,
+    /// Empty when only SkParagraph can draw the text, as with right-to-left.
+    glyphs: Vec<Glyphs>,
+    /// Length without trailing spaces, which have no glyphs.
+    visible: usize,
+    letter_spacing: f32,
+}
 
 impl Shape {
+    /// Draw part of the text with its top left corner at `at`, without shaping
+    /// it again. Returns false if it cannot be cut out of the whole.
+    pub fn paint(
+        &self,
+        canvas: &Canvas,
+        (start, end): (usize, usize),
+        at: (f32, f32),
+        paint: &Paint,
+    ) -> bool {
+        let end = end.min(self.visible);
+        if self.glyphs.is_empty() || start >= end {
+            return false;
+        }
+        let parts = || {
+            self.glyphs.iter().filter_map(|run| {
+                let from = run.starts.partition_point(|s| (*s as usize) < start);
+                let to = run.starts.partition_point(|s| (*s as usize) < end);
+                (from < to).then_some((run, from, to))
+            })
+        };
+        // A ligature, or any other cluster, must not be cut in half.
+        let boundary = |at: usize| {
+            at == self.visible
+                || self
+                    .glyphs
+                    .iter()
+                    .any(|run| run.starts.binary_search(&(at as u32)).is_ok())
+        };
+        if !boundary(start) || !boundary(end) {
+            return false;
+        }
+        // SkParagraph puts the baseline at a whole pixel.
+        let ascent = parts().fold(0f32, |ascent, (run, ..)| ascent.max(run.ascent));
+        let leading = parts().fold(0f32, |leading, (run, ..)| leading.max(run.leading));
+        let baseline = (leading / 2. + ascent + 0.5).floor();
+        // Half of the letter spacing goes in front of each letter.
+        let lead = if start > 0 {
+            self.letter_spacing / 2.
+        } else {
+            0.
+        };
+        let origin = (at.0 - self.advances[start] + lead, at.1 + baseline);
+        for (run, from, to) in parts() {
+            canvas.draw_glyphs_at(
+                &run.ids[from..to],
+                &run.positions[from..to],
+                origin,
+                &run.font,
+                paint,
+            );
+        }
+        true
+    }
+
     pub fn width(&self, start: usize, end: usize) -> f32 {
         // Skia's own widths have two decimals. Without the same rounding, float
         // noise such as 72.0006 would make a box a whole pixel wider.
-        ((self.0[end] - self.0[start]) * 100.).round() / 100.
+        ((self.advances[end] - self.advances[start]) * 100.).round() / 100.
     }
 }
 
@@ -99,7 +174,7 @@ impl Fonts {
             faces: Vec::new(),
             collection: None,
             shapes: Cache::new(8192),
-            paragraphs: Cache::new(4096),
+            paragraphs: Cache::new(1024),
             metrics: HashMap::new(),
             words: Cache::new(8192),
         }
@@ -191,7 +266,7 @@ impl Fonts {
     }
 
     pub fn shape(&mut self, spec: &FontSpec, text: &str) -> Result<Rc<Shape>> {
-        let key = format!("{}\u{1}{text}", spec.key);
+        let key = [&spec.key, "\u{1}", text].concat();
         if let Some(found) = self.shapes.get(&key) {
             return Ok(found);
         }
@@ -203,8 +278,14 @@ impl Fonts {
     fn advances(&mut self, spec: &FontSpec, text: &str) -> Result<Shape> {
         let mut advances = vec![0f32; text.len() + 1];
         if text.is_empty() {
-            return Ok(Shape(advances));
+            return Ok(Shape {
+                advances,
+                glyphs: Vec::new(),
+                visible: 0,
+                letter_spacing: 0.,
+            });
         }
+        let mut glyphs: Vec<Glyphs> = Vec::new();
         let mut paragraph = self.build(spec, text, false, &Paint::default())?;
         paragraph.visit(|_, run| {
             let Some(run) = run else { return };
@@ -212,6 +293,18 @@ impl Fonts {
             // The "advance" is where the run ends on the line, not its width.
             let width = run.advance_x() - run.origin().x;
             let count = run.count();
+            let mut font = run.font().clone();
+            font.set_scale_x(font.scale_x() * spec.scale);
+            let (_, metrics) = font.metrics();
+            let place = |p: &Point| Point::new((run.origin().x + p.x) * spec.scale, p.y);
+            glyphs.push(Glyphs {
+                ascent: -metrics.ascent,
+                leading: metrics.leading,
+                font,
+                ids: run.glyphs().to_vec(),
+                positions: at.iter().map(place).collect(),
+                starts: starts[..count].to_vec(),
+            });
             let mut glyph_widths = Vec::new();
             let (mut first, mut from) = (0, 0.);
             while first < count {
@@ -264,7 +357,16 @@ impl Fonts {
         for slot in &mut advances {
             total += std::mem::replace(slot, total * spec.scale);
         }
-        Ok(Shape(advances))
+        let starts = glyphs.iter().flat_map(|run| &run.starts);
+        if !starts.is_sorted() {
+            glyphs.clear();
+        }
+        Ok(Shape {
+            advances,
+            glyphs,
+            visible,
+            letter_spacing: spec.letter_spacing(),
+        })
     }
 
     /// A run ready to draw in one colour.

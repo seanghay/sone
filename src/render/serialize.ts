@@ -5,7 +5,7 @@
 import type { SoneImage } from "../canvas/image.ts";
 import type { NativeImage } from "../engine/types.ts";
 import type { SpanNode, SpanProps } from "../nodes/index.ts";
-import type { CompiledNode } from "./compile.ts";
+import { type CompiledNode, DEFAULT_TEXT_PROPS } from "./compile.ts";
 
 export interface SerializedDocument {
   json: string;
@@ -16,13 +16,38 @@ export interface SerializedDocument {
 }
 
 /** Props that are written separately or that the engine has no use for. */
-const ELSEWHERE = {
-  src: undefined,
-  image: undefined,
-  background: undefined,
-  clipImage: undefined,
-  listStyle: undefined,
-};
+const ELSEWHERE = new Set([
+  "src",
+  "image",
+  "background",
+  "clipImage",
+  "listStyle",
+  "blocks",
+]);
+
+/** Text defaults that the engine shares, so they need not be sent. */
+const {
+  size: _size,
+  font: _font,
+  align: _align,
+  strokeColor: _strokeColor,
+  ...SHARED
+}: Record<string, unknown> = DEFAULT_TEXT_PROPS;
+
+/** The props that tell the engine something. */
+function relevant(
+  props: Record<string, unknown>,
+  isText: boolean,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key in props) {
+    const value = props[key];
+    if (value == null || Number.isNaN(value) || ELSEWHERE.has(key)) continue;
+    if (isText && value === SHARED[key]) continue;
+    out[key] = value;
+  }
+  return out;
+}
 
 /** JSON may hold unpaired surrogates, which are not valid in UTF-8. */
 function replaceLoneSurrogates(json: string): string {
@@ -39,7 +64,9 @@ export function serialize(root: CompiledNode): SerializedDocument {
   const styleIndexes = new Map<string, number>();
 
   const style = (props: SpanProps): number => {
-    const key = JSON.stringify(props);
+    const key = JSON.stringify(
+      relevant(props as Record<string, unknown>, true),
+    );
     let index = styleIndexes.get(key);
     if (index == null) {
       index = styles.push(props) - 1;
@@ -58,7 +85,7 @@ export function serialize(root: CompiledNode): SerializedDocument {
 
   const node = ({ id, type, props, children }: CompiledNode): string => {
     const { image, background, clipImage } = props;
-    let json = JSON.stringify({ ...props, ...ELSEWHERE });
+    let json = JSON.stringify(relevant(props, type === "text"));
     const add = (key: string, value: string) => {
       const separator = json === "{}" ? "" : ",";
       json = `${json.slice(0, -1)}${separator}"${key}":${value}}`;

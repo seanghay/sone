@@ -23,6 +23,8 @@ required-features = ["wasm"]
 wasm = []
 
 [dependencies]
+# `png` compresses with this: zlib-rs is about twice as fast as the default.
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 png = "0.18"
 serde_json = "1"
 taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "taffy_tree"] }

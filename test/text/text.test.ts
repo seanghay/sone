@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { renderWithMetadata, Span, Text } from "../../src/index.ts";
+import {
+  renderWithMetadata,
+  Span,
+  sone,
+  Text,
+  type TextNode,
+} from "../../src/index.ts";
 import type { TextProps } from "../../src/nodes/index.ts";
 import type { SoneMetadata } from "../../src/render/metadata.ts";
 import { layoutNode, layoutText, measureText } from "../fixtures/paragraph.ts";
@@ -1303,4 +1309,12 @@ test("textWrap balance with styled spans preserves span props", async () => {
     .find((s) => s.props.color === "red");
   expect(redSegment).toBeDefined();
   expect(redSegment!.text).toBe("beautiful");
+});
+
+test("an outline is black unless it has a color", async () => {
+  const outlined = () => Text("Hi").size(40).color("white").strokeWidth(4);
+  const pixels = (node: TextNode) => sone(node.font("GeistMono")).raw();
+  const plain = await pixels(outlined());
+  expect(plain).toEqual(await pixels(outlined().strokeColor("black")));
+  expect(plain).not.toEqual(await pixels(outlined().strokeWidth(0)));
 });

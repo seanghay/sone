@@ -31,6 +31,8 @@ pub struct Segment {
     pub leader: Option<String>,
     /// Width before merging with its neighbours, reported in metadata.
     measured: f32,
+    /// The glyphs of the text, as a range of a shaped run.
+    pub shape: Option<(Rc<Shape>, usize, usize)>,
     /// Where the text came from: piece, start and end.
     source: Option<(usize, usize, usize)>,
 }
@@ -258,6 +260,7 @@ impl Breaker<'_> {
             tab: false,
             leader: None,
             measured: width,
+            shape: Some((source.shape.clone(), start, end)),
             source: Some((piece, start, end)),
         }
     }
@@ -276,6 +279,7 @@ impl Breaker<'_> {
                 let gap = (self.next_tab(line.width) - line.width).max(MIN_TAB);
                 let mut tab = self.segment(piece, at, at);
                 (tab.tab, tab.width, tab.source) = (true, gap, None);
+                tab.shape = None;
                 let leader = &self.options.tab_leader;
                 if !leader.is_empty() {
                     let shape = self.fonts.shape(&tab.style.font, leader)?;
@@ -505,6 +509,7 @@ impl Breaker<'_> {
         ellipsis.text = ELLIPSIS.into();
         ellipsis.width = shape.width(0, ELLIPSIS.len());
         ellipsis.measured = ellipsis.width;
+        ellipsis.shape = Some((shape, 0, ELLIPSIS.len()));
         ellipsis.source = None;
 
         loop {
@@ -589,6 +594,14 @@ fn merge(segments: Vec<Segment>, justify: bool) -> Vec<Segment> {
                     && !segment.tab
                     && !(justify && (blank(tail) || blank(&segment))) =>
             {
+                tail.shape = match (tail.shape.take(), segment.shape) {
+                    (Some((a, start, middle)), Some((b, next, end)))
+                        if middle == next && Rc::ptr_eq(&a, &b) =>
+                    {
+                        Some((a, start, end))
+                    }
+                    _ => None,
+                };
                 tail.text.push_str(&segment.text);
                 tail.width += segment.width;
             }

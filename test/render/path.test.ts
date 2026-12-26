@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { Path } from "../../src/nodes/index.ts";
+import { Path, type PathNode, sone } from "../../src/index.ts";
 
 test("simple Path", () => {
   const node = Path("M 10 10 L 20 20");
@@ -261,4 +261,12 @@ test("Path with all fill rule options", () => {
 
   const nonzero = Path("M 0 0 L 100 100 L 0 100 Z").fillRule("nonzero");
   expect(nonzero.props.fillRule).toBe("nonzero");
+});
+
+test("a stroke width of zero draws no outline", async () => {
+  const path = () => Path("M0 0H20V20H0Z").fill("red").stroke("blue");
+  const pixels = (node: PathNode) => sone(node).raw();
+  expect(await pixels(path().strokeWidth(0))).toEqual(
+    await pixels(Path("M0 0H20V20H0Z").fill("red")),
+  );
 });

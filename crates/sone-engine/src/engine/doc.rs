@@ -2,6 +2,7 @@
 //!
 //! Props are looked up leniently: a prop of the wrong type is ignored, as it is
 //! in the builder API, instead of failing the whole render.
+use std::fmt::Write;
 use std::rc::Rc;
 
 use serde_json::{Map, Value};
@@ -184,17 +185,22 @@ impl FontSpec {
     pub fn with(&self, change: impl FnOnce(&mut Self)) -> Self {
         let mut spec = self.clone();
         change(&mut spec);
-        spec.key = format!(
-            "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{:?}",
-            spec.families.join("\u{2}"),
+        spec.key = spec.families.join("\u{2}");
+        // As bits, because writing floats in decimal is slow.
+        let numbers = [
             spec.size,
             spec.weight,
-            spec.slant,
+            spec.slant as f32,
             spec.letter_spacing(),
             spec.word_spacing,
             spec.scale,
-            spec.axes,
-        );
+        ];
+        let mut add = |bits: u32| write!(spec.key, "\u{1}{bits:x}").unwrap();
+        numbers.iter().for_each(|n| add(n.to_bits()));
+        for (tag, value) in &spec.axes {
+            add(u32::from_be_bytes(*tag));
+            add(value.to_bits());
+        }
         spec
     }
 

@@ -24,6 +24,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** the exported type `Required` is now `NonUndefined`.
 - **Breaking:** some lines break in different places, mostly in Khmer, and some rows with wrapped text are taller instead of overflowing.
 - Images and PDFs are encoded off the main thread in Node.js.
+- PNG images with up to 256 colors are written with a palette, and opaque ones without an alpha channel. The pixels are the same, and the files are often much smaller.
 
 ### Removed
 

@@ -490,9 +490,25 @@ impl Painter<'_> {
         if text.is_empty() {
             return Ok(());
         }
+        let stretches = placed.stretch != 0. && placed.segment.spaces() > 0;
+        if let (Some((shape, start, end)), false) = (&placed.segment.shape, stretches || placed.rtl)
+        {
+            let solid;
+            let paint = match ink {
+                Ink::Color(color) => {
+                    solid = fill(*color);
+                    &solid
+                }
+                Ink::Paint(paint) => paint,
+            };
+            let at = (placed.x, placed.top());
+            if shape.paint(self.canvas, (*start, *end), at, paint) {
+                return Ok(());
+            }
+        }
         let font = &placed.segment.style.font;
         let stretched;
-        let font = if placed.stretch != 0. && placed.segment.spaces() > 0 {
+        let font = if stretches {
             stretched = font.with(|font| font.word_spacing += placed.stretch);
             &stretched
         } else {
