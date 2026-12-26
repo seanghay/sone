@@ -226,6 +226,9 @@ fn scripted(fonts: &mut Fonts, style: Rc<Style>, text: &str) -> Result<(Rc<Style
     Ok((Rc::new(small), shift))
 }
 
+/// The `max_width` that puts each word on a line of its own.
+pub const WORDS: f32 = f32::NEG_INFINITY;
+
 /// Lay out a text node at `max_width`; NaN or infinity never wraps. `base`
 /// styles bare strings, separately from the node so autofit can resize it, and
 /// `condense` scales the width of the spans to match. `boxes` are those among
@@ -337,7 +340,9 @@ pub fn layout(
 impl Breaker<'_> {
     fn lines(&mut self, max_width: f32) -> Result<Vec<Line>> {
         let wraps = !self.options.nowrap && max_width.is_finite();
-        let mut lines = if wraps && self.options.balance {
+        let mut lines = if max_width == WORDS && !self.options.nowrap {
+            self.words()?
+        } else if wraps && self.options.balance {
             self.balanced(max_width)?
         } else if let Some(lines) = (wraps && self.options.knuth_plass)
             .then(|| self.knuth_plass(max_width))
@@ -459,6 +464,19 @@ impl Breaker<'_> {
             width: self.options.line_indent(index),
             ..Line::default()
         }
+    }
+
+    fn words(&mut self) -> Result<Vec<Line>> {
+        let mut lines = Vec::new();
+        for (piece, start, end) in self.chunks() {
+            let mut line = self.line(lines.len());
+            self.push(&mut line, piece, start, end)?;
+            lines.push(line);
+        }
+        if lines.is_empty() {
+            lines.push(self.line(0));
+        }
+        Ok(lines)
     }
 
     fn greedy(&mut self, max_width: f32) -> Result<Vec<Line>> {
@@ -637,6 +655,9 @@ impl Breaker<'_> {
 
     /// Returns whether anything was left out.
     fn truncate(&mut self, lines: &mut Vec<Line>, max_width: f32) -> Result<bool> {
+        if max_width == WORDS {
+            return Ok(false);
+        }
         let options = self.options;
         let hidden = options.max_lines.is_some_and(|max| lines.len() > max);
         if let Some(max) = options.max_lines {

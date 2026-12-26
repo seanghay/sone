@@ -44,6 +44,10 @@ from_size!(
     Dimension: Self::auto()
 );
 
+pub fn percentage(length: Length) -> LengthPercentage {
+    Extent::Length(length).into()
+}
+
 fn get<T: From<Extent>>(props: &Props, key: &str) -> Option<T> {
     props.get(key).and_then(length).map(T::from)
 }
@@ -65,6 +69,8 @@ fn content(value: &str) -> Option<AlignContent> {
     Some(match value {
         "flex-start" => AlignContent::FLEX_START,
         "flex-end" => AlignContent::FLEX_END,
+        "start" => AlignContent::START,
+        "end" => AlignContent::END,
         "center" => AlignContent::CENTER,
         "stretch" => AlignContent::STRETCH,
         "space-between" => AlignContent::SPACE_BETWEEN,
@@ -74,10 +80,12 @@ fn content(value: &str) -> Option<AlignContent> {
     })
 }
 
-fn items(value: &str) -> Option<AlignItems> {
+pub fn items(value: &str) -> Option<AlignItems> {
     Some(match value {
         "flex-start" => AlignItems::FLEX_START,
         "flex-end" => AlignItems::FLEX_END,
+        "start" => AlignItems::START,
+        "end" => AlignItems::END,
         "center" => AlignItems::CENTER,
         "stretch" => AlignItems::STRETCH,
         "baseline" => AlignItems::BASELINE,

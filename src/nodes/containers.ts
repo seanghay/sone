@@ -1,14 +1,45 @@
 /**
  * Containers: rows, columns, grids and clip groups.
  */
+import type { LengthPercentage } from "../css/units.ts";
 import type { SoneNode } from "./index.ts";
 import {
+  type AlignItems,
   type LayoutProps,
   type LayoutPropsBuilder,
   layoutPropsBuilder,
+  type NonUndefined,
 } from "./layout.ts";
 
-export type GridTrack = number | "auto" | `${number}fr`;
+/**
+ * The size of a column or a row of a grid, as in CSS.
+ * @example 120, "1fr", "25%", "auto", "minmax(100px, 1fr)"
+ */
+export type GridTrackSize =
+  | LengthPercentage
+  | "auto"
+  | "min-content"
+  | "max-content"
+  | `${number}fr`
+  | `minmax(${string})`
+  | `fit-content(${string})`;
+
+/**
+ * One or several tracks.
+ * @example "1fr", "100px auto 20%", "repeat(auto-fill, minmax(120px, 1fr))"
+ */
+export type GridTrack =
+  | GridTrackSize
+  | `repeat(${string})`
+  | `${string} ${string}`;
+
+/** Which way children without a place fill a grid. */
+export type GridAutoFlow =
+  | "row"
+  | "column"
+  | "dense"
+  | "row dense"
+  | "column dense";
 
 /**
  * Horizontal layout container (flexDirection: row)
@@ -33,13 +64,37 @@ export interface GridProps extends LayoutProps {
   rows?: GridTrack[];
   autoRows?: GridTrack[];
   autoColumns?: GridTrack[];
+  areas?: string[];
+  autoFlow?: GridAutoFlow;
+  justifyItems?: AlignItems;
 }
 
 export interface GridPropsBuilder<T> extends LayoutPropsBuilder<T, GridProps> {
+  /**
+   * The width of each column. `"1fr"` is a share of what is left, `"auto"` is
+   * as wide as its content, or shares what is left with
+   * `.justifyContent("stretch")`.
+   * @example columns(120, "1fr"), columns("120px 1fr"), columns("repeat(3, 1fr)")
+   */
   columns(...values: GridTrack[]): T;
+  /** The height of each row, as in `.columns()`. */
   rows(...values: GridTrack[]): T;
+  /** The height of rows that `.rows()` does not list. */
   autoRows(...values: GridTrack[]): T;
+  /** The width of columns that `.columns()` does not list. */
   autoColumns(...values: GridTrack[]): T;
+  /**
+   * Name the cells, a string for each row, for `.gridArea()`. `.` has no name.
+   * @example areas("head head", "side main")
+   */
+  areas(...rows: string[]): T;
+  /**
+   * Fill rows or columns first. `dense` also goes back to fill gaps, so that
+   * children can be out of order.
+   */
+  autoFlow(value: GridAutoFlow): T;
+  /** Align the children across their cells. They fill them by default. */
+  justifyItems(value: NonUndefined<GridProps["justifyItems"]>): T;
 }
 
 export interface GridNode extends GridPropsBuilder<GridNode> {
@@ -91,9 +146,11 @@ export function Row(...children: SoneNode[]): RowNode {
 }
 
 /**
- * Creates a grid layout container with row-major auto placement.
+ * Creates a CSS grid. Children go into the next free cell, unless they have a
+ * place of their own from `.gridColumn()`, `.gridRow()` or `.gridArea()`.
  * @param children - child nodes placed into the grid
  * @example Grid(Text("A"), Text("B")).columns("1fr", "1fr").columnGap(10)
+ * @example Grid(...cards).columns("repeat(auto-fill, minmax(120px, 1fr))")
  */
 export function Grid(...children: SoneNode[]): GridNode {
   const props: GridProps = {};
@@ -116,6 +173,18 @@ export function Grid(...children: SoneNode[]): GridNode {
     },
     autoColumns(...values) {
       props.autoColumns = values;
+      return this;
+    },
+    areas(...rows) {
+      props.areas = rows;
+      return this;
+    },
+    autoFlow(value) {
+      props.autoFlow = value;
+      return this;
+    },
+    justifyItems(value) {
+      props.justifyItems = value;
       return this;
     },
   };

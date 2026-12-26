@@ -271,6 +271,7 @@ pub unsafe extern "C" fn sone_draw(
     })
 }
 
+/// Where each page after the first begins, and where the last one ends.
 #[no_mangle]
 pub extern "C" fn sone_breaks(document: u32, page_height: f32) -> i32 {
     with(|s| {

@@ -94,7 +94,17 @@ await Font.load("Khmer", "NotoSansKhmer.ttf");
 Text("Total សរុប").font("Inter").weight("bold");
 ```
 
-**Pages.** Set `pageHeight` to split a long document. Headers and footers can be functions.
+**Grids.** Columns, rows and areas are written as in CSS.
+
+```javascript
+Grid(...cards).columns("repeat(auto-fill, minmax(160px, 1fr))").gap(16);
+
+Grid(menu.gridArea("menu"), article.gridArea("main"))
+  .areas("menu main")
+  .columns("200px 1fr");
+```
+
+**Pages.** Set `pageHeight` to split a long document. Pages end between lines, photos, boxes and grid rows, and `.pageBreak("avoid")` keeps anything else together. Headers and footers can be functions.
 
 ```javascript
 await sone(report, {

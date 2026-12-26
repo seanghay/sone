@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { LayoutProps } from "../../src/nodes/index.ts";
-import { Column, Grid, Text } from "../../src/nodes/index.ts";
+import { Column, Grid, Row, Text } from "../../src/nodes/index.ts";
+import { TEXT_DEFAULTS } from "../../src/render/metadata.ts";
 import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
 
 function findByTag(node: Metadata, tag: string): Metadata {
@@ -116,4 +117,199 @@ test("Grid rejects invalid placement values", async () => {
   await expect(
     renderWithMetadata(Grid(Column().gridColumn(0)).columns(100)),
   ).rejects.toThrow("Grid placement values must be greater than 0.");
+});
+
+const box = (width: number | undefined, height = 10) => {
+  const node = Column().height(height);
+  return width == null ? node : node.width(width);
+};
+
+/** The boxes of a grid's children. */
+async function cells(grid: ReturnType<typeof Grid>) {
+  const { metadata } = await renderWithMetadata(grid);
+  return (metadata.children as Metadata[]).map((child) => [
+    child.x,
+    child.y,
+    child.width,
+    child.height,
+  ]);
+}
+
+test("minmax(), percentages and repeat() size columns", async () => {
+  const grid = Grid(...Array.from({ length: 4 }, () => box(undefined)))
+    .columns("minmax(150px, 1fr) repeat(2, 25%)", 20)
+    .width(400);
+  expect((await cells(grid)).map(([x, , width]) => [x, width])).toEqual([
+    [0, 180],
+    [180, 100],
+    [280, 100],
+    [380, 20],
+  ]);
+});
+
+test("auto-fill keeps empty columns and auto-fit gives their space away", async () => {
+  const grid = (count: string) =>
+    Grid(box(undefined), box(undefined))
+      .columns(`repeat(${count}, minmax(90px, 1fr))` as "repeat()")
+      .gap(10)
+      .width(490);
+  expect(await cells(grid("auto-fill"))).toEqual([
+    [0, 0, 90, 10],
+    [100, 0, 90, 10],
+  ]);
+  expect(await cells(grid("auto-fit"))).toEqual([
+    [0, 0, 240, 10],
+    [250, 0, 240, 10],
+  ]);
+});
+
+test("auto-fill in a grid as wide as its content does not overlap", async () => {
+  const grid = Grid(box(250), box(250)).columns(
+    "repeat(auto-fill, minmax(100px, 1fr))",
+  );
+  const { metadata } = await renderWithMetadata(Row(grid).width(400));
+  const [first, second] = (metadata.children[0] as Metadata)
+    .children as Metadata[];
+  expect([first.x, first.y]).toEqual([0, 0]);
+  expect([second.x, second.y]).toEqual([0, 10]);
+});
+
+test("percentages of a grid without a width are of its content", async () => {
+  expect(await cells(Grid(box(100), box(50)).columns("50%", "50%"))).toEqual([
+    [0, 0, 100, 10],
+    [75, 0, 50, 10],
+  ]);
+});
+
+test("children go to named areas", async () => {
+  const grid = Grid(
+    box(undefined).gridArea("main"),
+    box(undefined).gridArea("side"),
+    box(undefined).gridArea("head"),
+  )
+    .areas("head head", "side main")
+    .columns(100, "1fr")
+    .width(300);
+  expect(await cells(grid)).toEqual([
+    [100, 10, 200, 10],
+    [0, 10, 100, 10],
+    [0, 0, 300, 10],
+  ]);
+});
+
+test("an area that is not there is an error with those that are", async () => {
+  const grid = (name: string) =>
+    Grid(box(10).gridArea(name)).areas("head head", "side main");
+  await expect(cells(grid("foot"))).rejects.toThrow(
+    'There is no grid area "foot", only head, side, main.',
+  );
+  await expect(cells(Grid(box(10).gridArea("foot")))).rejects.toThrow(
+    "the grid has no areas",
+  );
+});
+
+test("dense goes back to fill gaps, and the usual flow keeps the order", async () => {
+  const grid = () =>
+    Grid(
+      box(undefined),
+      box(undefined).gridColumn(1, 2),
+      box(undefined),
+    ).columns(50, 50);
+  expect((await cells(grid()))[2]).toEqual([0, 20, 50, 10]);
+  expect((await cells(grid().autoFlow("dense")))[2]).toEqual([50, 0, 50, 10]);
+});
+
+test("autoFlow column fills columns first", async () => {
+  const grid = Grid(box(30), box(30), box(30))
+    .rows(20, 20)
+    .autoFlow("column")
+    .autoColumns(40);
+  expect((await cells(grid)).map(([x, y]) => [x, y])).toEqual([
+    [0, 0],
+    [0, 20],
+    [40, 0],
+  ]);
+});
+
+test("children are aligned in their cells", async () => {
+  const grid = Grid(
+    box(20),
+    box(20).justifySelf("end"),
+    box(20).alignSelf("start"),
+    box(20).justifySelf("start").alignSelf("end"),
+  )
+    .columns(100, 100)
+    .rows(50, 50)
+    .justifyItems("center")
+    .alignItems("center");
+  expect(await cells(grid)).toEqual([
+    [40, 20, 20, 10],
+    [180, 20, 20, 10],
+    [40, 50, 20, 10],
+    [100, 90, 20, 10],
+  ]);
+});
+
+test("the grid is aligned when it leaves space, and mirrored for rtl", async () => {
+  const grid = () => Grid(box(undefined), box(undefined)).columns(50, 50);
+  const ends = grid().width(300).justifyContent("space-between");
+  expect((await cells(ends)).map(([x]) => x)).toEqual([0, 250]);
+  const rtl = grid().width(300).direction("rtl");
+  expect((await cells(rtl)).map(([x]) => x)).toEqual([250, 200]);
+});
+
+test("children can share a cell", async () => {
+  const grid = Grid(
+    box(undefined, 30).gridColumn(1).gridRow(1),
+    box(undefined).gridColumn(1).gridRow(1),
+  ).columns(80);
+  expect(await cells(grid)).toEqual([
+    [0, 0, 80, 30],
+    [0, 0, 80, 10],
+  ]);
+});
+
+test("a wide child does not take space from other fr columns", async () => {
+  const grid = Grid(box(300), box(undefined)).columns("1fr", "1fr").width(200);
+  expect((await cells(grid)).map(([x]) => x)).toEqual([0, 100]);
+});
+
+test("text in auto columns wraps to fit the grid", async () => {
+  const text = () =>
+    Text("a few words that need two lines").font("GeistMono").size(10);
+  const grid = Grid(text(), text()).columns("auto", "auto").width(200);
+  const [first, second] = await cells(grid);
+  expect(first[2]).toBeLessThanOrEqual(100);
+  expect(second[0] + second[2]).toBeLessThanOrEqual(200);
+  expect(first[3]).toBeGreaterThan(13);
+});
+
+test("rem works in tracks", async () => {
+  const grid = Grid(box(undefined)).columns("minmax(1rem, 6rem)");
+  expect((await cells(grid))[0][2]).toBe(6 * TEXT_DEFAULTS.size);
+});
+
+test.each([
+  ["columns", "wide", 'Invalid grid track: "wide"'],
+  ["columns", "minmax(1fr, 20px)", "Invalid grid track"],
+  ["columns", "repeat(auto-fill, 1fr)", "every track needs a size"],
+  ["autoRows", "repeat(2, 10px)", "autoRows cannot have a repeat()"],
+  ["areas", "a b a", 'The grid area "a" is not a rectangle.'],
+  ["autoFlow", "sideways", 'Invalid autoFlow "sideways"'],
+  ["justifyItems", "middle", 'Invalid justifyItems "middle"'],
+])("%s(%j) is an error that says so", async (method, value, message) => {
+  const grid = Grid(box(10)) as never as Record<
+    string,
+    (value: string) => ReturnType<typeof Grid>
+  >;
+  await expect(cells(grid[method](value))).rejects.toThrow(message);
+});
+
+test("a line fits in an auto column without wrapping", async () => {
+  const words = "auto takes the rest";
+  for (let size = 10; size < 14; size += 0.1) {
+    const cell = Column(Text(words).size(size)).padding(8);
+    const [[, , , height]] = await cells(Grid(cell).columns("auto").width(400));
+    expect(height).toBeLessThan(size * 2 + 16);
+  }
 });

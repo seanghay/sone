@@ -74,7 +74,7 @@ impl Kind {
 pub struct Props(Map<String, Value>);
 
 impl Props {
-    fn new(value: Option<Value>) -> Self {
+    pub fn new(value: Option<Value>) -> Self {
         Self(match value {
             Some(Value::Object(map)) => map,
             _ => Map::new(),

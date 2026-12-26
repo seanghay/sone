@@ -715,6 +715,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "smallvec"
+version = "1.16.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
 name = "sone"
 version = "0.0.0"
 dependencies = [
@@ -749,6 +755,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "slotmap",
+ "smallvec",
 ]
 
 [[package]]

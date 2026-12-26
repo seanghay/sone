@@ -83,6 +83,8 @@ pub struct Painter<'a> {
     output: Output,
     /// The vertical band of the page that is not on another one as well.
     band: (f32, f32),
+    /// Where the contents of the root end on this page, if it goes on below.
+    cut: Option<Rect>,
     tags: Tags,
     notes: Vec<Note>,
 }
@@ -163,6 +165,7 @@ impl<'a> Painter<'a> {
             layered: false,
             output,
             band,
+            cut: None,
             tags: Tags::new(output),
             notes: Vec::new(),
         }
@@ -170,7 +173,9 @@ impl<'a> Painter<'a> {
 }
 
 impl Painter<'_> {
-    pub fn document(&mut self, root: &Boxed) -> Result<()> {
+    /// Draw everything, or only what is in `cut` of what the root has in it.
+    pub fn document(&mut self, root: &Boxed, cut: Option<Rect>) -> Result<()> {
+        self.cut = cut;
         self.retag();
         self.scoped(|p| p.node(root, 0., 0.))?;
         self.write_notes();
@@ -210,15 +215,18 @@ impl Painter<'_> {
                     if let Some(clip) = &node.clip {
                         p.clip(&clip.path((item.width, item.height)), area, true);
                     }
-                    p.children(item, area)
+                    p.up_to_break(|p| p.children(item, area))
                 })?;
             }
             _ => {
                 self.decorate(item, area)?;
-                self.children(item, area)?;
-                if let Some(table) = &item.table {
-                    self.separators(node, table, area);
-                }
+                self.up_to_break(|p| {
+                    p.children(item, area)?;
+                    if let Some(table) = &item.table {
+                        p.separators(node, table, area);
+                    }
+                    Ok(())
+                })?;
             }
         }
         let outline = node.effects.as_ref().and_then(|e| e.outline.as_ref());
@@ -234,6 +242,17 @@ impl Painter<'_> {
             .draw(self.canvas);
         }
         Ok(())
+    }
+
+    /// Draw what is in the root, whose own background fills the page, as in CSS.
+    fn up_to_break(&mut self, draw: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        let Some(cut) = self.cut.take() else {
+            return draw(self);
+        };
+        self.scoped(|p| {
+            p.canvas.clip_rect(cut, ClipOp::Intersect, true);
+            draw(p)
+        })
     }
 
     fn children(&mut self, item: &Boxed, area: Rect) -> Result<()> {

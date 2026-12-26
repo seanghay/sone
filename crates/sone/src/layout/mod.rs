@@ -1,4 +1,4 @@
-//! Box layout: Taffy for flexbox, with Sone's own grid and table sizing.
+//! Box layout: Taffy for flexbox and grids, with Sone's own table sizing.
 pub mod grid;
 pub mod pages;
 pub mod style;
@@ -7,10 +7,11 @@ pub mod table;
 use std::{collections::HashMap, rc::Rc};
 
 use taffy::{
-    compute_cached_layout, compute_flexbox_layout, compute_hidden_layout, compute_leaf_layout,
-    compute_oof_layout, compute_root_layout, AvailableSpace, Cache, CacheTree, Dimension,
-    Direction, Display, FlexDirection, Layout, LayoutContainingBlock, LayoutFlexboxContainer,
-    LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, Overflow, Position, Rect, RunMode, Size,
+    compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout,
+    compute_leaf_layout, compute_oof_layout, compute_root_layout, AvailableSpace, Cache, CacheTree,
+    DetailedGridInfo, DetailedLayoutInfo, Dimension, Direction, Display, FlexDirection, Layout,
+    LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput, LayoutOutput,
+    LayoutPartialTree, LengthPercentageAuto, NodeId, Overflow, Position, Rect, RunMode, Size,
     Style, TraversePartialTree, TraverseTree,
 };
 
@@ -38,6 +39,8 @@ pub struct Boxed {
     pub children: Vec<Boxed>,
     pub text: Option<TextLayout>,
     pub table: Option<Table>,
+    /// Where the rows of a grid start and end.
+    pub rows: Vec<(f32, f32)>,
 }
 
 pub struct TextLayout {
@@ -52,11 +55,10 @@ pub struct Space {
     pub height: Option<f32>,
 }
 
-/// State shared by every tree of one document: a grid lays out its children as
-/// separate trees, repeatedly while sizing its tracks.
+/// State shared by every tree of one document: boxes among text are laid out as
+/// trees of their own.
 pub struct Context<'a> {
     pub fonts: &'a mut Fonts,
-    sizes: HashMap<(*const Node, Option<u32>, Option<u32>), (f32, f32)>,
     /// Boxes among text, by the width there is for them.
     inline: HashMap<(*const Node, Option<u32>), Rc<Boxed>>,
 }
@@ -65,7 +67,6 @@ impl<'a> Context<'a> {
     pub fn new(fonts: &'a mut Fonts) -> Self {
         Self {
             fonts,
-            sizes: HashMap::new(),
             inline: HashMap::new(),
         }
     }
@@ -98,20 +99,7 @@ impl<'a> Context<'a> {
         Inline::new(boxed)
     }
 
-    /// The size of `node` alone, stretched to `space` where it has no own size.
-    pub fn size(&mut self, node: &Rc<Node>, space: Space) -> Result<(f32, f32)> {
-        let bits = |n: Option<f32>| n.map(f32::to_bits);
-        let key = (Rc::as_ptr(node), bits(space.width), bits(space.height));
-        if let Some(size) = self.sizes.get(&key) {
-            return Ok(*size);
-        }
-        let mut tree = Tree::new(self);
-        let root = tree.add(node, Direction::Ltr)?;
-        let size = tree.solve(root, space)?;
-        self.sizes.insert(key, size);
-        Ok(size)
-    }
-
+    /// Lay out `node`, stretched to `space` where it has no size of its own.
     pub fn layout(&mut self, node: &Rc<Node>, space: Space) -> Result<Boxed> {
         let mut tree = Tree::new(self);
         let root = tree.add(node, Direction::Ltr)?;
@@ -132,6 +120,9 @@ struct Entry {
     raised: f32,
     layout: Layout,
     table: Option<Table>,
+    grid: DetailedLayoutInfo<String>,
+    /// The width of a grid that was sized by its contents.
+    natural: Option<f32>,
 }
 
 pub struct Tree<'c, 'f> {
@@ -139,6 +130,8 @@ pub struct Tree<'c, 'f> {
     nodes: Vec<Entry>,
     /// Inner width of each container being laid out, innermost last.
     widths: Vec<Option<f32>>,
+    /// Whether the node to size next is in a cell of a grid.
+    in_cell: bool,
     /// Taffy cannot return errors, so the first one waits here.
     error: Option<String>,
 }
@@ -149,6 +142,7 @@ impl<'c, 'f> Tree<'c, 'f> {
             context,
             nodes: Vec::new(),
             widths: Vec::new(),
+            in_cell: false,
             error: None,
         }
     }
@@ -167,6 +161,9 @@ impl<'c, 'f> Tree<'c, 'f> {
                 }
             }
         }
+        if node.kind == Kind::Grid {
+            grid::container(props, &mut style)?;
+        }
         let direction = style.direction;
         let id = NodeId::from(self.nodes.len());
         self.nodes.push(Entry {
@@ -178,10 +175,9 @@ impl<'c, 'f> Tree<'c, 'f> {
             raised: 0.,
             layout: Layout::default(),
             table: None,
+            grid: DetailedLayoutInfo::None,
+            natural: None,
         });
-        if node.kind == Kind::Grid {
-            return Ok(id);
-        }
         let (mut children, mut items) = (Vec::new(), Vec::new());
         for child in &node.children {
             let child_id = self.add(child, direction)?;
@@ -191,6 +187,14 @@ impl<'c, 'f> Tree<'c, 'f> {
             } else {
                 items.push(child_id);
             }
+        }
+        if node.kind == Kind::Grid {
+            let areas = self.entry_mut(id).style.grid_template_areas.take();
+            for item in &items {
+                let entry = self.entry_mut(*item);
+                grid::item(&entry.node.props, areas.as_ref(), &mut entry.style)?;
+            }
+            self.entry_mut(id).style.grid_template_areas = areas;
         }
         let entry = self.entry_mut(id);
         entry.children = children;
@@ -349,6 +353,13 @@ impl<'c, 'f> Tree<'c, 'f> {
         let trailing = trailing(&entry.style, layout, place, (left, top));
         let children = entry.children.clone();
         let table = self.entry_mut(id).table.take();
+        let rows = match &self.entry(id).grid {
+            DetailedLayoutInfo::Grid(grid) => {
+                let rows = grid.rows.positions.iter();
+                rows.map(|row| (row.start, row.end)).collect()
+            }
+            _ => Vec::new(),
+        };
         let text = node.kind.is_measured();
 
         let size = layout.size;
@@ -376,14 +387,12 @@ impl<'c, 'f> Tree<'c, 'f> {
             children: Vec::with_capacity(children.len()),
             text: None,
             table,
+            rows,
             node: node.clone(),
         };
         match &node.text {
             _ if hidden => {}
-            Some(text) => boxed.text = Some(fit(self.context, text, content, true)?),
-            None if node.kind == Kind::Grid => {
-                boxed.children = grid::children(self.context, &node, content)?;
-            }
+            Some(text) => boxed.text = Some(fit(self.context, text, content, true, false)?),
             None => {
                 let inner = Place {
                     parent: if contents { place.parent } else { at },
@@ -418,10 +427,10 @@ impl<'c, 'f> Tree<'c, 'f> {
                 width: available.width.into_option(),
                 height: available.height.into_option(),
             };
+            let narrow = available.width == AvailableSpace::MinContent;
             let result = match &node.text {
-                Some(text) => fit(context, text, space, known.height.is_some())
+                Some(text) => fit(context, text, space, known.height.is_some(), narrow)
                     .map(|layout| layout.size(text, space)),
-                None if node.kind == Kind::Grid => grid::size(context, node, space),
                 None => Ok((0., 0.)),
             };
             let (width, height) = result.unwrap_or_else(|message| {
@@ -509,6 +518,12 @@ fn extent(start: f64, size: f32, text: bool) -> f32 {
 }
 
 impl TextLayout {
+    /// Whether the lines run from top to bottom.
+    pub fn is_turned(&self, node: &Node) -> bool {
+        let text = node.text.as_ref();
+        text.is_some_and(|text| matches!(text.options.orientation, 90 | 270))
+    }
+
     /// Content size, turned on its side with the text.
     fn size(&self, text: &Text, space: Space) -> (f32, f32) {
         let turned = matches!(text.options.orientation, 90 | 270);
@@ -524,11 +539,22 @@ impl TextLayout {
 }
 
 /// Lay out text in `space`, resizing it when autofit asks for that. `fixed`
-/// says the height is imposed rather than merely available.
-fn fit(context: &mut Context, text: &Text, space: Space, fixed: bool) -> Result<TextLayout> {
+/// says the height is imposed rather than merely available, and `narrow` asks
+/// for lines of one word.
+fn fit(
+    context: &mut Context,
+    text: &Text,
+    space: Space,
+    fixed: bool,
+    narrow: bool,
+) -> Result<TextLayout> {
     let options = &text.options;
     let turned = matches!(options.orientation, 90 | 270);
-    let wrap = if turned { space.height } else { space.width }.unwrap_or(f32::NAN);
+    let wrap = match if turned { space.height } else { space.width } {
+        Some(wrap) => wrap,
+        None if narrow && !turned => text::WORDS,
+        None => f32::NAN,
+    };
     let own = &text.style.font;
     let inline = text.spans.iter().filter_map(|span| span.inline.as_ref());
     let available = Some(wrap).filter(|width| width.is_finite());
@@ -696,6 +722,7 @@ impl LayoutPartialTree for Tree<'_, '_> {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return compute_hidden_layout(self, id);
         }
+        let in_cell = std::mem::take(&mut self.in_cell);
         // CSS sizes a row's children at their unwrapped width and then shrinks
         // them. Sone has always limited them to the width of the row instead,
         // so a paragraph wraps before it squeezes its neighbours.
@@ -738,12 +765,12 @@ impl LayoutPartialTree for Tree<'_, '_> {
             let limit = (limit - margin[0] - margin[1]).max(0.);
             inputs.available_space.width = AvailableSpace::Definite(limit);
         }
-        compute_cached_layout(self, id, inputs, |tree, id, inputs| {
+        let mut output = compute_cached_layout(self, id, inputs, |tree, id, inputs| {
             let entry = tree.entry(id);
             if entry.style.display == Display::None {
                 return compute_hidden_layout(tree, id);
             }
-            let mut output = if entry.items.is_empty() {
+            let mut output = if entry.items.is_empty() && entry.node.kind != Kind::Grid {
                 tree.leaf(id, inputs)
             } else {
                 tree.container(id, inputs)
@@ -752,7 +779,16 @@ impl LayoutPartialTree for Tree<'_, '_> {
                 compute_oof_layout(tree, id, &mut output);
             }
             output
-        })
+        });
+        if in_cell && inputs.run_mode == RunMode::ComputeSize {
+            // Tracks of whole pixels keep the edges of what is in them sharp.
+            // Widths round up, so that a line of text still fits.
+            let text = self.entry(id).node.kind.is_measured();
+            output.size.width = extent(0., output.size.width, true);
+            output.size.height = extent(0., output.size.height, text);
+        }
+        self.in_cell = in_cell;
+        output
     }
 }
 
@@ -798,7 +834,54 @@ impl Tree<'_, '_> {
         Some(output)
     }
 
+    fn grid(&mut self, id: NodeId, inputs: LayoutInput) -> LayoutOutput {
+        // Percentages are shares of a minimum, if there is one. That should not
+        // be the one of 0 that everything in Sone has.
+        let style = &mut self.entry_mut(id).style;
+        let min = style.min_size;
+        let zero = LengthPercentageAuto::length(0.);
+        let known = |size| {
+            if size == zero {
+                LengthPercentageAuto::auto()
+            } else {
+                size
+            }
+        };
+        style.min_size = min.map(known);
+        // Without a width, `repeat(auto-fill)` repeats once. The width that this
+        // gives must not make it repeat more often when it comes to drawing.
+        let free = style.size.width.is_auto()
+            && style.min_size.width.is_auto()
+            && style.max_size.width.is_auto();
+        let columns = style.grid_template_columns.clone();
+        let repeats = free && grid::repeats(&columns);
+        let entry = self.entry_mut(id);
+        if let (true, Some(width), Some(natural)) =
+            (repeats, inputs.known_dimensions.width, entry.natural)
+        {
+            if (width - natural).abs() < 0.01 {
+                grid::repeat_once(&mut entry.style.grid_template_columns);
+            }
+        }
+        // Its tracks limit what is in it.
+        self.widths.push(None);
+        self.in_cell = true;
+        let output = compute_grid_layout(self, id, inputs);
+        self.in_cell = false;
+        self.widths.pop();
+        let entry = self.entry_mut(id);
+        entry.style.min_size = min;
+        entry.style.grid_template_columns = columns;
+        if repeats && inputs.known_dimensions.width.is_none() {
+            entry.natural = Some(output.size.width);
+        }
+        output
+    }
+
     fn container(&mut self, id: NodeId, inputs: LayoutInput) -> LayoutOutput {
+        if self.entry(id).node.kind == Kind::Grid {
+            return self.grid(id, inputs);
+        }
         let style = &self.entry(id).style;
         let row = matches!(
             style.flex_direction,
@@ -910,6 +993,33 @@ impl LayoutContainingBlock for Tree<'_, '_> {
     fn clear_hoisted_children(&mut self, _: NodeId) {}
 
     fn add_hoisted_children(&mut self, _: NodeId, _: &[NodeId]) {}
+
+    fn get_detailed_layout_info(&self, id: NodeId) -> &DetailedLayoutInfo<String> {
+        &self.entry(id).grid
+    }
+}
+
+impl LayoutGridContainer for Tree<'_, '_> {
+    type GridContainerStyle<'a>
+        = &'a Style
+    where
+        Self: 'a;
+    type GridItemStyle<'a>
+        = &'a Style
+    where
+        Self: 'a;
+
+    fn get_grid_container_style(&self, id: NodeId) -> &Style {
+        &self.entry(id).style
+    }
+
+    fn get_grid_child_style(&self, id: NodeId) -> &Style {
+        &self.entry(id).style
+    }
+
+    fn set_detailed_grid_info(&mut self, id: NodeId, grid: DetailedGridInfo<String>) {
+        self.entry_mut(id).grid = DetailedLayoutInfo::Grid(Box::new(grid));
+    }
 }
 
 impl LayoutFlexboxContainer for Tree<'_, '_> {

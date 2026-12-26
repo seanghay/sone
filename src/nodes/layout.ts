@@ -31,6 +31,8 @@ export type FlexDirection = "column" | "column-reverse" | "row" | "row-reverse";
  * Flexbox align-content values
  */
 export type AlignContent =
+  | "start"
+  | "end"
   | "flex-start"
   | "flex-end"
   | "center"
@@ -40,6 +42,8 @@ export type AlignContent =
   | "space-evenly";
 
 export type AlignItems =
+  | "start"
+  | "end"
   | "flex-start"
   | "flex-end"
   | "center"
@@ -47,9 +51,12 @@ export type AlignItems =
   | "baseline";
 
 export type JustifyContent =
+  | "start"
+  | "end"
   | "flex-start"
   | "flex-end"
   | "center"
+  | "stretch"
   | "space-between"
   | "space-around"
   | "space-evenly";
@@ -209,6 +216,9 @@ export interface LayoutProps {
   gridColumnSpan?: number;
   gridRowStart?: number;
   gridRowSpan?: number;
+  /** One of the names in `.areas()` of the grid. */
+  gridArea?: string;
+  justifySelf?: AlignItems | "auto";
 }
 
 /**
@@ -344,6 +354,10 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
     start: NonUndefined<LayoutProps["gridRowStart"]>,
     span?: NonUndefined<LayoutProps["gridRowSpan"]>,
   ): T;
+  /** The place with this name in the `.areas()` of the grid. */
+  gridArea(name: string): T;
+  /** Align a child of a grid across its cell. */
+  justifySelf(value: NonUndefined<LayoutProps["justifySelf"]>): T;
 
   // position
   left(value: NonUndefined<LayoutProps["left"]>): T;
@@ -373,6 +387,11 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   position(value: NonUndefined<LayoutProps["position"]>): T;
   inset(value: NonUndefined<LayoutProps["inset"]>): T;
   overflow(value: NonUndefined<LayoutProps["overflow"]>): T;
+  /**
+   * Start a page `before` or `after` this, or `avoid` splitting it over two.
+   * Lines, photos, boxes without children and rows of a grid are never split,
+   * unless they are higher than a page.
+   */
   pageBreak(value: NonUndefined<LayoutProps["pageBreak"]>): T;
 
   /** CSS-like transforms. Percentages are of the node's own size. */
@@ -766,6 +785,14 @@ export function layoutPropsBuilder<T>(
     ): T {
       props.gridRowStart = start;
       props.gridRowSpan = span;
+      return this as unknown as T;
+    },
+    gridArea(name: string): T {
+      props.gridArea = name;
+      return this as unknown as T;
+    },
+    justifySelf(value: NonUndefined<LayoutProps["justifySelf"]>): T {
+      props.justifySelf = value;
       return this as unknown as T;
     },
     left(value: NonUndefined<LayoutProps["left"]>): T {

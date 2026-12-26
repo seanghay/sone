@@ -35,8 +35,8 @@ pub struct Page {
     pub y: f32,
     /// Limit drawing to this vertical band: top and height.
     pub clip: Option<(f32, f32)>,
-    /// The part that belongs to this page alone, from top to bottom. Without a
-    /// clip, the start of the next page can show below it.
+    /// The part that belongs to this page alone, from top to bottom. Only the
+    /// background of the root goes on below it.
     pub band: (f32, f32),
 }
 
@@ -100,6 +100,9 @@ impl Document {
             &mut original
         };
         let area = Rect::from_wh(page.width, page.height);
+        let end = page.band.1;
+        let cut = (end < page.height)
+            .then(|| Rect::new(0., 0., page.width, end).with_offset((-page.x, -page.y)));
         let layered = Cell::new(false);
         let mut version = |svg| {
             record(area, |canvas| {
@@ -113,7 +116,7 @@ impl Document {
                 }
                 canvas.translate((page.x, page.y));
                 let mut painter = Painter::new(canvas, fonts, &self.images, output, svg, page.band);
-                let result = painter.document(&self.root);
+                let result = painter.document(&self.root, cut);
                 layered.set(painter.layered);
                 result
             })

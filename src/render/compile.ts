@@ -128,6 +128,8 @@ const INHERITED = [
 
 /** Props that are, or contain, CSS lengths. */
 const WITH_LENGTHS = new Set([
+  "autoColumns",
+  "autoRows",
   "backdropFilter",
   "background",
   "borderBlockWidth",
@@ -143,6 +145,7 @@ const WITH_LENGTHS = new Set([
   "clipPath",
   "color",
   "columnGap",
+  "columns",
   "cornerRadius",
   "dropShadows",
   "end",
@@ -194,6 +197,7 @@ const WITH_LENGTHS = new Set([
   "right",
   "roundCorners",
   "rowGap",
+  "rows",
   "shadows",
   "size",
   "spacing",

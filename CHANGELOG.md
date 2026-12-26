@@ -30,6 +30,10 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - Links in PDF and SVG: `Text("Read ", Link("the docs", "https://example.com"))`, and `.link()` on any node. They lead to web pages, mail addresses, telephone numbers, or `"#name"` for a node with `.anchor("name")`.
 - `.pdf({ tagged: true })` says what is a heading, paragraph, list, table or image, for screen readers. Texts with `.heading(1)` to `.heading(6)` are headings, table cells with `.header()` are headers, and `.alt("…")` describes images and drawings. `.pdf({ bookmarks: true })` also lists the headings as bookmarks.
 - `.pdf({ pdfA: true })` writes PDF/A-2b, for archives.
+- Grids have the tracks of CSS: `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `min-content`, `max-content`, `fit-content()` and percentages, as in `.columns("repeat(auto-fill, minmax(120px, 1fr))")`.
+- `.areas("head head", "side main")` names the cells of a grid, and `.gridArea("main")` puts a node there. `.autoFlow()` fills columns first, or goes back to fill gaps with `dense`.
+- `.justifyItems()`, `.justifySelf()`, `.alignItems()` and `.alignSelf()` align nodes in their cells, `.justifyContent()` and `.alignContent()` the grid itself. `start` and `end` work wherever `flex-start` and `flex-end` do.
+- Pages break between the rows of a grid, not through them.
 - `Path().trim()`, `.roundCorners()` and `.roughen()`.
 - `transform` in metadata, for nodes that are drawn through one.
 - `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.
@@ -55,6 +59,19 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** `toYoloDataset()` and `toCocoDataset()` give the boxes that nodes have after `.rotate()`, `.scale()` and other transforms.
 - **Breaking:** `.underline(2)`, `.overline(2)` and `.lineThrough(2)` are 2 pixels thick. The number used to be ignored. Without one, the line still depends on the font size.
 - **Breaking:** an SVG in a `Photo` or a background is drawn as shapes, so it is sharp at any size, in PDFs too. Very complex ones, those with `.imageRendering("pixelated")`, and all in `.svg()` files are still pixels.
+- **Breaking:** grids follow CSS in more ways:
+  - Nodes keep their order. One that does not fit in what is left of a row no longer lets later ones go before it, unless the grid has `.autoFlow("dense")`.
+  - A node over several columns no longer makes `fr` columns wider than the grid.
+  - A grid in a `Row` is as wide as its content. Use `.flex(1)` to fill the row.
+  - `fr` columns of a grid without a width share by their numbers, instead of each being as wide as its content.
+  - Text in `auto` columns wraps when the grid is too narrow, instead of running over the edge.
+  - Margins of nodes count when rows and columns are sized.
+  - Nodes can share a cell, which used to be an error.
+  - A list of sizes in `.autoRows()` and `.autoColumns()` starts at the first row or column that is not in `.rows()` or `.columns()`.
+- **Breaking:** pages break in better places, so some documents have different pages:
+  - Photos, drawings, boxes without children and those with `.pageBreak("avoid")` move to the next page instead of being cut in half, if they fit on one.
+  - The border, shadow or rounded corners of a box stay together with its first and last line.
+  - What moves to the next page no longer shows at the end of the page before it as well, and the background of the root fills every page.
 - Layout, drawing and encoding run off the main thread in Node.js, so rendering a long document no longer holds up a server.
 - PNG images with up to 256 colors are written with a palette, and opaque ones without an alpha channel. The pixels are the same, and the files are often much smaller.
 
@@ -68,6 +85,9 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.autofit()` with `.nowrap()` and an ellipsis shrinks the text instead of showing a very large `…`.
 - A table with `spacing` no longer fails when a row contains an empty child.
 - `.pdf()` of something without a width or a height no longer ends the process.
+- Boxes with only a background or a border get a page when they are below the end of the last one. They used to be left out.
+- `lastPageHeight: "content"` never makes a page taller than `pageHeight`.
+- A document that is only a `Text` or a `Grid` is split over pages.
 - Highlights no longer cover the underline of the text next to them.
 - Spaces between right-to-left spans are where they belong, instead of on the wrong side of a word.
 - Text copied from a PDF is complete. Ligatures such as "ffi", many Khmer and Arabic letters, small caps and the spaces between lines used to be missing.

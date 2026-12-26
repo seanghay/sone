@@ -278,6 +278,7 @@ export class Renderer {
       if (available <= 0) return [];
 
       const starts = [0, ...(await content.breaks(available))];
+      const end = starts.pop() as number;
       const top = header.height + margin.top;
       const hasBands = top > 0 || footer.height > 0 || margin.bottom > 0;
 
@@ -292,7 +293,7 @@ export class Renderer {
       const contentTags = tags(body, output);
 
       const drawPage = async (start: number, i: number) => {
-        const used = (starts[i + 1] ?? content.height) - start;
+        const used = Math.min((starts[i + 1] ?? end) - start, available);
         const isLast = i === starts.length - 1;
         const bodyHeight =
           isLast && config?.lastPageHeight === "content" ? used : available;
@@ -304,7 +305,7 @@ export class Renderer {
           content.draw(
             [
               ...[width, height, margin.left, top - start],
-              ...(hasBands ? [top, used] : [0, height]),
+              ...(hasBands ? [top, bodyHeight] : [0, height]),
               // Whatever sticks out at either end is on no other page.
               i === 0 ? -FAR : top,
               isLast ? FAR : top + used,

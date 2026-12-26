@@ -216,7 +216,7 @@ impl NativeDocument {
         })
     }
 
-    /// Offsets at which each page after the first begins.
+    /// Where each page after the first begins, and where the last one ends.
     #[napi(ts_return_type = "Promise<number[]>")]
     pub fn breaks<'env>(&self, env: &'env Env, page_height: f64) -> Result<Object<'env>> {
         let id = self.id;
