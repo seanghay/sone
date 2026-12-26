@@ -1,5 +1,5 @@
 /**
- * Handing a compiled tree to the engine as JSON, read by `native/src/doc.rs`.
+ * Handing a compiled tree to the engine as JSON, read by `engine/doc.rs`.
  */
 
 import type { SoneImage } from "../canvas/image.ts";

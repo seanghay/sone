@@ -299,7 +299,8 @@ function overlayBboxes(node: SoneMetadata) {
     if (!blocks?.length) return;
 
     const nodeTag = node.tag;
-    const nodeColors = (nodeTag && PALETTE[nodeTag]) ?? DEFAULT_COLOR;
+    const nodeColors =
+      (nodeTag ? PALETTE[nodeTag] : undefined) ?? DEFAULT_COLOR;
 
     for (const { paragraph } of blocks) {
       for (const line of paragraph.lines) {
@@ -310,7 +311,8 @@ function overlayBboxes(node: SoneMetadata) {
 
           // Determine color: prefer span tag, fall back to node tag
           const spanTag = segment.props?.tag;
-          const { stroke, fill } = (spanTag && PALETTE[spanTag]) ?? nodeColors;
+          const { stroke, fill } =
+            (spanTag ? PALETTE[spanTag] : undefined) ?? nodeColors;
 
           ctx.fillRect(r.x, r.y, r.width, r.height, fill);
           ctx.strokeRect(

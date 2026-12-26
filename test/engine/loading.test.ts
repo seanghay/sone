@@ -6,9 +6,9 @@ import { Column, configureSkia, Font, sone, Text } from "../../src/index.ts";
 
 const file = (path: string) => new URL(`../../${path}`, import.meta.url);
 
-describe.skipIf(!existsSync(file("native/wasm/sone.wasm")))("sone.wasm", () => {
+describe.skipIf(!existsSync(file("prebuilt/sone.wasm")))("sone.wasm", () => {
   test("loads from a compiled module, as edge runtimes need", async () => {
-    const binary = await readFile(file("native/wasm/sone.wasm"));
+    const binary = await readFile(file("prebuilt/sone.wasm"));
     const engine = await loadWasm(new WebAssembly.Module(binary));
     expect(engine.pathBounds("M1 2L3 4")).toEqual([1, 2, 3, 4]);
   });

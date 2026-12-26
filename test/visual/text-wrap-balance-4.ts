@@ -28,7 +28,7 @@ function Sample(
       .lineHeight(1.45)
       .color("#1f2937")
       .maxWidth(maxWidth)
-      .apply(balanced ? { textWrap: "balance" } : {}),
+      .textWrap(balanced ? "balance" : "wrap"),
     // ruler to show the container width
     Row()
       .height(2)

@@ -1,0 +1,32 @@
+name: Bug report
+description: Something renders wrongly, crashes or is slow
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Say what you expected as well. Images of the output help.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code to reproduce it
+      description: The smallest example you can make.
+      render: javascript
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Sone version
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Node.js 22 on Ubuntu 24.04 x64, or Chrome 140
+    validations:
+      required: true

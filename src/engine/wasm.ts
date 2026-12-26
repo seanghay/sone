@@ -1,5 +1,5 @@
 /**
- * Adapter over the WebAssembly build (`native/src/wasm.rs`), which exposes a
+ * Adapter over the WebAssembly build (`crates/sone-engine/src/wasm.rs`), which exposes a
  * plain C interface: objects are integer handles, and bytes, strings and arrays
  * travel through its memory.
  */

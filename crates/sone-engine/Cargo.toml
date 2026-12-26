@@ -1,9 +1,11 @@
 [package]
-name = "sone-native"
+name = "sone-engine"
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.90"
 license = "Apache-2.0"
+description = "Layout, text, drawing and export for Sone, on Skia and Taffy"
+repository = "https://github.com/seanghay/sone"
 publish = false
 autobins = false
 
@@ -46,10 +48,3 @@ skia-safe = { version = "=0.159.0", features = ["embed-freetype"] }
 
 [build-dependencies]
 napi-build = "2"
-
-[profile.release]
-lto = true
-codegen-units = 1
-# Stripped in build.mjs: rustc's own strip step can leave a Mach-O that macOS
-# refuses to load.
-strip = false

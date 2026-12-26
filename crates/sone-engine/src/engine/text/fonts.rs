@@ -339,7 +339,7 @@ mod tests {
     fn fonts() -> Fonts {
         let mut fonts = Fonts::new();
         for file in ["GeistMono-Regular", "NotoSansKhmer", "NotoSansArabic"] {
-            let bytes = std::fs::read(format!("../test/font/{file}.ttf")).unwrap();
+            let bytes = std::fs::read(format!("../../test/font/{file}.ttf")).unwrap();
             assert!(fonts.register(file, &bytes));
         }
         fonts

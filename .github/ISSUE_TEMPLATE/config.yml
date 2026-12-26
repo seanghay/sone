@@ -1,0 +1,7 @@
+contact_links:
+  - name: Documentation
+    url: https://sone.seanghay.com
+    about: Guides and the API reference
+  - name: Security issue
+    url: https://github.com/seanghay/sone/security/advisories/new
+    about: Report a vulnerability privately

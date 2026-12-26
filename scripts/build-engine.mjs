@@ -1,6 +1,6 @@
 /**
- * Build the Rust engine: the Node.js addon at `native/sone.node`, or with the
- * `wasm` argument the WebAssembly module in `native/wasm/`.
+ * Build the Rust engine: the Node.js addon, or with the `wasm` argument the
+ * WebAssembly module. Both are written to `prebuilt/`.
  *
  * Neither uses prebuilt Skia binaries on every platform, so a first build may
  * compile Skia from source, which takes several minutes.
@@ -15,14 +15,15 @@ import { fileURLToPath } from "node:url";
 
 const EMSCRIPTEN = "4.0.23";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const target = process.env.CARGO_TARGET_DIR ?? join(here, "target");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const output = join(root, "prebuilt");
+const target = process.env.CARGO_TARGET_DIR ?? join(root, "target");
 
 const env = { ...process.env, CARGO_TARGET_DIR: target };
 
 const cargo = (...args) =>
   execFileSync("cargo", ["build", "--release", ...args], {
-    cwd: here,
+    cwd: root,
     env,
     stdio: "inherit",
   });
@@ -49,9 +50,9 @@ function buildWasm() {
     ...["--config", 'profile.release.package.skia-bindings.opt-level="s"'],
   );
   const built = join(target, triple, "release");
-  copyFileSync(join(built, "sone.js"), join(here, "wasm", "sone.mjs"));
-  copyFileSync(join(built, "sone.wasm"), join(here, "wasm", "sone.wasm"));
-  console.log(`Built ${join(here, "wasm")}`);
+  copyFileSync(join(built, "sone.js"), join(output, "sone.mjs"));
+  copyFileSync(join(built, "sone.wasm"), join(output, "sone.wasm"));
+  console.log(`Built ${join(output, "sone.wasm")}`);
 }
 
 function buildAddon() {
@@ -60,24 +61,24 @@ function buildAddon() {
   if (process.platform === "darwin") env.PATH = `/usr/bin:${env.PATH}`;
   cargo("--lib");
   const library = {
-    darwin: "libsone_native.dylib",
-    win32: "sone_native.dll",
+    darwin: "libsone_engine.dylib",
+    win32: "sone_engine.dll",
   }[process.platform];
-  const output = join(here, "sone.node");
+  const addon = join(output, "sone.node");
   // Replace by rename: overwriting a loaded library in place crashes macOS.
   copyFileSync(
-    join(target, "release", library ?? "libsone_native.so"),
-    `${output}.tmp`,
+    join(target, "release", library ?? "libsone_engine.so"),
+    `${addon}.tmp`,
   );
   if (process.platform !== "win32") {
     const [tool, flag] =
       process.platform === "darwin"
         ? ["/usr/bin/strip", "-x"]
         : ["strip", "--strip-unneeded"];
-    execFileSync(tool, [flag, `${output}.tmp`], { stdio: "inherit" });
+    execFileSync(tool, [flag, `${addon}.tmp`], { stdio: "inherit" });
   }
-  renameSync(`${output}.tmp`, output);
-  console.log(`Built ${output}`);
+  renameSync(`${addon}.tmp`, addon);
+  console.log(`Built ${addon}`);
 }
 
 if (process.argv[2] === "wasm") buildWasm();

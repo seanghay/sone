@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.jpg binary
+*.pdf binary
+*.png binary
+*.ttf binary
+*.woff2 binary
+Cargo.lock linguist-generated
+docs/** linguist-documentation
+examples/** linguist-documentation
