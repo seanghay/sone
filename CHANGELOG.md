@@ -22,6 +22,10 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `Photo().objectPosition("right", "top")`, on both axes.
 - `.skew()` and `.transformOrigin()`.
 - `.zIndex()`, `.blendMode()`, `.isolate()`, `.mask()`, `.backdropFilter()`, and `.clipPath()` on every node, with `circle()`, `ellipse()`, `inset()` and `polygon()`. PDF and SVG have no backdrop filters, and PDF has no `plus-lighter`, so Sone warns when they are used there.
+- Boxes in text: photos, paths and layouts can be children of `Text`, as in `Text("Press ", Photo("key.png").height(16).verticalAlign("middle"))`. They wrap, justify and move to the next page with it.
+- `.underlineStyle()`, `.overlineStyle()` and `.lineThroughStyle()` for `double`, `dotted`, `dashed` and `wavy` lines, and `.underlineOffset()`.
+- `.fontFeature("ss01")` turns on OpenType features, with `.tabularNums()`, `.smallCaps()` and `.fractions()` for the usual ones.
+- `.textTransform()` for uppercase, lowercase and capitalized text, and `.superscript()` and `.subscript()`.
 - `Path().trim()`, `.roundCorners()` and `.roughen()`.
 - `transform` in metadata, for nodes that are drawn through one.
 - `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.
@@ -45,6 +49,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** borders with a different width on each side stay inside the box, meet in the corners at an angle and follow rounded corners.
 - **Breaking:** filters are applied before transforms, as in CSS, so `.scale()` also scales a blur or a shadow.
 - **Breaking:** `toYoloDataset()` and `toCocoDataset()` give the boxes that nodes have after `.rotate()`, `.scale()` and other transforms.
+- **Breaking:** `.underline(2)`, `.overline(2)` and `.lineThrough(2)` are 2 pixels thick. The number used to be ignored. Without one, the line still depends on the font size.
 - Layout, drawing and encoding run off the main thread in Node.js, so rendering a long document no longer holds up a server.
 - PNG images with up to 256 colors are written with a palette, and opaque ones without an alpha channel. The pixels are the same, and the files are often much smaller.
 
@@ -58,6 +63,9 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.autofit()` with `.nowrap()` and an ellipsis shrinks the text instead of showing a very large `…`.
 - A table with `spacing` no longer fails when a row contains an empty child.
 - `.pdf()` of something without a width or a height no longer ends the process.
+- Highlights no longer cover the underline of the text next to them.
+- Spaces between right-to-left spans are where they belong, instead of on the wrong side of a word.
+- Condensed text and custom font axes show in SVG files, as outlines.
 - SVG files show opacity, filters, shadows and photos in the shape of text. They used to leave them out.
 - `toYoloDataset()` and `toCocoDataset()` no longer count every `Span` as a class of its own, which shifted the class numbers.
 

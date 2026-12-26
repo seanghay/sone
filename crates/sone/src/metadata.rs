@@ -9,7 +9,7 @@ use skia_safe::Rect;
 
 use crate::{
     layout::Boxed,
-    paint::frame,
+    paint::text::frame,
     text::{place, Paragraph, Placed},
 };
 
@@ -63,6 +63,12 @@ fn node(out: &mut String, item: &Boxed, x: f32, y: f32) {
             layout.paragraphs.iter().zip(&placed),
             |out, (item, lines)| paragraph(out, item, lines, frame.width(item)),
         );
+        let inline = placed.iter().flatten().flatten().filter_map(Placed::inline);
+        let inline: Vec<_> = inline.collect();
+        if !inline.is_empty() {
+            out.push_str(r#","children":"#);
+            list(out, inline, |out, (boxed, x, y)| node(out, boxed, x, y));
+        }
     }
     out.push('}');
 }

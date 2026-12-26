@@ -19,6 +19,9 @@ import type { PhotoNode } from "./photo.ts";
  */
 export type FontValue = "sans-serif" | "serif" | "monospace" | (string & {});
 
+/** What a line along text looks like. */
+export type DecorationStyle = "solid" | "double" | "dotted" | "dashed" | "wavy";
+
 /**
  * Text styling properties for spans and text
  */
@@ -51,6 +54,12 @@ export interface SpanProps {
   textScale?: number;
   /** variable font axes by their four-letter tag, such as `{ wdth: 80 }` */
   fontVariations?: Record<string, number>;
+  /** OpenType features by their four-letter tag, such as `{ tnum: 1 }` */
+  fontFeatures?: Record<string, number>;
+  /** change the case of letters, as in CSS */
+  textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
+  /** small letters above or below the others */
+  script?: "normal" | "super" | "sub";
 
   offsetY?: Length;
 
@@ -62,17 +71,22 @@ export interface SpanProps {
    */
   textDir?: "ltr" | "rtl";
 
-  /** underline thickness */
-  underline?: Length;
+  /** underline thickness; `"auto"` depends on the font size */
+  underline?: Length | "auto";
   underlineColor?: ColorValue | null;
+  underlineStyle?: DecorationStyle;
+  /** from the baseline to the top of the underline */
+  underlineOffset?: Length;
 
   /** strikethrough thickness */
-  lineThrough?: Length;
+  lineThrough?: Length | "auto";
   lineThroughColor?: ColorValue | null;
+  lineThroughStyle?: DecorationStyle;
 
   /** overline thickness */
-  overline?: Length;
+  overline?: Length | "auto";
   overlineColor?: ColorValue | null;
+  overlineStyle?: DecorationStyle;
 
   /** background highlight */
   highlightColor?: ColorValue | null;
@@ -152,11 +166,19 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "baseDir"
     | "textDir"
     | "fontVariations"
+    | "fontFeatures"
+    | "underlineOffset"
   >
 > &
   Pick<
     TextProps,
-    "clipImage" | "textWrap" | "baseDir" | "textDir" | "fontVariations"
+    | "clipImage"
+    | "textWrap"
+    | "baseDir"
+    | "textDir"
+    | "fontVariations"
+    | "fontFeatures"
+    | "underlineOffset"
   >;
 
 export interface SpanPropsBuilder<T> {
@@ -170,15 +192,43 @@ export interface SpanPropsBuilder<T> {
   wordSpacing: (value: NonUndefined<TextProps["wordSpacing"]>) => T;
   textScale: (value: NonUndefined<TextProps["textScale"]>) => T;
   fontVariation: (axis: string, value: number) => T;
+  /**
+   * Turn an OpenType feature of the font on or off, by its four-letter tag.
+   * A font without the feature ignores it.
+   * @example fontFeature("ss01")
+   * @example fontFeature("liga", 0) // no ligatures
+   */
+  fontFeature: (tag: string, value?: number | boolean) => T;
+  /** Digits that are all as wide, so that they line up in columns */
+  tabularNums: (value?: boolean) => T;
+  /** Lowercase letters as small capitals, if the font has them */
+  smallCaps: (value?: boolean) => T;
+  /** Fractions such as `1/2` as one sign, if the font has them */
+  fractions: (value?: boolean) => T;
+  /** Change the case of letters */
+  textTransform: (value: NonUndefined<TextProps["textTransform"]>) => T;
+  /**
+   * Small letters above the others, as in x². They are the font's own if it has
+   * them for all of the text.
+   */
+  superscript: () => T;
+  /** Small letters below the others, as in H₂O */
+  subscript: () => T;
 
+  /** Without a thickness, it depends on the font size */
   underline: (value?: NonUndefined<TextProps["underline"]>) => T;
   underlineColor: (value?: TextProps["underlineColor"]) => T;
+  underlineStyle: (value: DecorationStyle) => T;
+  /** How far below the baseline the underline is. Negative moves it up. */
+  underlineOffset: (value: Length) => T;
 
   lineThrough: (value?: NonUndefined<TextProps["lineThrough"]>) => T;
   lineThroughColor: (value?: TextProps["lineThroughColor"]) => T;
+  lineThroughStyle: (value: DecorationStyle) => T;
 
   overline: (value?: NonUndefined<TextProps["overline"]>) => T;
   overlineColor: (value?: TextProps["overlineColor"]) => T;
+  overlineStyle: (value: DecorationStyle) => T;
 
   highlight: (value?: TextProps["highlightColor"]) => T;
 
@@ -237,14 +287,17 @@ export interface TextPropsBuilder<T>
   textWrap(value: NonUndefined<TextProps["textWrap"]>): T;
 }
 
+/** A box among text, placed as if it were a letter. */
+export type InlineNode = NonNullable<SoneNode>;
+
 /**
- * Text block containing styled spans and plain strings
+ * Text block containing plain strings, styled spans and boxes
  */
 export interface TextNode extends TextPropsBuilder<TextNode> {
   id: number;
   type: "text";
   /** mixed content */
-  children: Array<string | SpanNode>;
+  children: Array<string | SpanNode | InlineNode>;
 }
 
 export type TextDefaultProps = Omit<TextProps, keyof LayoutProps>;
@@ -272,11 +325,26 @@ export interface TextDefaultNode
   children: SoneNode[];
 }
 
+function checkTag(tag: string, what: string, example: string): void {
+  if (/^[ -~]{4}$/.test(tag)) return;
+  throw new TypeError(
+    `${what} have four-letter tags such as "${example}", not "${tag}".`,
+  );
+}
+
 function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
   return {
     props,
     underline(value?: NonUndefined<TextProps["underline"]>) {
-      props.underline = value == null ? 1.0 : value;
+      props.underline = value ?? "auto";
+      return this as unknown as T;
+    },
+    underlineStyle(value) {
+      props.underlineStyle = value;
+      return this as unknown as T;
+    },
+    underlineOffset(value) {
+      props.underlineOffset = value;
       return this as unknown as T;
     },
     underlineColor(value) {
@@ -284,7 +352,11 @@ function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
       return this as unknown as T;
     },
     overline(value?: NonUndefined<TextProps["overline"]>) {
-      props.overline = value == null ? 1.0 : value;
+      props.overline = value ?? "auto";
+      return this as unknown as T;
+    },
+    overlineStyle(value) {
+      props.overlineStyle = value;
       return this as unknown as T;
     },
     overlineColor(value) {
@@ -292,7 +364,11 @@ function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
       return this as unknown as T;
     },
     lineThrough(value?: NonUndefined<TextProps["lineThrough"]>) {
-      props.lineThrough = value == null ? 1.0 : value;
+      props.lineThrough = value ?? "auto";
+      return this as unknown as T;
+    },
+    lineThroughStyle(value) {
+      props.lineThroughStyle = value;
       return this as unknown as T;
     },
     lineThroughColor(value) {
@@ -337,12 +413,34 @@ function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
       return this as unknown as T;
     },
     fontVariation(axis: string, value: number): T {
-      if (!/^[ -~]{4}$/.test(axis)) {
-        throw new TypeError(
-          `Font variation axes have four-letter tags such as "wdth", not "${axis}".`,
-        );
-      }
+      checkTag(axis, "Font variation axes", "wdth");
       props.fontVariations = { ...props.fontVariations, [axis]: value };
+      return this as unknown as T;
+    },
+    fontFeature(tag, value = 1) {
+      checkTag(tag, "Font features", "tnum");
+      props.fontFeatures = { ...props.fontFeatures, [tag]: Number(value) };
+      return this as unknown as T;
+    },
+    tabularNums(value = true) {
+      return this.fontFeature("tnum", value);
+    },
+    smallCaps(value = true) {
+      return this.fontFeature("smcp", value);
+    },
+    fractions(value = true) {
+      return this.fontFeature("frac", value);
+    },
+    textTransform(value) {
+      props.textTransform = value;
+      return this as unknown as T;
+    },
+    superscript() {
+      props.script = "super";
+      return this as unknown as T;
+    },
+    subscript() {
+      props.script = "sub";
       return this as unknown as T;
     },
     wordSpacing(value: NonUndefined<TextProps["wordSpacing"]>): T {
@@ -537,11 +635,12 @@ export function TextDefault(...children: SoneNode[]): TextDefaultNode {
 
 /**
  * Creates a text block with mixed content
- * @param children - strings and span nodes
+ * @param children - strings, spans, and boxes to place among them
  * @example Text("Hello ", Span("world").color("red")).size(14)
+ * @example Text("Press ", Photo("key.png").height(16).verticalAlign("middle"))
  */
 export function Text(
-  ...children: Array<SpanNode | string | undefined | null>
+  ...children: Array<SpanNode | InlineNode | string | undefined | null>
 ): TextNode {
   return {
     id: -1,

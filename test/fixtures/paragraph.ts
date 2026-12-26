@@ -1,10 +1,10 @@
 /** Laying out text through the public API and reading back its lines. */
 
 import { Column, Text } from "../../src/index.ts";
-import type { SpanNode, TextNode, TextProps } from "../../src/nodes/index.ts";
+import type { TextNode, TextProps } from "../../src/nodes/index.ts";
 import { type Block, type Metadata, renderWithMetadata } from "./metadata.ts";
 
-type Content = Array<string | SpanNode>;
+type Content = TextNode["children"];
 
 const blocksOf = (metadata: Metadata): Block[] => {
   const { blocks } = metadata.props;

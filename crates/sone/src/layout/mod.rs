@@ -18,7 +18,7 @@ use crate::{
     css::length as calc,
     doc::{Kind, Node, Style as TextStyle, Text},
     error::Result,
-    text::{self, fonts::Fonts, Paragraph},
+    text::{self, fonts::Fonts, Inline, Paragraph},
 };
 use style::style;
 use table::Table;
@@ -57,6 +57,8 @@ pub struct Space {
 pub struct Context<'a> {
     pub fonts: &'a mut Fonts,
     sizes: HashMap<(*const Node, Option<u32>, Option<u32>), (f32, f32)>,
+    /// Boxes among text, by the width there is for them.
+    inline: HashMap<(*const Node, Option<u32>), Rc<Boxed>>,
 }
 
 impl<'a> Context<'a> {
@@ -64,7 +66,36 @@ impl<'a> Context<'a> {
         Self {
             fonts,
             sizes: HashMap::new(),
+            inline: HashMap::new(),
         }
+    }
+
+    /// Lay out a box that is part of a line: as wide as its content, but no
+    /// wider than the text may be.
+    fn inline(&mut self, node: &Rc<Node>, width: Option<f32>) -> Result<Inline> {
+        let key = (Rc::as_ptr(node), width.map(f32::to_bits));
+        if let Some(boxed) = self.inline.get(&key) {
+            return Inline::new(boxed.clone());
+        }
+        let relative = |key| node.props.length(key).is_some_and(|l| l.percent != 0.);
+        let free = Space {
+            width: width.filter(|_| relative("width")),
+            height: None,
+        };
+        let mut boxed = self.layout(node, free)?;
+        if let Some(width) = width {
+            let margins = boxed.margin.left + boxed.margin.right;
+            if boxed.width + margins > width && free.width.is_none() {
+                let space = Space {
+                    width: Some(width),
+                    height: None,
+                };
+                boxed = self.layout(node, space)?;
+            }
+        }
+        let boxed = Rc::new(boxed);
+        self.inline.insert(key, boxed.clone());
+        Inline::new(boxed)
     }
 
     /// The size of `node` alone, stretched to `space` where it has no own size.
@@ -349,7 +380,7 @@ impl<'c, 'f> Tree<'c, 'f> {
         };
         match &node.text {
             _ if hidden => {}
-            Some(text) => boxed.text = Some(fit(self.context.fonts, text, content, true)?),
+            Some(text) => boxed.text = Some(fit(self.context, text, content, true)?),
             None if node.kind == Kind::Grid => {
                 boxed.children = grid::children(self.context, &node, content)?;
             }
@@ -388,7 +419,7 @@ impl<'c, 'f> Tree<'c, 'f> {
                 height: available.height.into_option(),
             };
             let result = match &node.text {
-                Some(text) => fit(context.fonts, text, space, known.height.is_some())
+                Some(text) => fit(context, text, space, known.height.is_some())
                     .map(|layout| layout.size(text, space)),
                 None if node.kind == Kind::Grid => grid::size(context, node, space),
                 None => Ok((0., 0.)),
@@ -494,11 +525,17 @@ impl TextLayout {
 
 /// Lay out text in `space`, resizing it when autofit asks for that. `fixed`
 /// says the height is imposed rather than merely available.
-fn fit(fonts: &mut Fonts, text: &Text, space: Space, fixed: bool) -> Result<TextLayout> {
+fn fit(context: &mut Context, text: &Text, space: Space, fixed: bool) -> Result<TextLayout> {
     let options = &text.options;
     let turned = matches!(options.orientation, 90 | 270);
     let wrap = if turned { space.height } else { space.width }.unwrap_or(f32::NAN);
     let own = &text.style.font;
+    let inline = text.spans.iter().filter_map(|span| span.inline.as_ref());
+    let available = Some(wrap).filter(|width| width.is_finite());
+    let boxes = inline
+        .map(|node| context.inline(node, available))
+        .collect::<Result<Vec<_>>>()?;
+    let fonts = &mut *context.fonts;
     let mut at = |size: f32, scale: f32| -> Result<TextLayout> {
         let style = if (size, scale) == (own.size, own.scale) {
             text.style.clone()
@@ -506,7 +543,7 @@ fn fit(fonts: &mut Fonts, text: &Text, space: Space, fixed: bool) -> Result<Text
             Rc::new(text.style.resized(size, scale))
         };
         Ok(TextLayout {
-            paragraphs: text::layout(fonts, text, &style, scale / own.scale, wrap)?,
+            paragraphs: text::layout(fonts, text, &style, scale / own.scale, wrap, &boxes)?,
             style,
         })
     };

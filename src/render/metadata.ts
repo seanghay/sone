@@ -115,7 +115,11 @@ export interface SoneMetadataNode {
     | TableProps
     | TableCellProps;
   children?: SoneMetadataNode[];
-  /** The text as it was given: strings, and spans with their style. */
+  /**
+   * The text as it was given, except for `textTransform`: strings, and spans
+   * with their style. A box is `"\ufffc"` here and in `paragraphs`, and is in
+   * `children` if it is not cut off.
+   */
   text?: Array<string | [text: string, style: number]>;
   /** The text as it was laid out. */
   paragraphs?: SoneMetadataParagraph[];
@@ -181,8 +185,11 @@ export async function createMetadata(
   const nodes = new Map<number, CompiledNode>();
   const collect = (node: CompiledNode) => {
     nodes.set(node.id, node);
-    if (node.type === "text") return;
-    for (const child of node.children) collect(child as CompiledNode);
+    for (const child of node.children) {
+      if (typeof child === "object" && child.type !== "span") {
+        collect(child as CompiledNode);
+      }
+    }
   };
   collect(root);
 
@@ -202,13 +209,15 @@ export async function createMetadata(
     };
     if (Object.keys(props).length > 0) out.props = props;
     if (isText) {
-      out.text = (node.children as Array<string | SpanNode>).map((child) =>
-        typeof child === "string"
-          ? child
-          : [child.children, spans.get(child) as number],
-      );
+      out.text = node.children.map((child) => {
+        if (typeof child === "string") return child;
+        if (child.type !== "span") return "\ufffc";
+        const span = child as SpanNode;
+        return [span.children, spans.get(span) as number];
+      });
       if (paragraphs != null) out.paragraphs = paragraphs;
-    } else if (children != null && CONTAINERS.has(node.type)) {
+    }
+    if (children != null && (isText || CONTAINERS.has(node.type))) {
       out.children = children.map(describe);
     }
     return out;

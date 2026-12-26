@@ -97,6 +97,23 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// Something of a given width that has no glyphs.
+    pub fn blank(text: &str, width: f32) -> Self {
+        let mut advances = vec![width; text.len() + 1];
+        advances[0] = 0.;
+        Self {
+            advances,
+            glyphs: Vec::new(),
+            visible: 0,
+            letter_spacing: 0.,
+        }
+    }
+
+    fn ids(&self) -> impl Iterator<Item = (GlyphId, u32)> + '_ {
+        let runs = self.glyphs.iter();
+        runs.flat_map(|run| run.ids.iter().copied().zip(run.starts.iter().copied()))
+    }
+
     /// Draw part of the text with its top left corner at `at`, without shaping
     /// it again. Returns false if it cannot be cut out of the whole.
     pub fn paint(
@@ -262,6 +279,35 @@ impl Fonts {
         let value = (-metrics.ascent, metrics.descent);
         self.metrics.insert(spec.key.clone(), value);
         Ok(value)
+    }
+
+    /// The height of a lowercase x.
+    pub fn x_height(&self, spec: &FontSpec) -> Result<f32> {
+        let family = self.resolve(&spec.families)?[0];
+        let faces = self.faces.iter().find(|(name, _)| name == family);
+        let face = faces.and_then(|(_, faces)| faces.first());
+        let face = face.ok_or("Font family is not registered.")?.clone();
+        let (_, metrics) = Font::from_typeface(face, spec.size).metrics();
+        Ok(match metrics.x_height > 0. {
+            true => metrics.x_height,
+            false => spec.size / 2.,
+        })
+    }
+
+    /// Whether a feature gives every letter of `text` another glyph.
+    pub fn covers(&mut self, plain: &FontSpec, changed: &FontSpec, text: &str) -> Result<bool> {
+        let (plain, changed) = (self.shape(plain, text)?, self.shape(changed, text)?);
+        let blank = |start: u32| {
+            let rest = text.get(start as usize..);
+            rest.is_some_and(|rest| rest.starts_with(char::is_whitespace))
+        };
+        let mut found = false;
+        let mut same = plain.ids().zip(changed.ids()).filter(|((_, at), _)| {
+            found = true;
+            !blank(*at)
+        });
+        let same = same.any(|((a, _), (b, _))| a == b);
+        Ok(found && !same && plain.ids().count() == changed.ids().count())
     }
 
     /// Where `text` may break, cached because autofit asks at every size.
@@ -454,6 +500,9 @@ impl Fonts {
             &FontArguments::new()
                 .set_variation_design_position(VariationPosition { coordinates: &axes }),
         );
+        for (tag, value) in &spec.features {
+            style.add_font_feature(String::from_utf8_lossy(tag), *value);
+        }
         style.set_foreground_paint(paint);
 
         let mut paragraph_style = ParagraphStyle::new();

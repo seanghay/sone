@@ -33,11 +33,11 @@ test("Span with text decorations", () => {
     .overline()
     .overlineColor("green");
 
-  expect(span.props.underline).toBe(1.0);
+  expect(span.props.underline).toBe("auto");
   expect(span.props.underlineColor).toBe("blue");
   expect(span.props.lineThrough).toBe(2);
   expect(span.props.lineThroughColor).toBe("red");
-  expect(span.props.overline).toBe(1.0);
+  expect(span.props.overline).toBe("auto");
   expect(span.props.overlineColor).toBe("green");
 });
 

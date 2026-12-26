@@ -5,8 +5,9 @@ pub mod fonts;
 use std::rc::Rc;
 
 use crate::{
-    doc::{Direction, Style, Text, TextAlign, TextOptions},
+    doc::{Direction, Script, Style, Text, TextAlign, TextOptions, OBJECT},
     error::Result,
+    layout::Boxed,
     text::fonts::{Fonts, Shape},
 };
 
@@ -29,6 +30,10 @@ pub struct Segment {
     pub leader: Option<String>,
     /// The glyphs of the text, as a range of a shaped run.
     pub shape: Option<(Rc<Shape>, usize, usize)>,
+    /// How far below the baseline of the line its own is.
+    pub shift: f32,
+    /// A box instead of text.
+    pub inline: Option<Inline>,
     /// Where the text came from: piece, start and end.
     source: Option<(usize, usize, usize)>,
 }
@@ -46,6 +51,82 @@ impl Segment {
     pub fn spaces(&self) -> usize {
         self.text.bytes().filter(|b| *b == b' ').count()
     }
+}
+
+/// How a box in text is aligned in its line, as with CSS `vertical-align`.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Align {
+    Baseline,
+    Middle,
+    Top,
+    Bottom,
+}
+
+impl Align {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "baseline" => Self::Baseline,
+            "middle" => Self::Middle,
+            "top" => Self::Top,
+            "bottom" => Self::Bottom,
+            _ => return None,
+        })
+    }
+}
+
+/// A box laid out to be placed in a line, like a very large letter.
+#[derive(Clone)]
+pub struct Inline {
+    pub boxed: Rc<Boxed>,
+    align: Align,
+}
+
+impl Inline {
+    pub fn new(boxed: Rc<Boxed>) -> Result<Self> {
+        let align = match boxed.node.props.str("verticalAlign") {
+            Some(name) => {
+                Align::parse(name).ok_or_else(|| format!("Invalid verticalAlign {name:?}."))?
+            }
+            None => Align::Baseline,
+        };
+        Ok(Self { boxed, align })
+    }
+
+    /// With the margins, which can be negative.
+    fn size(&self) -> (f32, f32) {
+        let Boxed {
+            width,
+            height,
+            margin,
+            ..
+        } = &*self.boxed;
+        (
+            (width + margin.left + margin.right).max(0.),
+            (height + margin.top + margin.bottom).max(0.),
+        )
+    }
+
+    /// How much of it is above the baseline, if that can be told without the
+    /// rest of the line.
+    fn ascent(&self, x_height: f32) -> f32 {
+        let (_, height) = self.size();
+        match self.align {
+            Align::Middle => (height + x_height) / 2.,
+            _ => baseline(&self.boxed).map_or(height, |at| at + self.boxed.margin.top),
+        }
+    }
+}
+
+/// Where the first line of text in a box has its baseline.
+fn baseline(boxed: &Boxed) -> Option<f32> {
+    let upright = |text: &&Text| text.options.orientation == 0;
+    if let (Some(layout), Some(_)) = (&boxed.text, boxed.node.text.as_ref().filter(upright)) {
+        let mut paragraphs = layout.paragraphs.iter();
+        let line = paragraphs.find_map(|p| p.lines.iter().find(|line| line.height > 0.))?;
+        return Some(boxed.border.top + boxed.padding.top + line.baseline);
+    }
+    let mut children = boxed.children.iter();
+    children.find_map(|child| Some(child.y + baseline(child)?))
 }
 
 #[derive(Default)]
@@ -82,6 +163,8 @@ struct Piece<'a> {
     shape: Rc<Shape>,
     ascent: f32,
     descent: f32,
+    shift: f32,
+    inline: Option<Inline>,
     words: Rc<Vec<usize>>,
 }
 
@@ -107,18 +190,53 @@ fn starts_rtl<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
         .unwrap_or(false)
 }
 
+/// Letters without glyphs of their own above or below the line are the usual
+/// ones, this much smaller and moved by a share of the font size.
+const SCRIPT_SIZE: f32 = 0.65;
+const RAISED: f32 = 0.35;
+const LOWERED: f32 = 0.15;
+
+/// The style to draw superscript or subscript with, and how far to move it down.
+fn scripted(fonts: &mut Fonts, style: Rc<Style>, text: &str) -> Result<(Rc<Style>, f32)> {
+    let tags: &[&[u8; 4]] = match style.script {
+        None => return Ok((style, 0.)),
+        Some(Script::Super) => &[b"sups"],
+        Some(Script::Sub) => &[b"subs", b"sinf"],
+    };
+    for tag in tags {
+        let font = style.font.with(|font| font.features.push((**tag, 1)));
+        if fonts.covers(&style.font, &font, text)? {
+            let style = Style {
+                font,
+                ..(*style).clone()
+            };
+            return Ok((Rc::new(style), 0.));
+        }
+    }
+    let size = style.font.size;
+    let small = style.resized(size * SCRIPT_SIZE, style.font.scale);
+    let shift = match style.script {
+        Some(Script::Super) => -RAISED * size,
+        _ => LOWERED * size,
+    };
+    Ok((Rc::new(small), shift))
+}
+
 /// Lay out a text node at `max_width`; NaN or infinity never wraps. `base`
 /// styles bare strings, separately from the node so autofit can resize it, and
-/// `condense` scales the width of the spans to match.
+/// `condense` scales the width of the spans to match. `boxes` are those among
+/// the text, in order.
 pub fn layout(
     fonts: &mut Fonts,
     text: &Text,
     base: &Rc<Style>,
     condense: f32,
     max_width: f32,
+    boxes: &[Inline],
 ) -> Result<Vec<Paragraph>> {
     let options = &text.options;
-    let mut blocks: Vec<Vec<(Rc<Style>, &str)>> = vec![Vec::new()];
+    let mut boxes = boxes.iter();
+    let mut blocks: Vec<Vec<(Rc<Style>, &str, Option<Inline>)>> = vec![Vec::new()];
     for span in &text.spans {
         let style = match &span.style {
             Some(style) if condense != 1. => {
@@ -128,11 +246,17 @@ pub fn layout(
             Some(style) => style,
             None => base,
         };
+        if span.inline.is_some() {
+            let inline = boxes.next().cloned();
+            let block = blocks.last_mut().unwrap();
+            block.push((style.clone(), OBJECT, inline));
+            continue;
+        }
         for (index, part) in span.text.split('\n').enumerate() {
             if index > 0 {
                 blocks.push(Vec::new());
             }
-            blocks.last_mut().unwrap().push((style.clone(), part));
+            blocks.last_mut().unwrap().push((style.clone(), part, None));
         }
     }
 
@@ -146,7 +270,23 @@ pub fn layout(
         .into_iter()
         .map(|block| {
             let mut pieces = Vec::with_capacity(block.len());
-            for (style, text) in block {
+            for (style, text, inline) in block {
+                if let Some(inline) = inline {
+                    let (width, height) = inline.size();
+                    let ascent = inline.ascent(fonts.x_height(&style.font)?);
+                    pieces.push(Piece {
+                        shape: Rc::new(Shape::blank(text, width)),
+                        words: Rc::default(),
+                        ascent,
+                        descent: height - ascent,
+                        shift: 0.,
+                        inline: Some(inline),
+                        style,
+                        text,
+                    });
+                    continue;
+                }
+                let (style, shift) = scripted(fonts, style, text)?;
                 let (ascent, descent) = fonts.metrics(&style.font)?;
                 pieces.push(Piece {
                     shape: fonts.shape(&style.font, text)?,
@@ -159,6 +299,8 @@ pub fn layout(
                     text,
                     ascent,
                     descent,
+                    shift,
+                    inline: None,
                 });
             }
             let mut breaker = Breaker {
@@ -256,7 +398,10 @@ impl Breaker<'_> {
             tab: false,
             leader: None,
             shape: Some((source.shape.clone(), start, end)),
-            source: Some((piece, start, end)),
+            shift: source.shift,
+            inline: source.inline.clone(),
+            // A box is kept or left out as a whole.
+            source: source.inline.is_none().then_some((piece, start, end)),
         }
     }
 
@@ -497,7 +642,8 @@ impl Breaker<'_> {
 
         const ELLIPSIS: &str = "…";
         let segments = &mut line.segments;
-        let Some(mut ellipsis) = segments.iter().rfind(|s| !s.tab).cloned() else {
+        let text = |s: &&Segment| !s.tab && s.inline.is_none();
+        let Some(mut ellipsis) = segments.iter().rfind(text).cloned() else {
             return Ok(true);
         };
         let shape = self.fonts.shape(&ellipsis.style.font, ELLIPSIS)?;
@@ -543,12 +689,15 @@ fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
         for segment in &line.segments {
             line.width += segment.width;
             let height = segment.height();
-            let leading = match options.line_height {
-                Some(multiple) => (segment.style.font.size * multiple - height) / 2.,
-                None => 0.,
+            let leading = match (&segment.inline, options.line_height) {
+                (Some(Inline { align, .. }), _) if matches!(align, Align::Top | Align::Bottom) => {
+                    continue;
+                }
+                (None, Some(multiple)) => (segment.style.font.size * multiple - height) / 2.,
+                _ => 0.,
             };
-            above = above.max(leading + segment.ascent);
-            below = below.max(leading + segment.descent);
+            above = above.max(leading + segment.ascent - segment.shift);
+            below = below.max(leading + segment.descent + segment.shift);
             raised = raised.min(segment.style.offset_y);
             lowered = lowered.max(segment.style.offset_y);
             if index + 1 < count {
@@ -556,6 +705,30 @@ fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
             }
         }
         let raised = if raised.is_finite() { raised } else { 0. };
+        // Boxes at the top or the bottom of the line make it grow at the other
+        // end if they are taller than the rest.
+        let edges = |s: &&mut Segment| {
+            let align = s.inline.as_ref().map(|inline| inline.align);
+            matches!(align, Some(Align::Top | Align::Bottom))
+        };
+        for segment in line.segments.iter().filter(|s| s.inline.is_some()) {
+            let more = segment.height() - (above + below - raised + lowered);
+            match segment.inline.as_ref().map(|inline| inline.align) {
+                Some(Align::Top) if more > 0. => below += more,
+                Some(Align::Bottom) if more > 0. => above += more,
+                _ => {}
+            }
+        }
+        for segment in line.segments.iter_mut().filter(edges) {
+            let height = segment.height();
+            // The offset of the text does not apply to the edges of the line.
+            let offset = segment.style.offset_y;
+            segment.ascent = match segment.inline.as_ref().map(|inline| inline.align) {
+                Some(Align::Top) => above - raised + offset,
+                _ => height - (below + lowered) + offset,
+            };
+            segment.descent = height - segment.ascent;
+        }
         line.baseline = above - raised;
         line.height = above + below - raised + lowered;
         line.segments = merge(
@@ -584,6 +757,10 @@ fn merge(segments: Vec<Segment>, justify: bool) -> Vec<Segment> {
         match out.last_mut() {
             Some(tail)
                 if tail.style.id == segment.style.id
+                    && (Rc::ptr_eq(&tail.style, &segment.style)
+                        || tail.style.font.key == segment.style.font.key)
+                    && tail.inline.is_none()
+                    && segment.inline.is_none()
                     && !tail.tab
                     && !segment.tab
                     && !(justify && (blank(tail) || blank(&segment))) =>
@@ -617,6 +794,29 @@ pub struct Placed<'a> {
 }
 
 impl Placed<'_> {
+    /// Skia leaves out the spaces that text ends with, which are on the left
+    /// when it is written from right to left.
+    pub fn hanging(&self) -> f32 {
+        let Segment { text, shape, .. } = self.segment;
+        let (true, Some((shape, start, end))) = (self.rtl, shape) else {
+            return 0.;
+        };
+        let spaces = text.len() - text.trim_end_matches(' ').len();
+        if spaces == 0 || spaces == text.len() || end - start != text.len() {
+            return 0.;
+        }
+        shape.width(end - spaces, *end) + self.stretch * spaces as f32
+    }
+
+    /// A box among the text, and the position of its corner. It is on whole
+    /// pixels, as the edges of boxes elsewhere are.
+    pub fn inline(&self) -> Option<(&Boxed, f32, f32)> {
+        let boxed = &*self.segment.inline.as_ref()?.boxed;
+        let x = (self.x + boxed.margin.left).round();
+        let y = (self.top() + boxed.margin.top).round();
+        Some((boxed, x, y))
+    }
+
     pub fn top(&self) -> f32 {
         self.baseline - self.segment.ascent
     }
@@ -677,7 +877,7 @@ pub fn place<'a>(
                 placed.push(Placed {
                     segment,
                     x: frame.x + cursor,
-                    baseline: top + line.baseline + segment.style.offset_y,
+                    baseline: top + line.baseline + segment.style.offset_y + segment.shift,
                     width: drawn,
                     stretch,
                     rtl: segment.style.rtl.unwrap_or(paragraph.rtl),

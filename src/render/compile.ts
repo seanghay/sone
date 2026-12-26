@@ -30,6 +30,7 @@ import {
   type TextNode,
   type TextProps,
 } from "../nodes/index.ts";
+import { caseChanger } from "./case.ts";
 
 /** Text properties once the font size is known. */
 type ResolvedTextProps = DefaultTextProps & { size: number };
@@ -58,12 +59,17 @@ export const DEFAULT_TEXT_PROPS: ResolvedTextProps = {
   strokeWidth: 0,
   wordSpacing: 0,
   offsetY: 0,
+  textTransform: "none",
+  script: "normal",
   underline: 0,
   underlineColor: null,
+  underlineStyle: "solid",
   overline: 0,
   overlineColor: null,
+  overlineStyle: "solid",
   lineThrough: 0,
   lineThroughColor: null,
+  lineThroughStyle: "solid",
   highlightColor: null,
   dropShadows: [],
   autofit: false,
@@ -85,8 +91,8 @@ export interface CompiledNode {
   children: Array<CompiledNode | SpanNode | string>;
 }
 
-/** Props a span takes from its text node unless it sets them itself. */
-const INHERITED = [
+/** Props that text in a box among text takes from the text around it. */
+const INHERITED_BY_BOXES = [
   "size",
   "color",
   "font",
@@ -96,16 +102,28 @@ const INHERITED = [
   "wordSpacing",
   "textScale",
   "fontVariations",
+  "fontFeatures",
+  "textTransform",
   "strokeColor",
   "strokeWidth",
+  "dropShadows",
+] as const satisfies ReadonlyArray<keyof SpanProps>;
+
+/** Props a span takes from its text node unless it sets them itself. */
+const INHERITED = [
+  ...INHERITED_BY_BOXES,
+  "script",
   "underline",
   "underlineColor",
+  "underlineStyle",
+  "underlineOffset",
   "overline",
   "overlineColor",
+  "overlineStyle",
   "lineThrough",
   "lineThroughColor",
+  "lineThroughStyle",
   "highlightColor",
-  "dropShadows",
 ] as const satisfies ReadonlyArray<keyof SpanProps>;
 
 /** Props that are, or contain, CSS lengths. */
@@ -189,6 +207,7 @@ const WITH_LENGTHS = new Set([
   "translateX",
   "translateY",
   "underline",
+  "underlineOffset",
   "width",
   "wordSpacing",
 ]);
@@ -241,15 +260,21 @@ function warnAboutFilters(filters: string[]): void {
   }
 }
 
+function assign(target: SpanProps, source: SpanProps): void {
+  const { fontVariations, fontFeatures } = target;
+  Object.assign(target, source);
+  // Setting one axis or feature keeps the others.
+  if (fontVariations != null) {
+    target.fontVariations = { ...fontVariations, ...source.fontVariations };
+  }
+  if (fontFeatures != null) {
+    target.fontFeatures = { ...fontFeatures, ...source.fontFeatures };
+  }
+}
+
 function assignPresent(target: SpanProps, source: SpanProps): void {
-  const inherited = target.fontVariations;
-  for (const [key, value] of Object.entries(source)) {
-    if (value != null) (target as Record<string, unknown>)[key] = value;
-  }
-  // Setting one axis keeps the others.
-  if (inherited != null && source.fontVariations != null) {
-    target.fontVariations = { ...inherited, ...source.fontVariations };
-  }
+  const present = Object.entries(source).filter(([, value]) => value != null);
+  assign(target, Object.fromEntries(present));
 }
 
 const parseGradients = (source: string): GradientNode[] =>
@@ -452,27 +477,42 @@ export async function compile(
       props.clipImage = photo(props.clipImage, props.size);
     }
 
-    return node.children.map((child) => {
-      if (typeof child === "string") return child;
-      const spanProps: SpanProps = {};
-      for (const key of INHERITED) {
+    const inherit = (keys: ReadonlyArray<keyof SpanProps>): SpanProps => {
+      const out: SpanProps = {};
+      for (const key of keys) {
         const value = (props as TextProps)[key];
-        if (value != null) Object.assign(spanProps, { [key]: value });
+        if (value != null) Object.assign(out, { [key]: value });
       }
-      const inherited = spanProps.fontVariations;
+      return out;
+    };
+    const changesCase =
+      props.textTransform !== "none" ||
+      node.children.some(
+        (child) =>
+          typeof child === "object" &&
+          child.type === "span" &&
+          child.props.textTransform != null,
+      );
+    let change = changesCase ? caseChanger() : (text: string) => text;
+
+    return node.children.flatMap((child): CompiledNode["children"] => {
+      if (typeof child === "string")
+        return [change(child, props.textTransform)];
+      if (child.type !== "span") {
+        // A box ends a word.
+        if (changesCase) change = caseChanger();
+        const inherited = { ...defaults, ...inherit(INHERITED_BY_BOXES) };
+        return visit(child, inherited as ResolvedTextProps);
+      }
+      const spanProps = inherit(INHERITED);
       const size = sizeOf(child.props.size, props.size);
       const own: SpanProps = { ...child.props };
       if (own.size != null) own.size = size;
       resolveUnits(own as Record<string, unknown>, size, rem);
-      Object.assign(spanProps, own);
-      if (inherited != null) {
-        spanProps.fontVariations = {
-          ...inherited,
-          ...child.props.fontVariations,
-        };
-      }
+      assign(spanProps, own);
       resolveGradientColor(spanProps);
-      return { ...child, props: spanProps };
+      const children = change(child.children, spanProps.textTransform);
+      return [{ ...child, children, props: spanProps }];
     });
   };
 
@@ -566,13 +606,10 @@ export function findFonts(node: SoneNode): Set<FontValue> | undefined {
   if (node.type === "text") {
     const fonts = new Set<FontValue>();
 
-    for (const span of node.children) {
-      if (typeof span === "string") continue;
-      if (span.props.font != null) {
-        for (const font of span.props.font) {
-          fonts.add(font);
-        }
-      }
+    for (const child of node.children) {
+      if (typeof child === "string") continue;
+      const own = child.type === "span" ? child.props.font : findFonts(child);
+      for (const font of own ?? []) fonts.add(font);
     }
 
     if (node.props.font != null) {

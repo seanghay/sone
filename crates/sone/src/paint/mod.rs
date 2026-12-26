@@ -9,14 +9,15 @@ pub mod layer;
 pub mod shape;
 pub mod stream;
 pub mod svg;
+pub mod text;
 
 use skia_safe::{
-    canvas::{SaveLayerRec, SrcRectConstraint},
+    canvas::SrcRectConstraint,
     corner_path_effect, dash_path_effect, discrete_path_effect, image_filters,
     paint::{Cap, Join, Style as PaintStyle},
     trim_path_effect,
     utils::parse_path,
-    BlendMode, Canvas, ClipOp, Color4f, CubicResampler, FilterMode, Image, MipmapMode, Paint, Path,
+    Canvas, ClipOp, Color4f, CubicResampler, FilterMode, Image, MipmapMode, Paint, Path,
     PathBuilder, PathEffect, PathFillType, Picture, PictureRecorder, Point, Rect, SamplingOptions,
     TileMode,
 };
@@ -24,10 +25,10 @@ use skia_safe::{
 use crate::{
     css,
     css::{color, length::Position, shadow::Shadow},
-    doc::{Fill, Kind, Node, Props, Text},
+    doc::{Kind, Node, Props},
     error::Result,
     layout::table::Table,
-    layout::{Boxed, TextLayout},
+    layout::Boxed,
     paint::{
         border::{Border, Line, Look},
         gradient::Gradient,
@@ -36,7 +37,6 @@ use crate::{
         svg::{Brush, Mark},
     },
     text::fonts::Fonts,
-    text::{place, Frame, Placed},
 };
 
 const BLACK: Color4f = Color4f::new(0., 0., 0., 1.);
@@ -617,178 +617,6 @@ impl Painter<'_> {
         }
         self.canvas.draw_path(&path, &paint);
     }
-
-    fn text(&mut self, item: &Boxed, text: &Text, layout: &TextLayout, area: Rect) -> Result<()> {
-        let Some(clip) = &text.clip_image else {
-            return self.glyphs(item, text, layout, area);
-        };
-        self.layered = true;
-        if self.svg {
-            return self.masked(
-                false,
-                |p| p.glyphs(item, text, layout, area),
-                |p| p.photo(clip, None, area, true),
-            );
-        }
-        self.scoped(|p| {
-            p.canvas.save_layer(&SaveLayerRec::default());
-            p.scoped(|p| p.photo(clip, None, area, true))?;
-            // Keep the image only where there are glyphs.
-            let mut paint = fill(BLACK);
-            paint.set_blend_mode(BlendMode::DstIn);
-            p.canvas.save_layer(&SaveLayerRec::default().paint(&paint));
-            p.glyphs(item, text, layout, area)
-        })
-    }
-
-    fn glyphs(&mut self, item: &Boxed, text: &Text, layout: &TextLayout, area: Rect) -> Result<()> {
-        let frame = frame(item, text, text.options.orientation, (area.left, area.top));
-        self.scoped(|p| {
-            match text.options.orientation {
-                90 => p.canvas.translate((area.right, area.top)),
-                180 => p.canvas.translate((area.right, area.bottom)),
-                270 => p.canvas.translate((area.left, area.bottom)),
-                _ => p.canvas,
-            };
-            if matches!(text.options.orientation, 90 | 180 | 270) {
-                p.canvas.rotate(text.options.orientation as f32, None);
-            }
-            let origin = match text.options.orientation {
-                0 => (area.left, area.top),
-                _ => (0., 0.),
-            };
-            let placed = place(&layout.paragraphs, &text.options, frame);
-            for segment in placed.iter().flatten().flatten() {
-                p.segment(segment, origin)?;
-            }
-            Ok(())
-        })
-    }
-
-    fn segment(&mut self, placed: &Placed, origin: (f32, f32)) -> Result<()> {
-        let segment = placed.segment;
-        let style = &*segment.style;
-        let bar = style.font.size * 0.08;
-        let line = |p: &Self, color: Option<Color4f>, y: f32, height: f32| {
-            if let Some(color) = color {
-                let area = Rect::from_xywh(placed.x, y, placed.width, height);
-                p.canvas.draw_rect(area, &fill(color));
-            }
-        };
-        line(self, style.underline, placed.baseline + bar, bar);
-        line(self, style.overline, placed.top(), bar);
-        line(self, style.highlight, placed.top(), segment.height());
-
-        for item in &style.shadows {
-            let color = item.color.unwrap_or(BLACK);
-            self.layered = true;
-            if self.svg {
-                self.blurred(item.blur / 2., |p| {
-                    p.canvas.translate(item.offset);
-                    p.run(placed, &Ink::Color(color))
-                })?;
-                continue;
-            }
-            let paint = shadow(item, color);
-            self.canvas
-                .save_layer(&SaveLayerRec::default().paint(&paint));
-            self.run(placed, &Ink::Color(color))?;
-            self.canvas.restore();
-        }
-        if let Some((color, width)) = style.stroke {
-            let mut paint = stroke(color, width);
-            paint.set_stroke_join(Join::Round);
-            paint.set_stroke_miter(2.);
-            self.run(placed, &Ink::Paint(paint))?;
-        }
-        match &style.fill {
-            Fill::Solid(color) => self.run(placed, &Ink::Color(*color))?,
-            Fill::Gradients(list) => {
-                let area = Rect::from_xywh(origin.0, origin.1, segment.width, segment.height());
-                let brush = list.iter().filter_map(|g| self.gradient(g, area)).last();
-                let brush = brush.unwrap_or_else(|| Brush::new(fill(BLACK)));
-                self.brushed(&brush, |p| p.run(placed, &Ink::Paint(brush.paint.clone())))?;
-            }
-        }
-        let middle = placed.baseline - (segment.ascent - segment.descent) / 2.;
-        line(self, style.line_through, middle, bar);
-        Ok(())
-    }
-
-    fn run(&mut self, placed: &Placed, ink: &Ink) -> Result<()> {
-        let text = placed.segment.visible();
-        if text.is_empty() {
-            return Ok(());
-        }
-        let stretches = placed.stretch != 0. && placed.segment.spaces() > 0;
-        if let (Some((shape, start, end)), false) = (&placed.segment.shape, stretches || placed.rtl)
-        {
-            let solid;
-            let paint = match ink {
-                Ink::Color(color) => {
-                    solid = fill(*color);
-                    &solid
-                }
-                Ink::Paint(paint) => paint,
-            };
-            let at = (placed.x, placed.top());
-            if shape.paint(self.canvas, (*start, *end), at, paint) {
-                return Ok(());
-            }
-        }
-        let font = &placed.segment.style.font;
-        let stretched;
-        let font = if stretches {
-            stretched = font.with(|font| font.word_spacing += placed.stretch);
-            &stretched
-        } else {
-            font
-        };
-        let at = (placed.x, placed.top());
-        match ink {
-            Ink::Color(color) => {
-                let run = self.fonts.paragraph(font, text, placed.rtl, *color)?;
-                if font.scale == 1. {
-                    run.paint(self.canvas, at);
-                } else {
-                    self.canvas.save();
-                    self.canvas.translate(at).scale((font.scale, 1.));
-                    run.paint(self.canvas, (0., 0.));
-                    self.canvas.restore();
-                }
-            }
-            Ink::Paint(paint) => {
-                let mut run = self.fonts.build(font, text, placed.rtl, paint)?;
-                if font.scale == 1. {
-                    run.paint(self.canvas, at);
-                } else {
-                    // Scaling the canvas would distort outlines and gradients.
-                    run.visit(|_, run| {
-                        let Some(run) = run else { return };
-                        let mut face = run.font().clone();
-                        face.set_scale_x(font.scale);
-                        let origin = run.origin();
-                        let glyphs = run.positions().iter();
-                        let glyphs = glyphs.map(|p| Point::new(p.x * font.scale, p.y));
-                        self.canvas.draw_glyphs_at(
-                            run.glyphs(),
-                            glyphs.collect::<Vec<_>>().as_slice(),
-                            (at.0 + origin.x * font.scale, at.1 + origin.y),
-                            &face,
-                            paint,
-                        );
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-enum Ink {
-    /// A solid colour, whose shaped run can be cached.
-    Color(Color4f),
-    Paint(Paint),
 }
 
 /// One path effect after another.
@@ -802,34 +630,4 @@ fn then(first: Option<PathEffect>, second: Option<PathEffect>) -> Option<PathEff
 fn has_border(item: &Boxed) -> bool {
     let sides = item.border;
     sides.left != 0. || sides.top != 0. || sides.right != 0. || sides.bottom != 0.
-}
-
-/// The box a text node's lines are placed in. Turned text has its own axes, so
-/// the padding and border it starts from are those of another side, and it starts
-/// at the canvas origin, which drawing moves to the box.
-pub fn frame(item: &Boxed, text: &Text, orientation: i32, origin: (f32, f32)) -> Frame {
-    let sides = |rect: taffy::Rect<f32>| match orientation {
-        90 => (rect.top, rect.bottom, rect.right),
-        270 => (rect.bottom, rect.top, rect.left),
-        _ => (rect.left, rect.right, rect.top),
-    };
-    let (border, padding) = (sides(item.border), sides(item.padding));
-    let inset = if text.options.inset {
-        padding
-    } else {
-        (0., 0., 0.)
-    };
-    let origin = match orientation {
-        0 => origin,
-        _ => (0., 0.),
-    };
-    Frame {
-        x: origin.0 + border.0 + inset.0,
-        y: origin.1 + border.2 + inset.2,
-        extent: match orientation {
-            90 | 270 => item.height,
-            _ => item.width,
-        },
-        inset: border.0 + border.1 + padding.0 + padding.1,
-    }
 }

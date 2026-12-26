@@ -17,7 +17,7 @@ use crate::{
     },
     error::Result,
     paint::{
-        border::Look,
+        border::{Line, Look},
         effect::{self, Effects},
         gradient::Gradient,
         layer::{Image, Layer, Noise},
@@ -124,7 +124,9 @@ impl Props {
                 let key = key.as_str();
                 let valid = if LENGTHS.contains(&key) {
                     text == "auto" || Length::read(text).is_some()
-                } else if PIXELS.contains(&key) {
+                } else if LINES.contains(&key) && text == "auto" {
+                    true
+                } else if PIXELS.contains(&key) || LINES.contains(&key) {
                     Length::read(text).is_some_and(|length| length.percent == 0.)
                 } else if key == "letterSpacing" {
                     Tracking::parse(text).is_some()
@@ -200,22 +202,23 @@ const PIXELS: &[&str] = &[
     "cornerRadius",
     "hangingIndentSize",
     "indentSize",
-    "lineThrough",
     "maxSize",
     "minSize",
     "offsetY",
     "outlineOffset",
     "outlineWidth",
-    "overline",
     "paragraphSpacing",
     "roundCorners",
     "strokeDashArray",
     "strokeDashOffset",
     "strokeWidth",
     "tabStops",
-    "underline",
+    "underlineOffset",
     "wordSpacing",
 ];
+
+/// Lines along text: how thick they are, or `auto`.
+const LINES: &[&str] = &["lineThrough", "overline", "underline"];
 
 pub fn number(value: &Value) -> Option<f32> {
     match value {
@@ -278,6 +281,8 @@ pub struct FontSpec {
     pub scale: f32,
     /// Variable font axes besides the weight, which these can override.
     pub axes: Vec<([u8; 4], f32)>,
+    /// OpenType features, such as `tnum`.
+    pub features: Vec<([u8; 4], i32)>,
     pub key: String,
 }
 
@@ -292,6 +297,7 @@ impl FontSpec {
             word_spacing: 0.,
             scale: 1.,
             axes: Vec::new(),
+            features: Vec::new(),
             key: String::new(),
         };
         spec.with(|_| {})
@@ -317,6 +323,14 @@ impl FontSpec {
             add(u32::from_be_bytes(*tag));
             add(value.to_bits());
         }
+        if !spec.features.is_empty() {
+            // Apart from the axes, which are written in the same way.
+            spec.key.push('\u{3}');
+        }
+        for (tag, value) in &spec.features {
+            let tag = u32::from_be_bytes(*tag);
+            write!(spec.key, "\u{1}{tag:x}\u{1}{value:x}").unwrap();
+        }
         spec
     }
 
@@ -339,6 +353,77 @@ fn axes(value: Option<&Value>) -> Vec<([u8; 4], f32)> {
         .collect()
 }
 
+fn features(value: Option<&Value>) -> Result<Vec<([u8; 4], i32)>> {
+    let features = value.and_then(Value::as_object).into_iter().flatten();
+    let feature = |(tag, value): (&String, &Value)| {
+        let value = match value {
+            Value::Bool(on) => Some(*on as i32),
+            value => number(value).map(|n| n as i32),
+        };
+        let tag: Option<[u8; 4]> = tag.as_bytes().try_into().ok();
+        let plain = |tag: &[u8; 4]| tag.iter().all(|b| (b' '..=b'~').contains(b));
+        tag.filter(plain).zip(value)
+    };
+    features
+        .map(|(tag, value)| {
+            feature((tag, value)).ok_or_else(|| format!("Invalid font feature {tag:?}: {value}."))
+        })
+        .collect()
+}
+
+/// A line along text.
+#[derive(Clone, PartialEq)]
+pub struct Decoration {
+    pub color: Color4f,
+    pub look: Stroke,
+    /// `None` depends on the font size.
+    pub thickness: Option<f32>,
+    /// From the baseline to the top of an underline.
+    pub offset: Option<f32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Stroke {
+    Line(Line),
+    Wavy,
+}
+
+impl Decoration {
+    fn new(props: &Props, name: &str, own: Color4f) -> Result<Option<Self>> {
+        let thickness = match props.get(name) {
+            None => return Ok(None),
+            Some(Value::String(text)) if text == "auto" => None,
+            _ => match props.num(name) {
+                Some(width) if width > 0. => Some(width),
+                _ => return Ok(None),
+            },
+        };
+        let look = match props.str(&format!("{name}Style")) {
+            None => Stroke::Line(Line::Solid),
+            Some("wavy") => Stroke::Wavy,
+            Some(text) => match Line::parse(text) {
+                Some(Line::None) => return Ok(None),
+                Some(line) => Stroke::Line(line),
+                None => return Err(format!("Invalid {name}Style {text:?}.")),
+            },
+        };
+        Ok(Some(Self {
+            // Unset, it is the text's own, or black for gradients.
+            color: props.color(&format!("{name}Color"))?.unwrap_or(own),
+            look,
+            thickness,
+            offset: props.num(&format!("{name}Offset")),
+        }))
+    }
+}
+
+/// Small letters above or below the others.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Script {
+    Super,
+    Sub,
+}
+
 /// Resolved styling of one run of text.
 #[derive(Clone)]
 pub struct Style {
@@ -350,10 +435,11 @@ pub struct Style {
     pub stroke: Option<(Color4f, f32)>,
     pub offset_y: f32,
     pub rtl: Option<bool>,
-    pub underline: Option<Color4f>,
-    pub overline: Option<Color4f>,
-    pub line_through: Option<Color4f>,
+    pub underline: Option<Decoration>,
+    pub overline: Option<Decoration>,
+    pub line_through: Option<Decoration>,
     pub highlight: Option<Color4f>,
+    pub script: Option<Script>,
 }
 
 /// Mirrors `DEFAULT_TEXT_PROPS.size`; only used when a span has no size at all.
@@ -381,18 +467,12 @@ impl Style {
             }
             _ => Fill::Solid(BLACK),
         };
-        // An unset decoration colour is the text's own, or black for gradients.
         let own = match &fill {
             Fill::Solid(color) => *color,
             Fill::Gradients(_) => BLACK,
         };
-        let decoration = |on: &str, colour: &str| {
-            let on = props.num(on).is_some_and(|width| width != 0.);
-            Ok::<_, String>(match on {
-                true => Some(props.color(colour)?.unwrap_or(own)),
-                false => None,
-            })
-        };
+        let decoration = |name| Decoration::new(props, name, own);
+        let features = features(props.get("fontFeatures"))?;
         let families = props.list("font").iter();
         let families = families.filter_map(|f| f.as_str().map(Into::into));
         let size = props.num("size").unwrap_or(DEFAULT_SIZE);
@@ -407,6 +487,7 @@ impl Style {
             font.word_spacing = props.num("wordSpacing").unwrap_or(0.);
             font.scale = text_scale(props, "textScale").unwrap_or(1.);
             font.axes = axes(props.get("fontVariations"));
+            font.features = features;
         });
         let mut shadows = shadows(props.list("dropShadows"))?;
         for shadow in &mut shadows {
@@ -424,9 +505,15 @@ impl Style {
                 .zip(props.num("strokeWidth").filter(|w| *w != 0.)),
             offset_y: props.num("offsetY").unwrap_or(0.),
             rtl: props.str("textDir").map(|dir| dir == "rtl"),
-            underline: decoration("underline", "underlineColor")?,
-            overline: decoration("overline", "overlineColor")?,
-            line_through: decoration("lineThrough", "lineThroughColor")?,
+            underline: decoration("underline")?,
+            overline: decoration("overline")?,
+            line_through: decoration("lineThrough")?,
+            script: match props.str("script") {
+                None | Some("normal") => None,
+                Some("super") => Some(Script::Super),
+                Some("sub") => Some(Script::Sub),
+                Some(text) => return Err(format!("Invalid script {text:?}.")),
+            },
             highlight: props.color("highlightColor")?,
             fill,
         })
@@ -554,7 +641,12 @@ pub struct Span {
     /// `None` is a bare string, styled by the text node.
     pub style: Option<Rc<Style>>,
     pub text: String,
+    /// A box among the text, which then is [`OBJECT`].
+    pub inline: Option<Rc<Node>>,
 }
+
+/// What Unicode has for something in text that is not text.
+pub const OBJECT: &str = "\u{fffc}";
 
 pub struct Text {
     pub style: Rc<Style>,
@@ -629,8 +721,8 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
             options: TextOptions::new(&props),
             spans: children
                 .into_iter()
-                .filter_map(|c| span(c, styles))
-                .collect(),
+                .filter_map(|c| span(c, styles).transpose())
+                .collect::<Result<_>>()?,
             clip_image,
         });
     } else {
@@ -640,7 +732,9 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
     }
 
     // Blend modes only reach as far as the nearest group.
-    let mut blends = nodes.iter().any(|node| node.blends);
+    let inline = text.iter().flat_map(|text: &Text| &text.spans);
+    let inline = inline.filter_map(|span| span.inline.as_ref());
+    let mut blends = nodes.iter().chain(inline).any(|node| node.blends);
     let effects = if !mask.is_empty() || effect::KEYS.iter().any(|key| props.get(key).is_some()) {
         let mut effects = Effects::new(&props, mask)?;
         effects.isolate |= blends && effects.is_group(clip.is_some());
@@ -695,20 +789,33 @@ fn layer_image(value: Value, styles: &[Rc<Style>]) -> Result<Image> {
     }
 }
 
-/// A bare string, or `[style, string]`.
-fn span(value: Value, styles: &[Rc<Style>]) -> Option<Span> {
-    match value {
-        Value::String(text) => Some(Span { style: None, text }),
+/// A bare string, `[style, string]`, or a node.
+fn span(value: Value, styles: &[Rc<Style>]) -> Result<Option<Span>> {
+    Ok(match value {
+        Value::String(text) => Some(Span {
+            style: None,
+            text,
+            inline: None,
+        }),
         Value::Array(mut pair) if pair.len() == 2 => {
-            let Some(Value::String(text)) = pair.pop() else {
-                return None;
-            };
-            let style = styles.get(pair[0].as_u64()? as usize)?.clone();
-            Some(Span {
-                style: Some(style),
-                text,
-            })
+            let text = pair.pop();
+            let style = pair[0]
+                .as_u64()
+                .and_then(|index| styles.get(index as usize));
+            match (text, style) {
+                (Some(Value::String(text)), Some(style)) => Some(Span {
+                    style: Some(style.clone()),
+                    text,
+                    inline: None,
+                }),
+                _ => None,
+            }
         }
+        value @ Value::Object(_) => Some(Span {
+            style: None,
+            text: OBJECT.into(),
+            inline: Some(Rc::new(node(value, styles)?)),
+        }),
         _ => None,
-    }
+    })
 }

@@ -186,6 +186,8 @@ export interface LayoutProps {
   cornerSmoothing?: number;
   corner?: "cut" | "round";
   opacity?: number;
+  /** Where a box inside `Text` is in its line. */
+  verticalAlign?: "baseline" | "middle" | "top" | "bottom";
   zIndex?: number;
   blendMode?: BlendMode;
   isolate?: boolean;
@@ -395,6 +397,13 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   bg(...values: NonUndefined<LayoutProps["background"]>): T;
   background(...values: NonUndefined<LayoutProps["background"]>): T;
   opacity(value: NonUndefined<LayoutProps["opacity"]>): T;
+  /**
+   * Where the node is in its line, for boxes inside `Text`. `baseline` puts the
+   * first line of text in the box on the baseline, or the bottom of a box
+   * without text. `middle` is halfway up a lowercase letter.
+   * @default "baseline"
+   */
+  verticalAlign(value: NonUndefined<LayoutProps["verticalAlign"]>): T;
   /**
    * Draw over siblings with a lower value and under those with a higher one.
    * It is 0 unless set. A node always stays with its parent.
@@ -840,6 +849,10 @@ export function layoutPropsBuilder<T>(
     },
     opacity(value: number): T {
       props.opacity = value;
+      return this as unknown as T;
+    },
+    verticalAlign(value): T {
+      props.verticalAlign = value;
       return this as unknown as T;
     },
     zIndex(value: number): T {
