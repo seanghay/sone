@@ -14,7 +14,7 @@ import { Font } from "../../src/index.ts";
 const fontPath = (name: string) =>
   fileURLToPath(new URL(`../font/${name}`, import.meta.url));
 
-/** family -> file, in registration order. */
+/** family -> file, in registration order. A family can have several files. */
 export const TEST_FONTS: Array<[string, string]> = [
   // GoogleSans is first on purpose: generic families resolve to whatever is
   // registered first, and `sans-serif` should be a proportional sans — that is
@@ -22,6 +22,7 @@ export const TEST_FONTS: Array<[string, string]> = [
   ["GoogleSans", "GoogleSans-VariableFont_GRAD,opsz,wght.ttf"],
   ["Geist", "GeistMono-Regular.ttf"],
   ["GeistMono", "GeistMono-Regular.ttf"],
+  ["GeistMono", "GeistMono-Bold.ttf"],
   ["GeistMono-Bold", "GeistMono-Bold.ttf"],
   ["Moul", "Moul-Regular.ttf"],
   ["NotoSansKhmer", "NotoSansKhmer.ttf"],
@@ -29,15 +30,18 @@ export const TEST_FONTS: Array<[string, string]> = [
   ["NotoSansHebrew", "NotoSansHebrew.ttf"],
 ];
 
+/** Remove every font and register the test fonts again. */
+export async function resetTestFonts(): Promise<void> {
+  Font.reset();
+  for (const [family, file] of TEST_FONTS) {
+    await Font.load(family, new Uint8Array(await readFile(fontPath(file))));
+  }
+}
+
 let registered: Promise<void> | null = null;
 
 /** Register every test font. Idempotent and safe to call concurrently. */
 export function registerTestFonts(): Promise<void> {
-  if (registered != null) return registered;
-  registered = (async () => {
-    for (const [family, file] of TEST_FONTS) {
-      await Font.load(family, new Uint8Array(await readFile(fontPath(file))));
-    }
-  })();
+  registered ??= resetTestFonts();
   return registered;
 }

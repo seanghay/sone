@@ -178,3 +178,29 @@ jobs:
           SONE_ENGINE: native
       - run: npm run test:wasm
       - run: npm run build
+
+  visual:
+    name: Visual tests
+    needs: wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm
+          path: prebuilt
+      # See the note in run-tests.
+      - run: npm install -g npm@11
+      - run: npm install
+      - run: npm run test:visual
+        env:
+          SONE_ENGINE: wasm
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: visual-differences
+          path: test/visual/actual/
+          if-no-files-found: ignore

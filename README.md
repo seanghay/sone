@@ -17,12 +17,12 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 
 <table>
   <tr>
-    <td><img src="test/visual/resume-1.jpg" alt="Resume" width="340"></td>
-    <td><img src="test/visual/certificate-1.jpg" alt="Certificate" width="340"></td>
+    <td><img src="test/visual/expected/resume-1.jpg" alt="Resume" width="340"></td>
+    <td><img src="test/visual/expected/certificate-1.jpg" alt="Certificate" width="340"></td>
   </tr>
   <tr>
     <td><img src="examples/business-documents/output/invoice.jpg" alt="Invoice in Khmer and English" width="340"></td>
-    <td><img src="test/visual/app-1.jpg" alt="App interface" width="340"></td>
+    <td><img src="test/visual/expected/app-1.jpg" alt="App interface" width="340"></td>
   </tr>
 </table>
 
@@ -87,20 +87,20 @@ await writeFile("card.pdf", await sone(card).pdf());
 
 <table>
   <tr>
-    <td><img src="test/visual/table-span-combined.jpg" alt="Table with spans" width="340"></td>
-    <td><img src="test/visual/grid-1.jpg" alt="Grid" width="340"></td>
+    <td><img src="test/visual/expected/table-span-combined.jpg" alt="Table with spans" width="340"></td>
+    <td><img src="test/visual/expected/grid-1.jpg" alt="Grid" width="340"></td>
   </tr>
   <tr>
-    <td><img src="test/visual/text-wrap-balance-1.jpg" alt="Balanced wrapping" width="340"></td>
-    <td><img src="test/visual/tab-leader-1.jpg" alt="Tab leaders" width="340"></td>
+    <td><img src="test/visual/expected/text-wrap-balance-1.jpg" alt="Balanced wrapping" width="340"></td>
+    <td><img src="test/visual/expected/tab-leader-1.jpg" alt="Tab leaders" width="340"></td>
   </tr>
   <tr>
-    <td><img src="test/visual/bidi-mixed.jpg" alt="Bidirectional text" width="340"></td>
-    <td><img src="test/visual/shiki-1.jpg" alt="Syntax highlighting" width="340"></td>
+    <td><img src="test/visual/expected/bidi-mixed.jpg" alt="Bidirectional text" width="340"></td>
+    <td><img src="test/visual/expected/shiki-1.jpg" alt="Syntax highlighting" width="340"></td>
   </tr>
   <tr>
-    <td><img src="test/visual/path-gradient.jpg" alt="Paths and gradients" width="340"></td>
-    <td><img src="test/visual/clip-group.jpg" alt="Clip groups" width="340"></td>
+    <td><img src="test/visual/expected/path-gradient.jpg" alt="Paths and gradients" width="340"></td>
+    <td><img src="test/visual/expected/clip-group.jpg" alt="Clip groups" width="340"></td>
   </tr>
 </table>
 

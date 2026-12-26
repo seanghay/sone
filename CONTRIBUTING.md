@@ -27,7 +27,7 @@ The WebAssembly build also needs [Emscripten](https://emscripten.org) 4.0.23, ex
 | `npm run build:wasm` | Build the WebAssembly module |
 | `npm test` | Run the tests on the native addon |
 | `npm run test:wasm` | Run the same tests on WebAssembly |
-| `npm run test:visual` | Redraw the images and PDFs in `test/visual/` |
+| `npm run test:visual` | Draw the scenes in `test/visual/scenes/` and compare them with `test/visual/expected/` |
 | `cargo test --release` | Run the Rust tests |
 | `npm run lint` | Check formatting, lint rules and types |
 | `npm run format` | Format TypeScript and Rust |
@@ -44,7 +44,7 @@ On macOS, run the Rust tests with `PATH="/usr/bin:$PATH"`, because Skia's build 
 | `prebuilt/` | Where engine builds are written |
 | `scripts/` | Build, release, benchmark and test runners |
 | `test/` | Tests, in folders that mirror `src/` |
-| `test/visual/` | Scenes and the images they produce |
+| `test/visual/` | Scenes, and the images and PDFs they should produce |
 | `docs/` | The documentation site, and `reference.md` |
 | `examples/` | Complete projects that use Sone |
 
@@ -59,7 +59,7 @@ The engine has two bindings, `node.rs` and `wasm.rs`. A change to one usually ne
 ## Pull requests
 
 - Add a test for each bug fix or new feature.
-- If the output changes, run `npm run test:visual` and include the new images.
+- If the output changes on purpose, run `npm run test:visual -- --update` and include the new images. CI fails when a scene no longer looks as expected; it attaches the images that differ.
 - Update `docs/reference.md` and `CHANGELOG.md` when users would notice the change.
 - Start commit messages with a [conventional](https://www.conventionalcommits.org) prefix such as `feat:` or `fix:`.
 

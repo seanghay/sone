@@ -176,3 +176,6 @@ docs/.source/
 target/
 /prebuilt/*
 !/prebuilt/sone.d.mts
+
+# What scripts/visual.ts draws
+/test/visual/actual/

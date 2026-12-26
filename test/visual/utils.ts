@@ -8,21 +8,27 @@ import type {
   TextNode,
 } from "../../src/index.ts";
 import { Column, render, sone, Text } from "../../src/index.ts";
-// Side-effect import: registers the visual test fonts. Sone uses no system
-// fonts, so this must happen before anything renders.
-import "./load-test-fonts.ts";
+import { registerTestFonts } from "../fixtures/fonts.ts";
+
+// So that a scene can also be run on its own, with `npx tsx`.
+await registerTestFonts();
 
 export const relative = (p: string) =>
   fileURLToPath(new URL(p, import.meta.url));
 
-export async function writeCanvasToFile(root: SoneNode, url: string) {
-  const file = path.parse(fileURLToPath(url));
-  const { canvas } = await sone(root).canvasWithMetadata();
+/** Where scenes write. `scripts/visual.ts` compares it with `expected/`. */
+export const ACTUAL = relative("./actual/");
 
-  await fs.writeFile(
-    path.join(file.dir, `${file.name}.jpg`),
-    await canvas.toBuffer("jpg", { density: 2 }),
-  );
+export async function save(name: string, data: Uint8Array | string) {
+  await fs.mkdir(ACTUAL, { recursive: true });
+  await fs.writeFile(path.join(ACTUAL, name), data);
+}
+
+/** Save a node as a JPG named after its scene. */
+export async function writeCanvasToFile(root: SoneNode, url: string) {
+  const { canvas } = await sone(root).canvasWithMetadata();
+  const { name } = path.parse(fileURLToPath(url));
+  await save(`${name}.jpg`, canvas.toBuffer("jpg", { density: 2 }));
 }
 
 /**
