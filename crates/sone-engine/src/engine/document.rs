@@ -1,4 +1,6 @@
 //! A parsed and laid out document, ready to draw as often as needed.
+use std::rc::Rc;
+
 use serde_json::{json, Value};
 use skia_safe::{ClipOp, Image, Picture, PictureRecorder, Rect};
 
@@ -8,7 +10,7 @@ use crate::engine::{
     layout::pages,
     layout::{Boxed, Context, Space},
     paint::{frame, Painter},
-    text::fonts::Fonts,
+    text::fonts::{Faces, Fonts},
     text::{describe, place},
     Result,
 };
@@ -16,6 +18,9 @@ use crate::engine::{
 pub struct Document {
     root: Boxed,
     images: Vec<Image>,
+    /// What it was laid out with. Its glyphs only make sense in these, even if
+    /// fonts have come or gone since.
+    faces: Faces,
 }
 
 /// One recording of a document, or of a page of it.
@@ -56,7 +61,12 @@ impl Document {
     ) -> Result<Self> {
         let node = doc::parse(json)?;
         let root = Context::new(fonts).layout(&node, Space { width, height })?;
-        Ok(Self { root, images })
+        let faces = fonts.faces().clone();
+        Ok(Self {
+            root,
+            images,
+            faces,
+        })
     }
 
     pub fn size(&self) -> (f32, f32) {
@@ -69,6 +79,13 @@ impl Document {
         page: &Page,
         background: Option<&str>,
     ) -> Result<Picture> {
+        let mut original;
+        let fonts = if Rc::ptr_eq(fonts.faces(), &self.faces) {
+            fonts
+        } else {
+            original = Fonts::with(self.faces.clone());
+            &mut original
+        };
         let mut recorder = PictureRecorder::new();
         let area = Rect::from_wh(page.width, page.height);
         let canvas = recorder.begin_recording(area, false);

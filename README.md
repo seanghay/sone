@@ -120,7 +120,7 @@ Built for real-world document generation: **invoices, letters, open graph images
 
 **Pages are just layout.** `pageHeight` slices the same node tree into pages. Headers, footers, and page breaks are ordinary nodes. No special mode, no different API.
 
-**Performance.** No browser, no Puppeteer, no CDP. Layout, text and drawing run in Rust on [Skia](https://skia.org/), and images are encoded off the main thread in Node.js. Simple images render in around a millisecond, rich documents in tens of milliseconds.
+**Performance.** No browser, no Puppeteer, no CDP. Layout, text and drawing run in Rust on [Skia](https://skia.org/), off the main thread in Node.js. Simple images render in around a millisecond, rich documents in tens of milliseconds.
 
 ## Contributing
 

@@ -28,7 +28,8 @@ export type {
   SoneRenderConfig,
 } from "./render/render.ts";
 export { render, renderPages, renderWithMetadata } from "./render/render.ts";
-export { Font, sone } from "./sone.ts";
+export type { Sone, SoneFonts, SoneOutputs } from "./sone.ts";
+export { createSone, Font, sone } from "./sone.ts";
 export * from "./tools/dataset.ts";
 export * from "./tools/linebreak.ts";
 export * from "./tools/qrcode.ts";

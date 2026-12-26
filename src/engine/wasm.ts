@@ -64,7 +64,7 @@ export async function loadWasm(source?: WasmSource): Promise<NativeEngine> {
   return adapt(module);
 }
 
-const Kind = { Document: 0, Image: 1, Picture: 2 } as const;
+const Kind = { Document: 0, Image: 1, Picture: 2, Fonts: 3 } as const;
 
 function adapt(m: WasmModule): NativeEngine {
   const bytesOf = (input: Input): Uint8Array =>
@@ -185,59 +185,52 @@ function adapt(m: WasmModule): NativeEngine {
       this.width = m._sone_layout_width(value);
       this.height = m._sone_layout_height(value);
     }
-    breaks(pageHeight: number): number[] {
+    async draw(page: number[], background = ""): Promise<NativePicture> {
+      return withInputs(
+        [new Float32Array(page), background],
+        (area, color) =>
+          new WasmPicture(handle(m._sone_draw(this.handle, ...area, ...color))),
+      );
+    }
+    async breaks(pageHeight: number) {
       return Array.from(floats(m._sone_breaks(this.handle, pageHeight)));
     }
-    metadata(): string {
+    async metadata() {
       return decoder.decode(bytes(m._sone_metadata(this.handle)));
     }
   }
 
-  class WasmFonts implements NativeFonts {
-    register(family: string, data: Uint8Array): boolean {
+  class WasmFonts extends Handle implements NativeFonts {
+    constructor() {
+      super(Kind.Fonts, m._sone_fonts());
+    }
+    async register(family: string, data: Uint8Array) {
       return withInputs(
         [family, data],
-        (name, font) => m._sone_font_register(...name, ...font) === 1,
+        (name, font) =>
+          m._sone_font_register(this.handle, ...name, ...font) === 1,
       );
     }
     unregister(family: string): void {
-      withInputs([family], (name) => m._sone_font_unregister(...name));
+      withInputs([family], (name) =>
+        m._sone_font_unregister(this.handle, ...name),
+      );
     }
     reset(): void {
-      m._sone_font_reset();
+      m._sone_font_reset(this.handle);
     }
-    has(family: string): boolean {
-      return withInputs([family], (name) => m._sone_font_has(...name) === 1);
-    }
-    layout(
+    async layout(
       json: string,
       images: NativeImage[],
       width = Number.NaN,
       height = Number.NaN,
-    ): NativeDocument {
+    ): Promise<NativeDocument> {
       return withInputs(
         [json, handles(images)],
         (text, list) =>
           new WasmDocument(
-            handle(m._sone_layout(...text, ...list, width, height)),
-          ),
-      );
-    }
-    draw(
-      document: NativeDocument,
-      page: number[],
-      background = "",
-    ): NativePicture {
-      return withInputs(
-        [new Float32Array(page), background],
-        (area, color) =>
-          new WasmPicture(
             handle(
-              m._sone_draw(
-                (document as WasmDocument).handle,
-                ...area,
-                ...color,
-              ),
+              m._sone_layout(this.handle, ...text, ...list, width, height),
             ),
           ),
       );

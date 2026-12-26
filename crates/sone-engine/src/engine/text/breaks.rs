@@ -23,6 +23,20 @@ extern "C" {
     fn ubrk_setText(iterator: *mut c_void, text: *const u16, length: i32, status: *mut i32);
     #[cfg_attr(windows, link_name = "ubrk_next_78")]
     fn ubrk_next(iterator: *mut c_void) -> i32;
+    #[cfg_attr(windows, link_name = "ubrk_close_78")]
+    fn ubrk_close(iterator: *mut c_void);
+}
+
+/// An open iterator, or null before its first use.
+struct Iterator(Cell<*mut c_void>);
+
+impl Drop for Iterator {
+    fn drop(&mut self) {
+        if !self.0.get().is_null() {
+            // SAFETY: opened by `ubrk_open`, and nothing else refers to it.
+            unsafe { ubrk_close(self.0.get()) }
+        }
+    }
 }
 
 const CHARACTER: usize = 0;
@@ -39,8 +53,8 @@ fn icu(kind: usize, text: &str) -> Vec<usize> {
         return Vec::new();
     }
     thread_local! {
-        static ITERATORS: [Cell<*mut c_void>; 2] =
-            const { [Cell::new(ptr::null_mut()), Cell::new(ptr::null_mut())] };
+        static ITERATORS: [Iterator; 2] =
+            const { [const { Iterator(Cell::new(ptr::null_mut())) }; 2] };
     }
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut offsets = Vec::with_capacity(units.len() + 1);
@@ -50,7 +64,7 @@ fn icu(kind: usize, text: &str) -> Vec<usize> {
     offsets.push(text.len());
 
     ITERATORS.with(|iterators| {
-        let slot = &iterators[kind];
+        let slot = &iterators[kind].0;
         let mut status = 0;
         if slot.get().is_null() {
             skia_safe::shaper::icu::init();

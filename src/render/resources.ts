@@ -1,10 +1,10 @@
 /**
  * The platform differences Sone has: how bytes are read (file system or
- * `fetch`) and what byte type is handed back. Also holds the font registry.
+ * `fetch`) and what byte type is handed back.
  */
 
 import { SoneImage } from "../canvas/image.ts";
-import { FontRegistry } from "../engine/fonts.ts";
+import type { FontRegistry } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
 
 /** A file path or URL, several of them for one family, or font bytes. */
@@ -71,14 +71,20 @@ export const wrap = (bytes: Uint8Array): Uint8Array => {
   return NodeBuffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 };
 
-export const fonts = new FontRegistry();
-
-export async function registerFont(
-  name: string,
-  source: FontSource,
+/** Load fonts into `registry`, in the order given. */
+export async function loadFonts(
+  registry: FontRegistry,
+  sources: Record<string, FontSource>,
 ): Promise<void> {
   await ready();
-  for (const bytes of await loadFontBytes(source)) fonts.register(name, bytes);
+  const loaded = await Promise.all(
+    Object.entries(sources).map(
+      async ([name, source]) => [name, await loadFontBytes(source)] as const,
+    ),
+  );
+  for (const [name, files] of loaded) {
+    for (const bytes of files) await registry.register(name, bytes);
+  }
 }
 
 export async function loadImage(src: string | Uint8Array): Promise<SoneImage> {

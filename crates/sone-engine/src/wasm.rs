@@ -5,9 +5,9 @@
 //! returns -1 on failure, with the message in that buffer.
 mod engine;
 
-use std::{cell::RefCell, slice};
+use std::{cell::RefCell, rc::Rc, slice};
 
-use skia_safe::{Image, Picture};
+use skia_safe::{Data, Image, Picture};
 
 use engine::{
     css,
@@ -54,9 +54,12 @@ impl<T> Table<T> {
     }
 }
 
+type Shared = Rc<RefCell<Fonts>>;
+
 struct State {
-    fonts: Option<Fonts>,
-    documents: Table<Document>,
+    fonts: Table<Shared>,
+    /// With the fonts to draw them with, which may be deleted before them.
+    documents: Table<(Shared, Document)>,
     images: Table<Image>,
     pictures: Table<Picture>,
     result: Vec<u8>,
@@ -65,7 +68,7 @@ struct State {
 thread_local! {
     static STATE: RefCell<State> = const {
         RefCell::new(State {
-            fonts: None,
+            fonts: Table::new(),
             documents: Table::new(),
             images: Table::new(),
             pictures: Table::new(),
@@ -79,10 +82,6 @@ fn with<T>(run: impl FnOnce(&mut State) -> T) -> T {
 }
 
 impl State {
-    fn fonts(&mut self) -> &mut Fonts {
-        self.fonts.get_or_insert_with(Fonts::new)
-    }
-
     fn length(&mut self, outcome: Result<Vec<u8>>) -> i32 {
         match outcome {
             Ok(bytes) => {
@@ -157,42 +156,58 @@ pub extern "C" fn sone_free(kind: u32, handle: u32) {
     with(|s| match kind {
         0 => s.documents.remove(handle),
         1 => s.images.remove(handle),
-        _ => s.pictures.remove(handle),
+        2 => s.pictures.remove(handle),
+        _ => s.fonts.remove(handle),
     });
+}
+
+#[no_mangle]
+pub extern "C" fn sone_fonts() -> u32 {
+    with(|s| s.fonts.insert(Rc::new(RefCell::new(Fonts::new()))))
 }
 
 /// 1 when registered, 0 when the data is not a font.
 #[no_mangle]
 pub unsafe extern "C" fn sone_font_register(
+    fonts: u32,
     family: *const u8,
     family_count: usize,
     bytes: *const u8,
     count: usize,
 ) -> u32 {
     let family = text(family, family_count).unwrap_or_default();
-    with(|s| s.fonts().register(family, view(bytes, count)).into())
+    let data = Data::new_copy(view(bytes, count));
+    with(|s| {
+        s.fonts
+            .get(fonts)
+            .is_ok_and(|f| f.borrow_mut().register(family, data))
+            .into()
+    })
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn sone_font_unregister(family: *const u8, count: usize) {
+pub unsafe extern "C" fn sone_font_unregister(fonts: u32, family: *const u8, count: usize) {
     let family = text(family, count).unwrap_or_default();
-    with(|s| s.fonts().unregister(family));
+    with(|s| {
+        if let Ok(fonts) = s.fonts.get(fonts) {
+            fonts.borrow_mut().unregister(family);
+        }
+    });
 }
 
 #[no_mangle]
-pub extern "C" fn sone_font_reset() {
-    with(|s| s.fonts().reset());
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn sone_font_has(family: *const u8, count: usize) -> u32 {
-    let family = text(family, count).unwrap_or_default();
-    with(|s| s.fonts().has(family).into())
+pub extern "C" fn sone_font_reset(fonts: u32) {
+    with(|s| {
+        if let Ok(fonts) = s.fonts.get(fonts) {
+            fonts.borrow_mut().reset();
+        }
+    });
 }
 
 /// `images` lists image handles. A NaN width or height is unset.
 #[no_mangle]
 pub unsafe extern "C" fn sone_layout(
+    fonts: u32,
     json: *const u8,
     count: usize,
     images: *const u32,
@@ -208,8 +223,15 @@ pub unsafe extern "C" fn sone_layout(
                 .collect::<Result<_>>()?;
             let set = |n: f32| Some(n).filter(|n| !n.is_nan());
             let json = text(json, count)?;
-            let document = Document::new(s.fonts(), json, images, set(width), set(height))?;
-            Ok(s.documents.insert(document))
+            let fonts = s.fonts.get(fonts)?.clone();
+            let document = Document::new(
+                &mut fonts.borrow_mut(),
+                json,
+                images,
+                set(width),
+                set(height),
+            )?;
+            Ok(s.documents.insert((fonts, document)))
         })();
         s.handle(outcome)
     })
@@ -217,12 +239,12 @@ pub unsafe extern "C" fn sone_layout(
 
 #[no_mangle]
 pub extern "C" fn sone_layout_width(document: u32) -> f32 {
-    with(|s| s.documents.get(document).map_or(0., |d| d.size().0))
+    with(|s| s.documents.get(document).map_or(0., |(_, d)| d.size().0))
 }
 
 #[no_mangle]
 pub extern "C" fn sone_layout_height(document: u32) -> f32 {
-    with(|s| s.documents.get(document).map_or(0., |d| d.size().1))
+    with(|s| s.documents.get(document).map_or(0., |(_, d)| d.size().1))
 }
 
 /// `page` is described at `document::Page::new`. An empty background is none.
@@ -238,8 +260,8 @@ pub unsafe extern "C" fn sone_draw(
         let outcome = (|| {
             let background = Some(text(background, background_count)?).filter(|b| !b.is_empty());
             let page = document::Page::new(view(page, page_count))?;
-            let fonts = s.fonts.get_or_insert_with(Fonts::new);
-            let picture = s.documents.get(document)?.draw(fonts, &page, background)?;
+            let (fonts, document) = s.documents.get(document)?;
+            let picture = document.draw(&mut fonts.borrow_mut(), &page, background)?;
             Ok(s.pictures.insert(picture))
         })();
         s.handle(outcome)
@@ -249,7 +271,10 @@ pub unsafe extern "C" fn sone_draw(
 #[no_mangle]
 pub extern "C" fn sone_breaks(document: u32, page_height: f32) -> i32 {
     with(|s| {
-        let breaks = s.documents.get(document).map(|d| d.breaks(page_height));
+        let breaks = s
+            .documents
+            .get(document)
+            .map(|(_, d)| d.breaks(page_height));
         s.length(breaks.map(|b| floats(&b)))
     })
 }
@@ -257,7 +282,8 @@ pub extern "C" fn sone_breaks(document: u32, page_height: f32) -> i32 {
 #[no_mangle]
 pub extern "C" fn sone_metadata(document: u32) -> i32 {
     with(|s| {
-        let json = s.documents.get(document).map(|d| d.metadata().into_bytes());
+        let document = s.documents.get(document);
+        let json = document.map(|(_, d)| d.metadata().into_bytes());
         s.length(json)
     })
 }

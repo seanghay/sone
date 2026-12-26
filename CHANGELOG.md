@@ -12,6 +12,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - Prebuilt native engines for macOS (arm64, x64), Windows (x64) and Linux with glibc (arm64, x64).
 - `.minSize()` and `.maxSize()` limit the font size `.autofit()` picks, and `.paragraphSpacing()` adds space between paragraphs.
 - `.textScale()` condenses or widens letters, `.fontVariation()` sets the axes of variable fonts, and `.letterSpacing()` accepts sizes such as `"-0.02em"`. `.minTextScale()` lets `.autofit()` condense text before shrinking it.
+- `createSone({ fonts })` creates a renderer with fonts of its own, separate from `Font`.
 - `configureSkia()` to choose an engine or say where `sone.wasm` is, and `getSkia()` for drawing by hand.
 - `SoneCanvas` and `SonePath`, and the `ExportOptions`, `OutputFormat` and `FontSource` types.
 
@@ -23,7 +24,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** `.huerotate()` is now `.hueRotate()`.
 - **Breaking:** the exported type `Required` is now `NonUndefined`.
 - **Breaking:** some lines break in different places, mostly in Khmer, and some rows with wrapped text are taller instead of overflowing.
-- Images and PDFs are encoded off the main thread in Node.js.
+- Layout, drawing and encoding run off the main thread in Node.js, so rendering a long document no longer holds up a server.
 - PNG images with up to 256 colors are written with a palette, and opaque ones without an alpha channel. The pixels are the same, and the files are often much smaller.
 
 ### Removed

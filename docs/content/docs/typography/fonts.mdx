@@ -48,6 +48,22 @@ await Font.load("Inter", [
 | `Font.has(name)` | Returns `true` if a font with this name is loaded. |
 | `Font.unload(name)` | Remove a previously loaded font. |
 
+## Separate sets of fonts
+
+`Font` is shared by the whole process. `createSone()` gives you a renderer with fonts of its own, for example for each customer or in tests:
+
+```ts
+import { createSone } from "sone";
+
+const sone = await createSone({ fonts: { Inter: "fonts/Inter.ttf" } });
+const png = await sone(Text("Hello")).png();
+
+await sone.fonts.load("GeistMono", "fonts/GeistMono.ttf");
+sone.dispose(); // when you no longer need it
+```
+
+The first font is the default. Keep the renderer rather than creating one per render.
+
 ## CJK, Khmer, Arabic, Hebrew
 
 Sone fully supports complex scripts — including shaping, ligatures, and combining marks. Just load the appropriate font:

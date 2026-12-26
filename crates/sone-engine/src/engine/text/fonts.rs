@@ -158,9 +158,12 @@ impl Shape {
     }
 }
 
+/// Families in registration order: the first backs the generic names.
+pub type Faces = Rc<Vec<(String, Vec<Typeface>)>>;
+
 pub struct Fonts {
-    /// In registration order: the first family backs the generic names.
-    faces: Vec<(String, Vec<Typeface>)>,
+    /// Shared with the documents laid out with them.
+    faces: Faces,
     collection: Option<FontCollection>,
     shapes: Cache<Rc<Shape>>,
     paragraphs: Cache<Rc<Paragraph>>,
@@ -170,8 +173,12 @@ pub struct Fonts {
 
 impl Fonts {
     pub fn new() -> Self {
+        Self::with(Faces::default())
+    }
+
+    pub fn with(faces: Faces) -> Self {
         Self {
-            faces: Vec::new(),
+            faces,
             collection: None,
             shapes: Cache::new(8192),
             paragraphs: Cache::new(1024),
@@ -180,7 +187,12 @@ impl Fonts {
         }
     }
 
-    fn changed(&mut self) {
+    pub fn faces(&self) -> &Faces {
+        &self.faces
+    }
+
+    /// Empty every cache that depends on the fonts.
+    pub fn forget(&mut self) {
         self.collection = None;
         self.shapes.clear();
         self.paragraphs.clear();
@@ -188,30 +200,27 @@ impl Fonts {
     }
 
     /// False when the data is not a TTF, OTF, WOFF or WOFF2.
-    pub fn register(&mut self, family: &str, bytes: &[u8]) -> bool {
-        let Some(face) = no_fonts().new_from_data(Data::new_copy(bytes), None) else {
+    pub fn register(&mut self, family: &str, data: Data) -> bool {
+        let Some(face) = no_fonts().new_from_data(data, None) else {
             return false;
         };
-        match self.faces.iter_mut().find(|(name, _)| name == family) {
+        let families = Rc::make_mut(&mut self.faces);
+        match families.iter_mut().find(|(name, _)| name == family) {
             Some((_, faces)) => faces.push(face),
-            None => self.faces.push((family.into(), vec![face])),
+            None => families.push((family.into(), vec![face])),
         }
-        self.changed();
+        self.forget();
         true
     }
 
     pub fn unregister(&mut self, family: &str) {
-        self.faces.retain(|(name, _)| name != family);
-        self.changed();
+        Rc::make_mut(&mut self.faces).retain(|(name, _)| name != family);
+        self.forget();
     }
 
     pub fn reset(&mut self) {
-        self.faces.clear();
-        self.changed();
-    }
-
-    pub fn has(&self, family: &str) -> bool {
-        self.faces.iter().any(|(name, _)| name == family)
+        self.faces = Faces::default();
+        self.forget();
     }
 
     /// The registered families to try, in order. Those that were not asked for
@@ -402,7 +411,7 @@ impl Fonts {
             Some(collection) => collection.clone(),
             None => {
                 let mut provider = TypefaceFontProvider::new();
-                for (family, faces) in &self.faces {
+                for (family, faces) in self.faces.iter() {
                     for face in faces {
                         provider.register_typeface(face.clone(), Some(family.as_str()));
                     }
@@ -477,7 +486,7 @@ mod tests {
         let mut fonts = Fonts::new();
         for file in ["GeistMono-Regular", "NotoSansKhmer", "NotoSansArabic"] {
             let bytes = std::fs::read(format!("../../test/font/{file}.ttf")).unwrap();
-            assert!(fonts.register(file, &bytes));
+            assert!(fonts.register(file, Data::new_copy(&bytes)));
         }
         fonts
     }
@@ -509,6 +518,6 @@ mod tests {
 
     #[test]
     fn rejects_what_is_not_a_font() {
-        assert!(!Fonts::new().register("x", b"not a font"));
+        assert!(!Fonts::new().register("x", Data::new_copy(b"not a font")));
     }
 }

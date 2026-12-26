@@ -23,37 +23,38 @@ export interface NativePicture {
   exportAsync(...args: ExportArgs): Promise<Uint8Array>;
 }
 
-/** A laid out document. */
+/** A laid out document. Work on it runs in the order it is asked for. */
 export interface NativeDocument {
   readonly width: number;
   readonly height: number;
+  /**
+   * `page` holds the width, height and offset (x, y) of the canvas, then
+   * optionally the top and height of a band to clip to.
+   */
+  draw(page: number[], background?: string): Promise<NativePicture>;
   /** Offsets at which each page after the first begins. */
-  breaks(pageHeight: number): number[];
+  breaks(pageHeight: number): Promise<number[]>;
   /** Geometry of every node, as JSON. */
-  metadata(): string;
+  metadata(): Promise<string>;
   dispose(): void;
 }
 
+/**
+ * A set of fonts. The addon gives each its own thread, which does the layout and
+ * drawing. WebAssembly has no threads, so there the work is done at once.
+ */
 export interface NativeFonts {
-  register(family: string, bytes: Uint8Array): boolean;
+  register(family: string, bytes: Uint8Array): Promise<boolean>;
   unregister(family: string): void;
   reset(): void;
-  has(family: string): boolean;
   layout(
     json: string,
     images: NativeImage[],
     width?: number,
     height?: number,
-  ): NativeDocument;
-  /**
-   * `page` holds the width, height and offset (x, y) of the canvas, then
-   * optionally the top and height of a band to clip to.
-   */
-  draw(
-    document: NativeDocument,
-    page: number[],
-    background?: string,
-  ): NativePicture;
+  ): Promise<NativeDocument>;
+  /** Let go of the fonts. Documents still in use keep working. */
+  dispose(): void;
 }
 
 export interface NativeHighlighter {
@@ -65,6 +66,8 @@ export interface NativeHighlighter {
 }
 
 export interface NativeEngine {
+  /** Finish what is being laid out or drawn, and nothing more. Addon only. */
+  shutdown?(): void;
   NativeFonts: new () => NativeFonts;
   /**
    * Absent in WebAssembly. `source` is JSON: `{ languages, themes }` as in the

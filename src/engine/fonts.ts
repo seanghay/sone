@@ -25,34 +25,54 @@ export class SoneFontError extends Error {
   }
 }
 
+/** One set of fonts, and what lays out and draws with them. */
 export class FontRegistry {
   private native: NativeFonts | null = null;
+  private disposed = false;
+  /** How many typefaces each family has. */
+  private families = new Map<string, { faces: number }>();
 
   /** The engine's side of the registry; needs a loaded engine. */
   engine(): NativeFonts {
+    if (this.disposed) throw new Error("This renderer has been disposed.");
     this.native ??= new (engine().NativeFonts)();
     return this.native;
   }
 
-  register(family: string, bytes: Uint8Array): void {
-    if (!this.engine().register(family, bytes)) {
+  async register(name: string, bytes: Uint8Array): Promise<void> {
+    const native = this.engine();
+    const family = this.families.get(name) ?? { faces: 0 };
+    this.families.set(name, family);
+    if (!(await native.register(name, bytes))) {
       throw new SoneFontError(
-        `Failed to parse font data for ${JSON.stringify(family)}. Is the file a valid TTF, OTF, WOFF or WOFF2?`,
+        `Failed to parse font data for ${JSON.stringify(name)}. Is the file a valid TTF, OTF, WOFF or WOFF2?`,
       );
     }
+    // If the family was removed meanwhile, this no longer counts for anything.
+    family.faces++;
   }
 
   // Nothing can be registered before the engine has loaded.
 
-  unregister(family: string): void {
-    this.native?.unregister(family);
+  unregister(name: string): void {
+    this.families.delete(name);
+    this.native?.unregister(name);
   }
 
   reset(): void {
+    this.families.clear();
     this.native?.reset();
   }
 
-  has(family: string): boolean {
-    return this.native?.has(family) ?? false;
+  has(name: string): boolean {
+    return (this.families.get(name)?.faces ?? 0) > 0;
+  }
+
+  /** Renders in progress still finish. */
+  dispose(): void {
+    this.disposed = true;
+    this.families.clear();
+    this.native?.dispose();
+    this.native = null;
   }
 }

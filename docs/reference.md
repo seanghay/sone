@@ -336,6 +336,24 @@ Font.has("MyFont")   // → boolean
 await Font.unload("MyFont")
 ```
 
+### `createSone`
+
+A renderer with fonts of its own, separate from `Font` and from other renderers. The first font is the default.
+
+```javascript
+import { createSone, Text } from "sone";
+
+const sone = await createSone({
+  fonts: { Inter: ["Inter-Regular.ttf", "Inter-Bold.ttf"], Khmer: "NotoSansKhmer.ttf" },
+});
+const pdf = await sone(Text("Hello")).pdf();
+
+await sone.fonts.load("GeistMono", "GeistMono.ttf"); // also unload, reset, has
+sone.dispose(); // when you no longer need it
+```
+
+Create it once and keep it, rather than one per render.
+
 ## Guides
 
 ### Syntax Highlighting

@@ -1,34 +1,22 @@
 /**
- * The main entry points: `sone()` and `Font`.
+ * The main entry points: `sone()`, `Font` and `createSone()`.
  */
 import {
   combineToPdfAsync,
   type ExportOptions,
   type OutputFormat,
-  type SoneCanvas,
 } from "./canvas/canvas.ts";
+import type { FontRegistry } from "./engine/fonts.ts";
 import type { SoneNode } from "./nodes/index.ts";
-import {
-  render,
-  renderPages,
-  renderWithMetadata,
-  type SoneRenderConfig,
-} from "./render/render.ts";
-import {
-  type FontSource,
-  fonts,
-  registerFont,
-  wrap,
-} from "./render/resources.ts";
+import { Renderer, type SoneRenderConfig, shared } from "./render/render.ts";
+import { type FontSource, loadFonts, wrap } from "./render/resources.ts";
 
-/**
- * Render a node, exposing one method per output format.
- *
- * On Node the byte-returning methods yield a `Buffer` at runtime (typed as
- * `Uint8Array`); other runtimes return a plain `Uint8Array`.
- */
-export function sone(node: SoneNode, config?: SoneRenderConfig) {
-  const build = () => render<SoneCanvas>(node, config);
+function outputs(
+  renderer: Renderer,
+  node: SoneNode,
+  config?: SoneRenderConfig,
+) {
+  const build = () => renderer.render(node, config);
 
   const encode = async (format: OutputFormat, options?: ExportOptions) => {
     const canvas = await build();
@@ -53,7 +41,7 @@ export function sone(node: SoneNode, config?: SoneRenderConfig) {
      */
     pdf: async (options?: ExportOptions) => {
       if (config?.pageHeight) {
-        const pages = await renderPages(node, config);
+        const pages = await renderer.renderPages(node, config);
         if (pages.length === 0) return wrap(new Uint8Array(0));
         try {
           return wrap(await combineToPdfAsync(pages));
@@ -69,23 +57,89 @@ export function sone(node: SoneNode, config?: SoneRenderConfig) {
     raw: (options?: ExportOptions) => encode("raw", options),
     /** The rendered canvas, for custom export. */
     canvas: () => build(),
-    canvasWithMetadata: () => renderWithMetadata<SoneCanvas>(node, config),
+    canvasWithMetadata: () => renderer.renderWithMetadata(node, config),
     /** One canvas per page, using `pageHeight` from config. */
-    pages: () => renderPages(node, config),
+    pages: () => renderer.renderPages(node, config),
   };
+}
+
+/** Loads and removes the fonts of one renderer. */
+export interface SoneFonts {
+  /** Load and register a font from a path, URL, or raw bytes. */
+  load(name: string, source: FontSource): Promise<void>;
+  /** Unregister a previously loaded font. */
+  unload(name: string): Promise<void>;
+  /** Remove every registered font. */
+  reset(): void;
+  /** Whether a font with this name is registered. */
+  has(name: string): boolean;
+}
+
+const manage = (fonts: FontRegistry): SoneFonts => ({
+  load: (name, source) => loadFonts(fonts, { [name]: source }),
+  unload: async (name) => fonts.unregister(name),
+  reset: () => fonts.reset(),
+  has: (name) => fonts.has(name),
+});
+
+/** One method per output format. */
+export type SoneOutputs = ReturnType<typeof outputs>;
+
+/**
+ * Render a node, exposing one method per output format.
+ *
+ * On Node the byte-returning methods yield a `Buffer` at runtime (typed as
+ * `Uint8Array`); other runtimes return a plain `Uint8Array`.
+ */
+export function sone(node: SoneNode, config?: SoneRenderConfig): SoneOutputs {
+  return outputs(shared, node, config);
 }
 
 /**
  * Font management. System fonts are never used, so at least one font must be
  * registered before rendering any text.
  */
-export const Font = {
-  /** Load and register a font from a path, URL, or raw bytes. */
-  load: (name: string, source: FontSource) => registerFont(name, source),
-  /** Unregister a previously loaded font. */
-  unload: async (name: string) => fonts.unregister(name),
-  /** Remove every registered font. */
-  reset: () => fonts.reset(),
-  /** Whether a font with this name is registered. */
-  has: (name: string) => fonts.has(name),
-};
+export const Font: SoneFonts = manage(shared.fonts);
+
+/** `sone()` with fonts of its own. */
+export interface Sone {
+  (node: SoneNode, config?: SoneRenderConfig): SoneOutputs;
+  /** The fonts only this renderer uses. */
+  readonly fonts: SoneFonts;
+  /**
+   * Release the fonts and the thread. Renders in progress still finish. Without
+   * this, both go once the renderer is garbage collected.
+   */
+  dispose(): void;
+}
+
+/**
+ * Create a renderer with fonts of its own, separate from `Font` and from other
+ * renderers. The first font is the default.
+ *
+ * On Node.js each renderer lays out and draws on its own thread, and two can work
+ * at the same time. Create one and keep it, rather than one per render.
+ *
+ * @example
+ * const sone = await createSone({ fonts: { Inter: "fonts/Inter.ttf" } });
+ * const pdf = await sone(Text("Hello")).pdf();
+ */
+export async function createSone(
+  options: { fonts?: Record<string, FontSource> } = {},
+): Promise<Sone> {
+  const renderer = new Renderer();
+  try {
+    await loadFonts(renderer.fonts, options.fonts ?? {});
+  } catch (error) {
+    renderer.fonts.dispose();
+    throw error;
+  }
+  return Object.assign(
+    (node: SoneNode, config?: SoneRenderConfig) =>
+      outputs(renderer, node, config),
+    {
+      fonts: manage(renderer.fonts),
+      dispose: () => renderer.fonts.dispose(),
+    },
+  );
+}

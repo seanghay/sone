@@ -95,13 +95,15 @@ Image filters (`.blur`, `.grayscale`, `.brightness`, etc.) each add a render pas
 
 ## Render concurrently
 
-In Node.js, images and PDFs are encoded on worker threads, so many renders can overlap and the event loop stays free:
+In Node.js, layout, drawing and encoding run off the main thread, so many renders can overlap and the event loop stays free:
 
 ```ts
 const files = await Promise.all(items.map((item) => sone(template(item)).png()));
 ```
 
-Layout still runs on the main thread. The number of threads is set by [`UV_THREADPOOL_SIZE`](https://nodejs.org/api/cli.html#uv_threadpool_sizesize), 4 by default. Synchronous calls such as `canvas.toBuffer("png")` do not use them.
+Building the node tree and decoding photos still happen on the main thread. Layout and drawing take turns on one thread, and encoding uses several: their number is set by [`UV_THREADPOOL_SIZE`](https://nodejs.org/api/cli.html#uv_threadpool_sizesize), 4 by default. Synchronous calls such as `canvas.toBuffer("png")` do not use them.
+
+To use every core for long documents, run several Node.js processes. More renderers from `createSone()` in one process add little speed, as they share a glyph cache.
 
 ## Measure before optimizing
 

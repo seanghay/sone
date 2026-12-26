@@ -41,7 +41,10 @@ export async function loadNative(): Promise<NativeEngine> {
   let installed = Boolean(override);
   for (const candidate of candidates) {
     try {
-      return load(candidate) as NativeEngine;
+      const engine = load(candidate) as NativeEngine;
+      // The process must not end while the engine's threads are still working.
+      process.once("exit", () => engine.shutdown?.());
+      return engine;
     } catch (error) {
       if ((error as { code?: string }).code !== "MODULE_NOT_FOUND") {
         installed = true;
