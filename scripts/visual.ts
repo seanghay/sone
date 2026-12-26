@@ -1,19 +1,15 @@
-import fs from "node:fs/promises";
-import path from "node:path";
-import url from "node:url";
+/** Redraw every scene in `test/visual/`. */
+import { readdir } from "node:fs/promises";
 
-const dirname = url.fileURLToPath(new URL("../test/visual", import.meta.url));
+const directory = new URL("../test/visual/", import.meta.url);
 
-const entries = await fs.readdir("test/visual");
-const scripts = entries.filter((e) => e.endsWith(".ts"));
+// The first registered font is the one generic names such as `sans-serif` use.
+// Some scenes register their own, so the shared fonts have to come first, and
+// scenes run one at a time to make the output the same on every run.
+await import(new URL("load-test-fonts.ts", directory).href);
 
-const promises: Promise<unknown>[] = [];
-
-for (const file of scripts) {
-  const name = path.parse(file).name;
-  console.log(name);
-  const p = import(url.pathToFileURL(path.join(dirname, name)).href);
-  promises.push(p);
+const files = await readdir(directory);
+for (const file of files.filter((name) => name.endsWith(".ts")).sort()) {
+  console.log(file);
+  await import(new URL(file, directory).href);
 }
-
-await Promise.all(promises);

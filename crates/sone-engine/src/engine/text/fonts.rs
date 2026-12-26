@@ -211,11 +211,38 @@ impl Fonts {
             let (at, starts) = (run.positions(), run.utf8_starts());
             // The "advance" is where the run ends on the line, not its width.
             let width = run.advance_x() - run.origin().x;
-            for i in 0..run.count() {
-                let end = at.get(i + 1).map_or(width, |p| p.x);
-                if let Some(slot) = advances.get_mut(starts[i] as usize) {
-                    *slot += end - at[i].x;
+            let count = run.count();
+            let mut glyph_widths = Vec::new();
+            let (mut first, mut from) = (0, 0.);
+            while first < count {
+                // The glyphs of one cluster share its byte offset.
+                let next = (first + 1..count)
+                    .find(|&i| starts[i] != starts[first])
+                    .unwrap_or(count);
+                let to = if next == count {
+                    width
+                } else {
+                    let after = (next + 1..count)
+                        .find(|&i| starts[i] != starts[next])
+                        .unwrap_or(count);
+                    let mut base = next;
+                    if after > next + 1 {
+                        // Marks are shifted from where the cluster starts, and
+                        // come first in right-to-left text. They have no width.
+                        if glyph_widths.is_empty() {
+                            glyph_widths.resize(count, 0.);
+                            run.font().get_widths(run.glyphs(), &mut glyph_widths);
+                        }
+                        base = (next..after)
+                            .find(|&i| glyph_widths[i] > 0.)
+                            .unwrap_or(next);
+                    }
+                    at[base].x
+                };
+                if let Some(slot) = advances.get_mut(starts[first] as usize) {
+                    *slot += to - from;
                 }
+                (first, from) = (next, to);
             }
         });
 
@@ -353,6 +380,8 @@ mod tests {
             ("spaced  out ", 2., 5.),
             ("السعر: 100 دولار", 0., 0.),
             ("សារ៉ា ចាន់ mixed", 0., 0.),
+            ("باللون", 0., 0.),
+            ("النص المميز باللون", 1., 0.),
         ] {
             let family = vec!["NotoSansArabic".into()];
             let spec = FontSpec::new(family, 20., 400., 0, letters, words);
