@@ -127,7 +127,7 @@ Column(Text(article), Photo("lake.jpg").width("100%"), Text(more))
   .columnGap(24);
 ```
 
-**Pages.** Set `pageHeight` to split a long document. Pages end between lines, photos, boxes and rows of grids and tables, and `.pageBreak("avoid")` keeps anything else together. Headers and footers can be functions.
+**Pages.** Set `pageHeight` to split a long document. There are 96 pixels to the inch, so A4 is 794 × 1123 and Letter 816 × 1056. Pages end between lines, photos, boxes and rows of grids and tables, and `.pageBreak("avoid")` keeps anything else together. Headers and footers can be functions.
 
 ```javascript
 await sone(report, {

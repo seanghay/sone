@@ -27,8 +27,9 @@ export interface ExportOptions {
    */
   quality?: number;
   /**
-   * Pixels per unit of images. In a pdf this is only for what has to become
-   * pixels, such as blurs and shadows. An svg has none.
+   * Pixels per unit of images. In a pdf, where a unit is 1/96 of an inch, this is
+   * only for what has to become pixels, such as blurs and shadows. An svg has
+   * none.
    */
   density?: number;
 }

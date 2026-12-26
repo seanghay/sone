@@ -510,6 +510,9 @@ fn date(value: &Value) -> Option<pdf::DateTime> {
     })
 }
 
+/// Points in a pixel: there are 72 to the inch in a PDF, and 96 pixels in CSS.
+const POINTS: f32 = 72. / 96.;
+
 /// Put pages together. `options` is JSON, or empty for none.
 pub fn to_pdf(pages: &[Page], options: &str) -> Result<Vec<u8>> {
     let options: Value = match options {
@@ -530,7 +533,8 @@ pub fn to_pdf(pages: &[Page], options: &str) -> Result<Vec<u8>> {
         pdf_a: options["pdfA"] == true,
         // Above 100, images keep all of their pixels.
         encoding_quality: number("quality").map(|quality| quality as i32),
-        raster_dpi: number("density").map(|density| 72. * density as f32),
+        // Pages are rounded to whole pixels of this size.
+        raster_dpi: Some(96. * number("density").unwrap_or(1.) as f32),
         structure_element_tree_root: options["tags"]
             .is_object()
             .then(|| element(&options["tags"])),
@@ -544,9 +548,10 @@ pub fn to_pdf(pages: &[Page], options: &str) -> Result<Vec<u8>> {
     let mut document = pdf::new_document(&mut out, Some(&metadata));
     for page in pages {
         // Skia has no pages without a size. Images are at least a pixel as well.
-        let size = (page.width.max(1.), page.height.max(1.));
+        let size = (page.width.max(1.) * POINTS, page.height.max(1.) * POINTS);
         let mut open = document.begin_page(size, None);
         open.canvas()
+            .scale((POINTS, POINTS))
             .draw_picture(&page.drawing.picture, None, None);
         document = open.end_page();
     }

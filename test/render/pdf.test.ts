@@ -117,6 +117,27 @@ test("quality makes photos smaller, on one page or several", async () => {
   }
 });
 
+const size = (bytes: Uint8Array) => {
+  const [{ source }] = readPdf(bytes).find(/\/Type\s*\/Page\b(?!s)/);
+  const box = field(source, "MediaBox")
+    ?.match(/[\d.]+/g)
+    ?.map(Number);
+  return box?.slice(2);
+};
+
+test("a pixel is 0.75 points, so A4 is as large as A4", async () => {
+  const node = () => Column(Text("Hi")).size(794, 1123);
+  expect(size(await pdf(node()))).toEqual([595.5, 842.25]);
+  const pages = { width: 816, pageHeight: 1056 };
+  const long = Column().height(3000).bg("red");
+  expect(size(await pdf(long, {}, pages))).toEqual([612, 792]);
+  // The same with sharper shadows, and for something small.
+  expect(size(await pdf(node(), { density: 3 }))).toEqual([595.5, 842.25]);
+  expect(size(await pdf(Column().size(10, 4)))).toEqual([7.5, 3]);
+  const canvas = await render(node());
+  expect(size(canvas.toBuffer("pdf"))).toEqual([595.5, 842.25]);
+});
+
 test("density is for what becomes pixels", async () => {
   const node = () => Column().size(100).bg("red").blur(8);
   const once = await pdf(node());
@@ -177,15 +198,16 @@ test("links have a rectangle for each line", async () => {
   const one = links(await pdf(text.font("GeistMono").size(10)));
   expect(one).toHaveLength(1);
   expect(one[0].url).toBe("(https://a.com/?b=1&c)");
+  // Letters are 6 pixels wide.
   const [left, bottom, right, top] = one[0].rect;
-  expect(left).toBeCloseTo(18, 0);
-  expect(right).toBeCloseTo(48, 0);
-  expect(top - bottom).toBeGreaterThan(9);
+  expect(left).toBeCloseTo(18 * 0.75, 0);
+  expect(right).toBeCloseTo(48 * 0.75, 0);
+  expect(top - bottom).toBeGreaterThan(9 * 0.75);
 
   const wrapped = Text("aa ", Link("bb cc", "https://a.com"), " dd");
   const two = links(await pdf(wrapped.font("GeistMono").size(10).width(33)));
   expect(two).toHaveLength(2);
-  expect(two[0].rect[0]).toBeCloseTo(18, 0);
+  expect(two[0].rect[0]).toBeCloseTo(18 * 0.75, 0);
   expect(two[1].rect[0]).toBeCloseTo(0, 0);
 });
 
@@ -202,8 +224,8 @@ test("any node can be a link, where it is drawn", async () => {
   ).alignItems("flex-start");
   const [box, photo, text] = links(await pdf(node, {}, { width: 100 }));
   expect(box.url).toBe("(mailto:me@a.com)");
-  expect(box.rect[0]).toBeCloseTo(30);
-  expect(box.rect[2]).toBeCloseTo(50);
+  expect(box.rect[0]).toBeCloseTo(30 * 0.75);
+  expect(box.rect[2]).toBeCloseTo(50 * 0.75);
   expect(photo.url).toBe("(tel:+85512)");
   expect(text.url).toBe("(https://a.com)");
 });

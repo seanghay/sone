@@ -237,7 +237,7 @@ fn shadows(values: &[Value]) -> Result<Vec<Shadow>> {
     Ok(lists.into_iter().flatten().collect())
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Fill {
     Solid(Color4f),
     Gradients(Vec<Gradient>),

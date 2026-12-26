@@ -55,6 +55,8 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** lines of Japanese and Chinese no longer begin with a full stop, a closing bracket, a small kana or the like, or end with an opening bracket.
 - **Breaking:** photos are smooth when scaled, instead of using the nearest pixel.
 - **Breaking:** linear gradients follow CSS in boxes that are not square: `45deg` is 45 degrees, `to top right` ends in the corner, and stops in pixels are pixels.
+- **Breaking:** a pixel in a PDF is 1/96 of an inch, as in CSS, so pages of 794 × 1123 are A4 and those of 816 × 1056 are Letter. Pixels used to be points, and everything a third too large. Anything placed in the file by its position, such as a stamp or a form field, needs 0.75 times the numbers.
+- **Breaking:** a gradient in the color of a text begins and ends with each span and line it colors. It used to begin at the corner of the whole text, so that some words and lines had only its last color.
 - **Breaking:** `.blur()` is as strong as `blur()` in CSS, which is twice as strong as before.
 - **Breaking:** a shadow no longer shows through a box that is transparent.
 - **Breaking:** an invalid color, length, shadow, gradient, filter or clip path is an error that names it. Some used to draw in black or be ignored.

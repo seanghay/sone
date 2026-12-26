@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// How far a radial gradient reaches.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Extent {
     ClosestSide,
     ClosestCorner,
@@ -26,7 +26,7 @@ enum Extent {
     Radii(Length, Length),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Shape {
     /// Degrees clockwise from "to top".
     Angle(f32),
@@ -43,14 +43,14 @@ enum Shape {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 struct Stop {
     color: Color,
     /// None, one, or two for a band of one colour.
     at: Vec<Length>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Gradient {
     repeating: bool,
     shape: Shape,

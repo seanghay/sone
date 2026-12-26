@@ -73,6 +73,14 @@ pub struct Color {
     pub legacy: bool,
 }
 
+impl PartialEq for Color {
+    fn eq(&self, other: &Self) -> bool {
+        // NaN is not equal to itself, but a missing component is.
+        let bits = |c: &Self| (c.coords.map(f64::to_bits), c.alpha.to_bits());
+        (self.space, self.legacy, bits(self)) == (other.space, other.legacy, bits(other))
+    }
+}
+
 type Triple = [f64; 3];
 
 fn multiply(matrix: &[Triple; 3], [x, y, z]: Triple) -> Triple {

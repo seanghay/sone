@@ -104,6 +104,16 @@ fn bounds(line: &[Placed]) -> Rect {
     })
 }
 
+/// What a gradient goes over: all neighbours in a line that share it, as every
+/// word can be a piece of its own.
+fn wash(line: &[Placed], index: usize) -> Rect {
+    let fill = &line[index].segment.style.fill;
+    let same = |placed: &&Placed| placed.segment.style.fill == *fill;
+    let before = line[..index].iter().rev().take_while(same).count();
+    let after = line[index + 1..].iter().take_while(same).count();
+    bounds(&line[index - before..=index + after])
+}
+
 impl Painter<'_> {
     pub fn text(
         &mut self,
@@ -156,17 +166,13 @@ impl Painter<'_> {
             if frame.vertical.is_none() {
                 p.floats(layout, &frame)?;
             }
-            let origin = match text.options.orientation {
-                0 => (area.left, area.top),
-                _ => (0., 0.),
-            };
             let paragraphs = &layout.flow.paragraphs;
             let placed = place(&layout.flow, &text.options, frame);
             for (at, (lines, paragraph)) in placed.iter().zip(paragraphs).enumerate() {
                 for (index, line) in lines.iter().enumerate() {
                     let last = index + 1 == lines.len() && at + 1 < placed.len();
                     let goes_on = paragraph.lines[index].trimmed || last;
-                    p.line(line, origin, &frame, &item.node, goes_on)?;
+                    p.line(line, &frame, &item.node, goes_on)?;
                 }
             }
             Ok(())
@@ -182,14 +188,7 @@ impl Painter<'_> {
     }
 
     /// `goes_on` is whether a space separates it from the text after it.
-    fn line(
-        &mut self,
-        line: &[Placed],
-        origin: (f32, f32),
-        frame: &Frame,
-        node: &Node,
-        goes_on: bool,
-    ) -> Result<()> {
+    fn line(&mut self, line: &[Placed], frame: &Frame, node: &Node, goes_on: bool) -> Result<()> {
         let mut tag = 0;
         if self.is_pdf() {
             let area = bounds(line);
@@ -243,7 +242,7 @@ impl Painter<'_> {
                 link if link > 0 && tag > 0 => self.tag(link),
                 _ => self.tag(tag),
             };
-            self.segment(placed, origin, space)?;
+            self.segment(line, index, space)?;
             self.tag(before);
         }
         self.decorations(line, Along::Through);
@@ -328,7 +327,8 @@ impl Painter<'_> {
         }
     }
 
-    fn segment(&mut self, placed: &Placed, origin: (f32, f32), space: bool) -> Result<()> {
+    fn segment(&mut self, line: &[Placed], index: usize, space: bool) -> Result<()> {
+        let placed = &line[index];
         let segment = placed.segment;
         let style = &*segment.style;
         let vertical = style.font.vertical;
@@ -365,13 +365,11 @@ impl Painter<'_> {
         match &style.fill {
             Fill::Solid(color) => self.run(placed, &Ink::Color(*color), space)?,
             Fill::Gradients(list) => {
-                let (width, height) = (segment.width, segment.height());
-                let area = if vertical {
-                    let left = -placed.top() - height;
-                    Rect::from_xywh(left, placed.x, height, placed.width)
-                } else {
-                    Rect::from_xywh(origin.0, origin.1, width, height)
-                };
+                let mut area = wash(line, index);
+                if vertical {
+                    // Where it is on the page.
+                    area = Rect::new(-area.bottom, area.left, -area.top, area.right);
+                }
                 let brush = list.iter().filter_map(|g| self.gradient(g, area)).last();
                 let mut brush = brush.unwrap_or_else(|| Brush::new(fill(BLACK)));
                 if let (true, Some(shader)) = (vertical, brush.paint.shader()) {
