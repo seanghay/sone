@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { Column, Row } from "../../src/index.ts";
 import type { SoneNode } from "../../src/nodes/index.ts";
-import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
+import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 
 /** Position and size of the root's children, and of the root itself. */
 async function layout(root: SoneNode) {
-  const { metadata } = await renderWithMetadata(root);
+  const { metadata } = await renderExpanded(root);
   const box = ({ x, y, width, height }: Metadata) => [x, y, width, height];
   const node = metadata as Metadata;
   return { root: box(node), items: (node.children as Metadata[]).map(box) };

@@ -16,7 +16,7 @@ const root = Column(
   Text("שָׁלוֹם עוֹלָם")
     .font("NotoSansHebrew")
     .size(36)
-    .baseDir("auto")
+    .direction("auto")
     .align("right")
     .color("#1a1a1a")
     .marginBottom(8),
@@ -25,7 +25,7 @@ const root = Column(
   Text("שלום עולם")
     .font("NotoSansHebrew")
     .size(32)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#2563eb")
     .marginBottom(8),
@@ -34,7 +34,7 @@ const root = Column(
   Text("עברית היא שפה שמית ממשפחת השפות האפרו-אסיאתיות")
     .font("NotoSansHebrew")
     .size(20)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#374151")
     .lineHeight(1.6)
@@ -44,7 +44,7 @@ const root = Column(
   Text("המחיר: 100 שקל")
     .font("NotoSansHebrew")
     .size(24)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#059669")
     .marginBottom(8),
@@ -53,7 +53,7 @@ const root = Column(
   Text("ברוכים הבאים")
     .font("NotoSansHebrew")
     .size(28)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("center")
     .color("#dc2626")
     .marginBottom(16),
@@ -62,7 +62,7 @@ const root = Column(
   Text("ישראל הוא מדינה במזרח התיכון הממוקמת בחלקה המזרחי של חוף הים התיכון")
     .font("NotoSansHebrew")
     .size(18)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .lineHeight(1.5)
     .color("#111827")
@@ -72,7 +72,7 @@ const root = Column(
   Text("טקסט עם קו תחתון")
     .font("NotoSansHebrew")
     .size(22)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .underline(1)
     .color("#7c3aed")
@@ -86,7 +86,7 @@ const root = Column(
       Span("עולם").size(22).color("#6b7280"),
     )
       .font("NotoSansHebrew")
-      .baseDir("rtl")
+      .direction("rtl")
       .align("right"),
   ).font("NotoSansHebrew"),
 )

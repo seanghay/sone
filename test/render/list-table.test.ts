@@ -12,7 +12,7 @@ import {
 } from "../../src/index.ts";
 import { type CompiledNode, compile } from "../../src/render/compile.ts";
 import { loadImage } from "../../src/render/resources.ts";
-import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
+import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 
 /** The node at a path of child indexes. */
 function at(node: CompiledNode | undefined, ...path: number[]): CompiledNode {
@@ -150,7 +150,7 @@ test("arrow function listStyle span inherits TextDefault props", async () => {
 });
 
 test("colspan cell width spans multiple columns", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Table(
       TableRow(
         TableCell(Text("AB")).colspan(2).tag("span-cell"),
@@ -171,7 +171,7 @@ test("colspan cell width spans multiple columns", async () => {
 });
 
 test("colspan=3 cell spans all three columns", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Table(
       TableRow(TableCell(Text("Header")).colspan(3).tag("header")),
       TableRow(
@@ -190,7 +190,7 @@ test("colspan=3 cell spans all three columns", async () => {
 });
 
 test("rowspan cell height spans multiple rows", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Table(
       TableRow(
         TableCell(Text("Span")).rowspan(2).tag("span-cell"),
@@ -211,7 +211,7 @@ test("rowspan cell height spans multiple rows", async () => {
 });
 
 test("rowspan cell y position matches its host row", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Table(
       TableRow(
         TableCell(Text("Span")).rowspan(2).tag("span-cell"),
@@ -228,7 +228,7 @@ test("rowspan cell y position matches its host row", async () => {
 });
 
 test("colspan and rowspan together", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Table(
       TableRow(
         TableCell(Text("Top-Left")).colspan(2).rowspan(2).tag("tl"),
@@ -250,10 +250,10 @@ test("colspan and rowspan together", async () => {
 });
 
 test("table spacing becomes cell padding metadata", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Table(
       TableRow(TableCell(Text("A")).tag("cell-a"), TableCell(Text("B"))),
-    ).spacing(10, 20),
+    ).cellSpacing(10, 20),
   );
 
   const cell = findByTag(metadata, "cell-a");

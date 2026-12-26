@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { Column, Path, Photo, Text } from "../../src/index.ts";
-import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
+import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 
 const testImage = fileURLToPath(
   new URL("../fixtures/images/kouprey.jpg", import.meta.url),
@@ -24,7 +24,7 @@ function findByTag(node: Metadata, tag: string): Metadata {
 }
 
 test("path gradient fill renders without error", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Column(
       Path("M 0 0 L 100 0 L 100 100 L 0 100 Z")
         .fill("linear-gradient(90deg, red, blue)")
@@ -37,7 +37,7 @@ test("path gradient fill renders without error", async () => {
 });
 
 test("path solid fill still works after gradient support added", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Column(
       Path("M 0 0 L 50 0 L 50 50 L 0 50 Z")
         .fill("#ff0000")
@@ -50,7 +50,7 @@ test("path solid fill still works after gradient support added", async () => {
 });
 
 test("photo with clipPath renders without error", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Column(
       Photo(testImage)
         .width(200)
@@ -64,13 +64,9 @@ test("photo with clipPath renders without error", async () => {
 });
 
 test("photo without clipPath still renders with default rounded rect clip", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Column(
-      Photo(testImage)
-        .width(200)
-        .height(200)
-        .cornerRadius(16)
-        .tag("rounded-photo"),
+      Photo(testImage).width(200).height(200).rounded(16).tag("rounded-photo"),
     ),
   );
   const p = findByTag(metadata, "rounded-photo");
@@ -78,7 +74,7 @@ test("photo without clipPath still renders with default rounded rect clip", asyn
 });
 
 test("text with clipImage renders without error", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Column(
       Text("HELLO")
         .size(60)
@@ -92,7 +88,7 @@ test("text with clipImage renders without error", async () => {
 });
 
 test("text without clipImage renders normally", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Column(Text("WORLD").size(40).tag("plain-text")).padding(10),
   );
   const t = findByTag(metadata, "plain-text");

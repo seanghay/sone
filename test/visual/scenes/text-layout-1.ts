@@ -15,7 +15,7 @@ const mixedSample = Text(
   .size(22)
   .width(300)
   .lineHeight(1.35)
-  .lineBreak("knuth-plass")
+  .textWrap("pretty")
   .color("#201a17");
 
 const card = (title: string, node: ReturnType<typeof Text>) =>
@@ -70,7 +70,7 @@ const root = Column(
         .size(22)
         .width(300)
         .align("justify")
-        .lineBreak("greedy")
+        .textWrap("wrap")
         .lineHeight(1.35)
         .color("#201a17"),
     ),
@@ -81,7 +81,7 @@ const root = Column(
         .size(22)
         .width(300)
         .align("justify")
-        .lineBreak("knuth-plass")
+        .textWrap("pretty")
         .lineHeight(1.35)
         .color("#201a17"),
     ),
@@ -105,7 +105,7 @@ const root = Column(
         .font("GeistMono")
         .size(24)
         .width(300)
-        .nowrap()
+        .textWrap("nowrap")
         .color("#8a2d3b"),
     ),
     card(
@@ -114,7 +114,7 @@ const root = Column(
         .font("GeistMono")
         .size(20)
         .width(300)
-        .lineBreak("greedy")
+        .textWrap("wrap")
         .lineHeight(1.35)
         .color("#201a17"),
     ),
@@ -128,7 +128,7 @@ const root = Column(
         .font("GeistMono")
         .size(20)
         .width(300)
-        .lineBreak("knuth-plass")
+        .textWrap("pretty")
         .lineHeight(1.35)
         .color("#201a17"),
     ),
@@ -140,7 +140,7 @@ const root = Column(
         .size(22)
         .width(300)
         .tabStops(140, 220)
-        .lineBreak("knuth-plass")
+        .textWrap("pretty")
         .color("#201a17"),
     ),
   )
@@ -154,7 +154,7 @@ const root = Column(
         .size(22)
         .width(300)
         .align("justify")
-        .lineBreak("greedy")
+        .textWrap("wrap")
         .lineHeight(1.45)
         .color("#201a17"),
     ),
@@ -165,7 +165,7 @@ const root = Column(
         .size(22)
         .width(300)
         .align("justify")
-        .lineBreak("knuth-plass")
+        .textWrap("pretty")
         .lineHeight(1.45)
         .color("#201a17"),
     ),

@@ -9,7 +9,7 @@ import {
   Text,
   type TextNode,
 } from "../../src/index.ts";
-import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
+import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 import { pixelsOf } from "../fixtures/pixels.ts";
 
 const RED = [255, 0, 0, 255];
@@ -23,7 +23,7 @@ const layout = async (
   if (text.props.size == null) text.size(20);
   const root = Column(text);
   if (width != null) root.width(width);
-  const { canvas, metadata } = await renderWithMetadata(root);
+  const { canvas, metadata } = await renderExpanded(root);
   canvas.delete();
   const node = metadata.children[0];
   const lines = node.props.blocks?.flatMap((b) => b.paragraph.lines) ?? [];
@@ -202,7 +202,9 @@ describe("boxes and lines", () => {
 
   test("an ellipsis takes a box away as a whole", async () => {
     const long = () =>
-      Text("abc ", box(24), "defghi").nowrap().textOverflow("ellipsis");
+      Text("abc ", box(24), "defghi")
+        .textWrap("nowrap")
+        .textOverflow("ellipsis");
     const wide = await layout(long(), 110);
     expect(wide.lines).toEqual(["abc \ufffcde…"]);
     expect(wide.node.children).toHaveLength(1);
@@ -220,7 +222,7 @@ describe("boxes and lines", () => {
   });
 
   test("autofit keeps their size", async () => {
-    const text = Text("abc ", box(40, 10), " def").nowrap().autofit();
+    const text = Text("abc ", box(40, 10), " def").textWrap("nowrap").autofit();
     const { node } = await layout(text.width(120).height(60), 120);
     expect(node.children[0]).toMatchObject({ width: 40, height: 10 });
     const [{ paragraph }] = node.props.blocks ?? [];
@@ -230,8 +232,8 @@ describe("boxes and lines", () => {
 
   test("right-to-left text goes on at their left", async () => {
     const text = Text("אבג ", box(30), " דהו").size(20);
-    const { canvas, metadata } = await renderWithMetadata(
-      Column(text.font("NotoSansHebrew").baseDir("rtl")).width(200),
+    const { canvas, metadata } = await renderExpanded(
+      Column(text.font("NotoSansHebrew").direction("rtl")).width(200),
     );
     canvas.delete();
     const [node] = metadata.children;
@@ -247,7 +249,7 @@ describe("boxes and lines", () => {
     const text = Text(
       ...Array.from({ length: 6 }, () => ["x ", box(20, 40), "\n"]).flat(),
     );
-    const { canvas, metadata } = await renderWithMetadata(line());
+    const { canvas, metadata } = await renderExpanded(line());
     canvas.delete();
     const pages = await sone(Column(text.font("GeistMono").size(20)), {
       pageHeight: metadata.height * 2.5 + 10,

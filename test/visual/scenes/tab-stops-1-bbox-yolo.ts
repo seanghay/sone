@@ -2,14 +2,9 @@
  * Verify YOLO bbox correctness by converting normalised coords back to pixels
  * and drawing them on a fresh render of the same scene.
  */
-import {
-  Column,
-  Row,
-  Span,
-  sone,
-  Text,
-  toYoloDataset,
-} from "../../../src/index.ts";
+
+import { toYoloDataset } from "../../../src/dataset.ts";
+import { Column, Row, Span, sone, Text } from "../../../src/index.ts";
 
 import { createOverlay, save } from "../utils.ts";
 

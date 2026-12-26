@@ -6,6 +6,7 @@ import { checkLink } from "../css/link.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
 import type { Length, LengthPercentage } from "../css/units.ts";
 import type { BackgroundValue } from "./background.ts";
+import { RENAMED_ANYWHERE } from "./renamed.ts";
 
 /**
  * Utility type to ensure non-undefined values
@@ -146,7 +147,7 @@ export interface LayoutProps {
   minHeight?: LengthPercentage;
   minWidth?: LengthPercentage;
   overflow?: "visible" | "hidden" | "scroll";
-  /** Page breaking hint — only meaningful with a pageHeight or in columns */
+  /** Page breaking hint — only meaningful with pages or in columns */
   pageBreak?: "before" | "after" | "avoid";
   padding?: LengthPercentage;
   paddingBottom?: LengthPercentage;
@@ -339,7 +340,10 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   flex(value: NonUndefined<LayoutProps["flex"]>): T;
   basis(value: NonUndefined<LayoutProps["flexBasis"]>): T;
   flexDirection(value: NonUndefined<LayoutProps["flexDirection"]>): T;
-  /** Text/box writing direction (CSS `direction`: `"ltr"` | `"rtl"`). */
+  /**
+   * Whether boxes go from left to right or from right to left, as in CSS
+   * `direction`. `.flexDirection()` is for rows and columns.
+   */
   direction(value: NonUndefined<LayoutProps["direction"]>): T;
   rowGap(value: NonUndefined<LayoutProps["rowGap"]>): T;
   gap(value: NonUndefined<LayoutProps["gap"]>): T;
@@ -425,7 +429,6 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    * @example .bg({ image: Photo("url"), size: "24px", repeat: "space" })
    */
   bg(...values: NonUndefined<LayoutProps["background"]>): T;
-  background(...values: NonUndefined<LayoutProps["background"]>): T;
   opacity(value: NonUndefined<LayoutProps["opacity"]>): T;
   /**
    * Where the node is in its line, for boxes inside `Text`. `baseline` puts the
@@ -438,8 +441,7 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    * Put a box in a `Text` on the left or the right, and let the text flow around
    * it. It starts at the line it is in, and `.margin()` keeps the text away.
    *
-   * Lines next to it are filled one by one, whatever `.lineBreak()` and
-   * `.textWrap()` say.
+   * Lines next to it are filled one by one, whatever `.textWrap()` says.
    * @example Text(Photo("lake.jpg").width(120).float("left").marginRight(12), article)
    */
   float(value: NonUndefined<LayoutProps["float"]>): T;
@@ -491,12 +493,8 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    */
   backdropFilter(value: string): T;
 
-  // border radius
+  /** Corner radius: one for all, or each from the top left clockwise. */
   rounded(...values: NonUndefined<LayoutProps["cornerRadius"]>): T;
-  borderRadius(...values: NonUndefined<LayoutProps["cornerRadius"]>): T;
-  borderSmoothing(value: NonUndefined<LayoutProps["cornerSmoothing"]>): T;
-
-  cornerRadius(...values: NonUndefined<LayoutProps["cornerRadius"]>): T;
   cornerSmoothing(value: NonUndefined<LayoutProps["cornerSmoothing"]>): T;
   corner(value: NonUndefined<LayoutProps["corner"]>): T;
 
@@ -605,6 +603,20 @@ function clearSides(props: LayoutProps, keys: BoxKeys): void {
   }
 }
 
+/** `.direction()` took the values of `.flexDirection()` before. */
+export function checkDirection(value: string, known: string[]): void {
+  if (known.includes(value)) return;
+  if (/^(row|column)(-reverse)?$/.test(value)) {
+    throw new Error(
+      `.direction() is for the direction of text in Sone 2. Use .flexDirection(${JSON.stringify(value)}).`,
+    );
+  }
+  const values = known.map((name) => JSON.stringify(name)).join(" or ");
+  throw new TypeError(
+    `.direction() takes ${values}, not ${JSON.stringify(value)}.`,
+  );
+}
+
 export function layoutPropsBuilder<T>(
   props: LayoutProps = {},
 ): LayoutPropsBuilder<T> {
@@ -624,6 +636,7 @@ export function layoutPropsBuilder<T>(
     props.background.push(...values);
   };
   return {
+    ...RENAMED_ANYWHERE,
     props,
     tag(value) {
       props.tag = value;
@@ -753,6 +766,7 @@ export function layoutPropsBuilder<T>(
       return this as unknown as T;
     },
     direction(value: NonUndefined<LayoutProps["direction"]>): T {
+      checkDirection(value, ["ltr", "rtl"]);
       props.direction = value;
       return this as unknown as T;
     },
@@ -908,10 +922,6 @@ export function layoutPropsBuilder<T>(
       addBackground(...values);
       return this as unknown as T;
     },
-    background(...values: NonUndefined<LayoutProps["background"]>): T {
-      addBackground(...values);
-      return this as unknown as T;
-    },
     opacity(value: number): T {
       props.opacity = value;
       return this as unknown as T;
@@ -967,19 +977,7 @@ export function layoutPropsBuilder<T>(
       props.backdropFilter = value;
       return this as unknown as T;
     },
-    borderRadius(...values: NonUndefined<LayoutProps["cornerRadius"]>): T {
-      props.cornerRadius = values;
-      return this as unknown as T;
-    },
-    borderSmoothing(value: number): T {
-      props.cornerSmoothing = value;
-      return this as unknown as T;
-    },
     rounded(...values: NonUndefined<LayoutProps["cornerRadius"]>): T {
-      props.cornerRadius = values;
-      return this as unknown as T;
-    },
-    cornerRadius(...values: NonUndefined<LayoutProps["cornerRadius"]>): T {
       props.cornerRadius = values;
       return this as unknown as T;
     },

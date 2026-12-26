@@ -3,7 +3,10 @@
 //! All shaping goes through SkParagraph, for Khmer clusters, Arabic joining and
 //! per-glyph font fallback. A run is shaped once, unwrapped; the line breaker
 //! then works from the cumulative advances.
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use skia_safe::{
     font_arguments::{variation_position::Coordinate, VariationPosition},
@@ -16,7 +19,7 @@ use skia_safe::{
     Paint, Point, Typeface,
 };
 
-use super::vertical::Heights;
+use super::{look::Look, vertical::Heights};
 use crate::{doc::FontSpec, error::Result, paint::pdf::Run, text::breaks};
 
 /// A FreeType font manager holding no fonts. System fonts are never consulted:
@@ -232,6 +235,16 @@ pub struct Fonts {
     words: Cache<Rc<Vec<usize>>>,
     forms: HashMap<u32, Rc<Forms>>,
     pub(super) heights: HashMap<u32, Rc<Heights>>,
+    /// What the user should know, each once: new ones, and all there were.
+    notes: Vec<String>,
+    noted: HashSet<String>,
+}
+
+/// A font that a text was drawn in although it has not the style asked for.
+struct Unfit {
+    face: Typeface,
+    bold: bool,
+    italic: bool,
 }
 
 /// The characters that stand for one shape of an Arabic letter, by their glyph.
@@ -253,6 +266,8 @@ impl Fonts {
             words: Cache::new(8192),
             forms: HashMap::new(),
             heights: HashMap::new(),
+            notes: Vec::new(),
+            noted: HashSet::new(),
         }
     }
 
@@ -285,18 +300,18 @@ impl Fonts {
         forms.clone()
     }
 
-    /// False when the data is not a TTF, OTF, WOFF or WOFF2.
-    pub fn register(&mut self, family: &str, data: Data) -> bool {
-        let Some(face) = no_fonts().new_from_data(data, None) else {
-            return false;
-        };
+    pub fn register(&mut self, family: &str, data: Data, look: Look) -> Result<()> {
+        let face = no_fonts()
+            .new_from_data(data, None)
+            .ok_or("Failed to parse font data. Is the file a valid TTF, OTF, WOFF or WOFF2?")?;
+        let face = look.apply(face)?;
         let families = Rc::make_mut(&mut self.faces);
         match families.iter_mut().find(|(name, _)| name == family) {
             Some((_, faces)) => faces.push(face),
             None => families.push((family.into(), vec![face])),
         }
         self.forget();
-        true
+        Ok(())
     }
 
     pub fn unregister(&mut self, family: &str) {
@@ -306,7 +321,52 @@ impl Fonts {
 
     pub fn reset(&mut self) {
         self.faces = Faces::default();
+        self.noted.clear();
         self.forget();
+    }
+
+    /// What there is to tell the user since the last time.
+    pub fn notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+
+    fn note(&mut self, spec: &FontSpec, unfit: &Unfit) -> Result<()> {
+        // A variable font is another face for each weight, of the same name.
+        let is_from = |own: &Typeface| {
+            own.unique_id() == unfit.face.unique_id()
+                || own.family_name() == unfit.face.family_name()
+        };
+        let known = |name: &str| self.faces.iter().find(|(own, _)| own == name);
+        let mut families = self.resolve(&spec.families)?.into_iter().filter_map(known);
+        let Some((name, _)) = families.find(|(_, faces)| faces.iter().any(is_from)) else {
+            return Ok(());
+        };
+        let mut notes = Vec::new();
+        if unfit.bold {
+            notes.push(format!(
+                "\"{name}\" has no font file for weight {}, so its letters for {} are made \
+                 thicker. If one of its files is that weight, say so when you load it: \
+                 {{ src, weight: {0} }}.",
+                spec.weight,
+                *unfit.face.font_style().weight(),
+            ));
+        }
+        if unfit.italic {
+            let instead = match spec.slant {
+                2 => "stay upright",
+                _ => "are slanted",
+            };
+            notes.push(format!(
+                "\"{name}\" has no italic font file, so its letters {instead} instead. If one \
+                 of its files is italic, say so when you load it: {{ src, style: \"italic\" }}.",
+            ));
+        }
+        for note in notes {
+            if self.noted.insert(note.clone()) {
+                self.notes.push(note);
+            }
+        }
+        Ok(())
     }
 
     /// The registered families to try, in order. Those that were not asked for
@@ -426,9 +486,18 @@ impl Fonts {
             });
         }
         let mut glyphs: Vec<Glyphs> = Vec::new();
+        let mut unfit = Vec::new();
         let mut paragraph = self.build(spec, text, false, &Paint::default())?;
         paragraph.visit(|_, run| {
             let Some(run) = run else { return };
+            let face = run.font().typeface();
+            // Skia makes up bold and italic, but not oblique.
+            let italic = run.font().skew_x() != 0.
+                || (spec.slant == 2 && face.font_style().slant() == Slant::Upright);
+            let bold = run.font().is_embolden();
+            if bold || italic {
+                unfit.push(Unfit { face, bold, italic });
+            }
             let (at, starts) = (run.positions(), run.utf8_starts());
             // The "advance" is where the run ends on the line, not its width.
             let width = run.advance_x() - run.origin().x;
@@ -478,6 +547,12 @@ impl Fonts {
                 (first, from) = (next, to);
             }
         });
+
+        if !text.trim().is_empty() {
+            for unfit in &unfit {
+                self.note(spec, unfit)?;
+            }
+        }
 
         // The visitor leaves out trailing spaces, which wrapping still needs.
         let visible = text.trim_end().len();
@@ -652,7 +727,8 @@ mod tests {
         let mut fonts = Fonts::new();
         for file in ["GeistMono-Regular", "NotoSansKhmer", "NotoSansArabic"] {
             let bytes = std::fs::read(format!("../../test/fixtures/fonts/{file}.ttf")).unwrap();
-            assert!(fonts.register(file, Data::new_copy(&bytes)));
+            let look = Look::default();
+            fonts.register(file, Data::new_copy(&bytes), look).unwrap();
         }
         fonts
     }
@@ -684,6 +760,7 @@ mod tests {
 
     #[test]
     fn rejects_what_is_not_a_font() {
-        assert!(!Fonts::new().register("x", Data::new_copy(b"not a font")));
+        let data = Data::new_copy(b"not a font");
+        assert!(Fonts::new().register("x", data, Look::default()).is_err());
     }
 }

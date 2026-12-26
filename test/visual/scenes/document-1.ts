@@ -58,7 +58,7 @@ const root = () =>
         ListItem(Text("Office, fluffy, affine")),
         ListItem(Text("ព្រះរាជាណាចក្រកម្ពុជា").font("NotoSansKhmer")),
         ListItem(
-          Text("مرحبا بالعالم").font("NotoSansArabic").baseDir("rtl"),
+          Text("مرحبا بالعالم").font("NotoSansArabic").direction("rtl"),
           List(ListItem(Text("שלום עולם").font("NotoSansHebrew"))),
         ),
       ).listStyle("decimal"),
@@ -75,7 +75,7 @@ const root = () =>
             TableCell(index % 2 ? Text("new") : null),
           ),
         ),
-      ).spacing(8),
+      ).cellSpacing(8),
       heading("The end", 3),
       Column(Text("The whole box is a link").color("white"))
         .bg("linear-gradient(90deg, #1d4ed8, #7c3aed)")

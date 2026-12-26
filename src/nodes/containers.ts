@@ -157,7 +157,7 @@ export function Column(...children: SoneNode[]): ColumnNode {
 
 /**
  * Inserts an explicit page break at this position in the layout.
- * Only takes effect when rendering with a pageHeight config.
+ * Only takes effect with `page` or `pageHeight` in the config, and in columns.
  * @example
  *   Column(
  *     Text("Page 1 content"),

@@ -181,10 +181,14 @@ function adapt(m: WasmModule): NativeEngine {
   class WasmDocument extends Handle implements NativeDocument {
     readonly width: number;
     readonly height: number;
+    readonly notes: string[];
     constructor(value: number) {
       super(Kind.Document, value);
       this.width = m._sone_layout_width(value);
       this.height = m._sone_layout_height(value);
+      this.notes = JSON.parse(
+        decoder.decode(bytes(m._sone_layout_notes(value))),
+      );
     }
     async draw(
       page: number[],
@@ -211,11 +215,17 @@ function adapt(m: WasmModule): NativeEngine {
     constructor() {
       super(Kind.Fonts, m._sone_fonts());
     }
-    async register(family: string, data: Uint8Array) {
-      return withInputs(
-        [family, data],
-        (name, font) =>
-          m._sone_font_register(this.handle, ...name, ...font) === 1,
+    async register(family: string, data: Uint8Array, weight = 0, style = "") {
+      withInputs([family, data, style], (name, font, slant) =>
+        bytes(
+          m._sone_font_register(
+            this.handle,
+            ...name,
+            ...font,
+            ...slant,
+            weight,
+          ),
+        ),
       );
     }
     unregister(family: string): void {

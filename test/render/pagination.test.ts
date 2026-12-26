@@ -5,9 +5,9 @@ import {
   PageBreak,
   Path,
   Row,
-  renderPages,
   type SoneCanvas,
   type SoneNode,
+  sone,
   Table,
   TableCell,
   TableRow,
@@ -22,10 +22,10 @@ const block = (label: string, height = 70) =>
     .bg("#334155");
 
 test("renderPages creates multiple pages from automatic overflow", async () => {
-  const pages = await renderPages(
+  const pages = await sone(
     Column(block("A", 90), block("B", 90), block("C", 90)).gap(10),
     { width: 320, pageHeight: 100, margin: { left: 20, right: 30 } },
-  );
+  ).pages();
 
   expect(pages).toHaveLength(3);
   expect(pages[0].width).toBe(320);
@@ -34,10 +34,10 @@ test("renderPages creates multiple pages from automatic overflow", async () => {
 });
 
 test("renderPages respects explicit page breaks and trims the last page", async () => {
-  const pages = await renderPages(
+  const pages = await sone(
     Column(block("First", 60), PageBreak(), block("Second", 40)),
     { pageHeight: 140, lastPageHeight: "content" },
-  );
+  ).pages();
 
   expect(pages).toHaveLength(2);
   expect(pages[0].height).toBe(140);
@@ -48,7 +48,7 @@ test("dynamic headers and footers receive final page numbers", async () => {
   const headerCalls: Array<{ pageNumber: number; totalPages: number }> = [];
   const footerCalls: Array<{ pageNumber: number; totalPages: number }> = [];
 
-  const pages = await renderPages(
+  const pages = await sone(
     Column(block("A", 90), block("B", 90), block("C", 90)).gap(10),
     {
       width: 260,
@@ -62,7 +62,7 @@ test("dynamic headers and footers receive final page numbers", async () => {
         return Row(Text(`F ${info.pageNumber}/${info.totalPages}`)).height(14);
       },
     },
-  );
+  ).pages();
 
   expect(pages).toHaveLength(3);
   expect(headerCalls[0]).toEqual({ pageNumber: 1, totalPages: 1 });
@@ -80,10 +80,10 @@ test("dynamic headers and footers receive final page numbers", async () => {
 });
 
 test("auto-sized canvas width includes margins when width is omitted", async () => {
-  const pages = await renderPages(Column(block("Only", 60)), {
+  const pages = await sone(Column(block("Only", 60)), {
     pageHeight: 120,
     margin: 12,
-  });
+  }).pages();
 
   expect(pages).toHaveLength(1);
   expect(pages[0].width).toBe(144);
@@ -91,10 +91,10 @@ test("auto-sized canvas width includes margins when width is omitted", async () 
 
 test("a page starts at text that begins past the end of the last one", async () => {
   const text = Text("After").font("GeistMono").size(20).lineHeight(1);
-  const pages = await renderPages(Column(block("A", 90), text).gap(30), {
+  const pages = await sone(Column(block("A", 90), text).gap(30), {
     pageHeight: 100,
     lastPageHeight: "content",
-  });
+  }).pages();
 
   // No leftover of the gap above the text.
   expect(pages.map((page) => page.height)).toEqual([100, 20]);
@@ -112,7 +112,7 @@ const lines = (count: number) =>
 async function heights(...children: SoneNode[]) {
   const root = Column(...children);
   const config = { pageHeight: 100, lastPageHeight: "content" } as const;
-  return (await renderPages(root, config)).map((page) => page.height);
+  return (await sone(root, config).pages()).map((page) => page.height);
 }
 
 test.each<[string, SoneNode, number?]>([
@@ -170,15 +170,15 @@ test("a box without anything in it still fills pages", async () => {
 
 test("content below the root still gets a page", async () => {
   const root = Column(solid(80), solid(80)).height(90);
-  const pages = await renderPages(root, {
+  const pages = await sone(root, {
     pageHeight: 100,
     lastPageHeight: "content",
-  });
+  }).pages();
   expect(pages.map((page) => page.height)).toEqual([100, 80]);
 });
 
 test("text that is the root is split over pages", async () => {
-  const pages = await renderPages(lines(7), { pageHeight: 100 });
+  const pages = await sone(lines(7), { pageHeight: 100 }).pages();
   expect(pages).toHaveLength(2);
 });
 
@@ -190,7 +190,7 @@ test("what moves to the next page does not show on the one before", async () => 
     const start = (y * page.width + 10) * 4;
     return Array.from(page.toBuffer("raw").subarray(start, start + 3));
   };
-  const [first, second] = await renderPages(root, { pageHeight: 100 });
+  const [first, second] = await sone(root, { pageHeight: 100 }).pages();
   expect(at(first, 40)).toEqual([255, 0, 0]);
   // The background of the root goes on to the end of the page.
   expect(at(first, 85)).toEqual([0, 255, 0]);

@@ -1,3 +1,6 @@
+/**
+ * QR codes as SVG, for `Photo()`.
+ */
 import {
   encode,
   type QrCodeGenerateData,

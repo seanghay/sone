@@ -512,7 +512,11 @@ impl Style {
                 .color("strokeColor")?
                 .zip(props.num("strokeWidth").filter(|w| *w != 0.)),
             offset_y: props.num("offsetY").unwrap_or(0.),
-            rtl: props.str("textDir").map(|dir| dir == "rtl"),
+            // That of a text node is the direction of its paragraphs.
+            rtl: match id {
+                0.. => props.str("direction").map(|dir| dir == "rtl"),
+                _ => None,
+            },
             underline: decoration("underline")?,
             overline: decoration("overline")?,
             line_through: decoration("lineThrough")?,
@@ -638,11 +642,15 @@ pub struct TextOptions {
 
 impl TextOptions {
     fn new(props: &Props) -> Result<Self> {
+        let wrap = props.str("textWrap").unwrap_or("wrap");
+        if !["wrap", "nowrap", "balance", "pretty"].contains(&wrap) {
+            return Err(format!("Invalid textWrap {wrap:?}."));
+        }
         Ok(Self {
-            nowrap: props.flag("nowrap"),
+            nowrap: wrap == "nowrap",
             max_lines: props.num("maxLines").map(|n| n.max(0.) as usize),
-            knuth_plass: props.str("lineBreak") == Some("knuth-plass"),
-            balance: props.str("textWrap") == Some("balance"),
+            knuth_plass: wrap == "pretty",
+            balance: wrap == "balance",
             ellipsis: props.str("textOverflow") == Some("ellipsis"),
             line_height: props.num("lineHeight"),
             indent: props.num("indentSize").unwrap_or(0.),
@@ -656,7 +664,7 @@ impl TextOptions {
                 Some("justify") => TextAlign::Justify,
                 _ => TextAlign::Unset,
             },
-            direction: match props.str("baseDir") {
+            direction: match props.str("direction") {
                 Some("rtl") => Direction::Rtl,
                 Some("auto") => Direction::Auto,
                 _ => Direction::Ltr,

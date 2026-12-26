@@ -71,14 +71,14 @@ const root = Column(
   Row(
     Column(
       Label("TypeScript — github-dark"),
-      darkTs.borderRadius(8).overflow("hidden"),
+      darkTs.rounded(8).overflow("hidden"),
     )
       .flex(1)
       .gap(4),
     Column(
       Label("JavaScript — github-light"),
       lightJs
-        .borderRadius(8)
+        .rounded(8)
         .overflow("hidden")
         .borderWidth(1)
         .borderColor("#e5e7eb"),

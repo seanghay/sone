@@ -35,7 +35,7 @@ const root = Column(
         .font("GeistMono")
         .size(22)
         .width(260)
-        .nowrap()
+        .textWrap("nowrap")
         .textOverflow("ellipsis")
         .color("#1f2937"),
     ),

@@ -296,7 +296,7 @@ test("spaces between right-to-left spans are where they belong", async () => {
       Text(...children)
         .font("NotoSansArabic")
         .size(20)
-        .baseDir("rtl"),
+        .direction("rtl"),
     ).png();
   expect(await words("مرحبا ", Span("بالعالم ").tag("a"), "نص")).toEqual(
     await words("مرحبا بالعالم نص"),

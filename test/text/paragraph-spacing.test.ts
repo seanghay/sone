@@ -1,18 +1,18 @@
 import { expect, test } from "vitest";
 import {
   Column,
-  renderPages,
   type SoneNode,
+  sone,
   Text,
   TextDefault,
 } from "../../src/index.ts";
-import { renderWithMetadata } from "../fixtures/metadata.ts";
+import { renderExpanded } from "../fixtures/metadata.ts";
 
 const text = (content: string) =>
   Text(content).font("GeistMono").size(20).lineHeight(1);
 
 async function layout(node: SoneNode) {
-  const { metadata } = await renderWithMetadata(node);
+  const { metadata } = await renderExpanded(node);
   const { blocks = [] } = metadata.props;
   const tops = blocks.flatMap(({ paragraph }) =>
     paragraph.lines.flatMap((line) => line.segments.map((s) => s.run!.y)),
@@ -64,7 +64,7 @@ test("turns with the text", async () => {
 
 test("is part of the height autofit fills", async () => {
   const size = async (spacing: number) => {
-    const { metadata } = await renderWithMetadata(
+    const { metadata } = await renderExpanded(
       text("One\nTwo")
         .width(400)
         .height(100)
@@ -79,9 +79,9 @@ test("is part of the height autofit fills", async () => {
 
 test("moves page breaks", async () => {
   const pages = (spacing: number) =>
-    renderPages(Column(text("A\nB\nC\nD").paragraphSpacing(spacing)), {
+    sone(Column(text("A\nB\nC\nD").paragraphSpacing(spacing)), {
       pageHeight: 80,
-    });
+    }).pages();
   expect(await pages(0)).toHaveLength(1);
   expect(await pages(10)).toHaveLength(2);
   // The space itself crosses the end of the page.

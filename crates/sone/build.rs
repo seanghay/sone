@@ -13,6 +13,7 @@ const WASM_EXPORTS: &[&str] = &[
     "layout",
     "layout_width",
     "layout_height",
+    "layout_notes",
     "draw",
     "breaks",
     "metadata",

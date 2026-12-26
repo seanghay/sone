@@ -5,6 +5,7 @@
 
 import { type Missing, SoneCanvas } from "../canvas/canvas.ts";
 import type { SoneImage } from "../canvas/image.ts";
+import { type PageSize, pageSize } from "../css/page.ts";
 import { type AbsoluteLength, lengthOf } from "../css/units.ts";
 import { FontRegistry, GENERIC_FAMILIES } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
@@ -20,7 +21,7 @@ import { loadImage } from "./resources.ts";
 import { type SerializedDocument, serialize } from "./serialize.ts";
 import { tagsOf } from "./tags.ts";
 
-export type { FontSource } from "./resources.ts";
+export type { FontData, FontFile, FontSource } from "./resources.ts";
 
 /** Per-page information passed to dynamic header/footer functions. */
 export interface SonePageInfo {
@@ -48,7 +49,16 @@ export interface SoneRenderConfig {
   background?: ColorValue;
   /** image cache for performance */
   cache?: Map<string | Uint8Array, SoneImage>;
-  /** When set, enables pagination — each page is this tall */
+  /**
+   * Divide the document into pages of this size, with the margins inside. `png()`
+   * and the other images are still the whole document, as wide as a page; for one
+   * per page, use `pages()`.
+   * @example page: "A4"
+   * @example page: "Letter landscape"
+   * @example page: { width: "100mm", height: "150mm" }
+   */
+  page?: PageSize;
+  /** The same with only a height, for pages as wide as `width` or the content */
   pageHeight?: AbsoluteLength;
   /**
    * Node (or function returning a node) rendered at the top of every page.
@@ -88,6 +98,22 @@ const FAR = 1e9;
 /** A configured length in pixels. */
 const pixels = (value: AbsoluteLength | undefined): number | undefined =>
   value == null ? undefined : lengthOf(value);
+
+/** Replace `page` by the width and height that it stands for. */
+function measured(
+  config: SoneRenderConfig | undefined,
+): SoneRenderConfig | undefined {
+  if (config?.page == null) return config;
+  const { page, ...others } = config;
+  for (const name of ["width", "height", "pageHeight"] as const) {
+    if (others[name] == null) continue;
+    throw new Error(
+      `\`page\` is already the size of a page, so leave out \`${name}\`. For another size, use page: { width, height }.`,
+    );
+  }
+  const [width, pageHeight] = pageSize(page);
+  return { ...others, width, pageHeight };
+}
 
 interface Layout {
   document: NativeDocument;
@@ -136,6 +162,7 @@ async function layoutNode(
       pixels(config?.width),
       pixels(config?.height),
     );
+  for (const note of document.notes) console.warn(`[sone] ${note}`);
   return { document, root, source };
 }
 
@@ -205,7 +232,8 @@ export class Renderer {
     config?: SoneRenderConfig,
     output: Output = Output.Any,
   ): Promise<SoneCanvas> {
-    const layout = await layoutNode(this.fonts, node, config);
+    await ready();
+    const layout = await layoutNode(this.fonts, node, measured(config));
     try {
       return await drawWhole(layout, config?.background, output);
     } finally {
@@ -214,7 +242,8 @@ export class Renderer {
   }
 
   async renderWithMetadata(node: SoneNode, config?: SoneRenderConfig) {
-    const layout = await layoutNode(this.fonts, node, config);
+    await ready();
+    const layout = await layoutNode(this.fonts, node, measured(config));
     const { document, root, source } = layout;
     try {
       const canvas = await drawWhole(layout, config?.background, Output.Any);
@@ -226,10 +255,11 @@ export class Renderer {
 
   async renderPages(
     node: SoneNode,
-    config?: SoneRenderConfig,
+    options?: SoneRenderConfig,
     output: Output = Output.Any,
   ): Promise<SoneCanvas[]> {
     await ready();
+    const config = measured(options);
     const missing: Missing = {};
     const margin = parseMargin(config?.margin);
     const configured = pixels(config?.width);
@@ -340,35 +370,3 @@ export class Renderer {
 
 /** The one behind `sone()` and `Font`. */
 export const shared = new Renderer();
-
-/**
- * Main rendering function - compiles, layouts, and draws to canvas
- * @param node - root node to render
- * @param config - rendering configuration
- * @returns rendered canvas
- */
-export async function render<T = SoneCanvas>(
-  node: SoneNode,
-  config?: SoneRenderConfig,
-): Promise<T> {
-  return (await shared.render(node, config)) as unknown as T;
-}
-
-/**
- * Like `render`, and also describes where every node ended up.
- * @param node - root node to render
- * @param config - rendering configuration
- */
-export async function renderWithMetadata<_T = SoneCanvas>(
-  node: SoneNode,
-  config?: SoneRenderConfig,
-) {
-  return shared.renderWithMetadata(node, config);
-}
-
-export async function renderPages(
-  node: SoneNode,
-  config?: SoneRenderConfig,
-): Promise<SoneCanvas[]> {
-  return shared.renderPages(node, config);
-}

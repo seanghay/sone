@@ -1,4 +1,5 @@
-import { Column, Photo, qrcode, Row } from "../../../src/index.ts";
+import { Column, Photo, Row } from "../../../src/index.ts";
+import { qrcode } from "../../../src/qrcode.ts";
 import { relative, writeCanvasToFile } from "../utils.ts";
 
 const imageUrl = relative("../fixtures/images/kouprey.jpg");
@@ -12,7 +13,7 @@ const root = Column(
     //
     Column()
       .flex(1)
-      .cornerRadius(20)
+      .rounded(20)
       .cornerSmoothing(0.7)
       .bg("white"),
     //
@@ -20,18 +21,18 @@ const root = Column(
       Column()
         .bg("lightgreen")
         .size(50)
-        .borderRadius(14)
+        .rounded(14)
         .borderColor("teal")
         .borderWidth(2),
-      Column().bg("salmon").height(50).borderRadius(14).flex(1),
-      Column().bg("orange").size(50).borderRadius(14),
+      Column().bg("salmon").height(50).rounded(14).flex(1),
+      Column().bg("orange").size(50).rounded(14),
     ).gap(10),
   )
     .gap(20)
     .padding(20)
     .size(420, 300)
     .bg("khaki")
-    .cornerRadius(28)
+    .rounded(28)
     .borderColor("chocolate")
     .borderWidth(4)
     .rotate(20),
@@ -39,7 +40,7 @@ const root = Column(
   Photo(imageUrl)
     .width(300)
     .preserveAspectRatio()
-    .cornerRadius(30)
+    .rounded(30)
     .cornerSmoothing(0.7)
     .flipVertical()
     .flipHorizontal()
@@ -50,7 +51,7 @@ const root = Column(
     Photo(imageUrl)
       .size(200)
       .scaleType("cover")
-      .cornerRadius(40)
+      .rounded(40)
       .cornerSmoothing(0.7)
       .scaleType("contain")
       .bg("thistle"),

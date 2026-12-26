@@ -32,7 +32,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 - **Rich text:** mixed styles, justification, balanced wrapping, tab stops, rotation, gradients and shadows
 - **Every script:** right-to-left text, and line breaking for languages without spaces, such as Khmer
 - **Multi-page PDF:** automatic page breaks, repeating headers and footers, selectable text, links, bookmarks, tags for screen readers, and PDF/A
-- **Graphics:** photos, SVG paths, clipping, filters, smooth corners, QR codes
+- **Graphics:** photos, SVG paths, clipping, filters, smooth corners, and QR codes through `sone/qrcode`
 - **Syntax highlighting** with [Shiki](https://shiki.style), through `sone/shiki`
 - **Layout metadata:** the position of every node and word, with YOLO and COCO dataset export
 - **Fast:** a Rust engine on [Skia](https://skia.org), with no browser involved
@@ -85,7 +85,7 @@ await writeFile("card.pdf", await sone(card).pdf());
 
 Style a node by chaining methods such as `.padding(24)`, `.bg("white")` and `.rounded(12)`. `sone(node, options)` then gives you `.pdf()`, `.png()`, `.jpg()`, `.webp()` or `.svg()`.
 
-**Fonts.** List the files of a family together, and `.weight()` and `.style()` pick between them. Any other font you load is a fallback for letters the first one lacks.
+**Fonts.** List the files of a family together, and `.weight()` and `.style()` pick between them. Any other font you load is a fallback for letters the first one lacks. If a file is wrong about its own weight or style, say what it is: `{ src: "OldBold.ttf", weight: 700 }`.
 
 ```javascript
 await Font.load("Inter", ["Inter-Regular.ttf", "Inter-Bold.ttf"]);
@@ -127,11 +127,12 @@ Column(Text(article), Photo("lake.jpg").width("100%"), Text(more))
   .columnGap(24);
 ```
 
-**Pages.** Set `pageHeight` to split a long document. There are 96 pixels to the inch, so A4 is 794 × 1123 and Letter 816 × 1056. Pages end between lines, photos, boxes and rows of grids and tables, and `.pageBreak("avoid")` keeps anything else together. Headers and footers can be functions.
+**Pages.** Set `page` to split a long document into pages, such as `"A4"`, `"Letter landscape"` or `{ width: "100mm", height: "150mm" }`. There are 96 pixels to the inch, so A4 is 794 × 1123. Pages end between lines, photos, boxes and rows of grids and tables, and `.pageBreak("avoid")` keeps anything else together. Headers and footers can be functions.
 
 ```javascript
 await sone(report, {
-  pageHeight: 1056,
+  page: "A4",
+  margin: "20mm",
   footer: ({ pageNumber, totalPages }) => Text(`${pageNumber} / ${totalPages}`),
 }).pdf();
 ```
@@ -149,7 +150,7 @@ const report = Column(
 await sone(report).pdf({ title: "Annual report", lang: "en", bookmarks: true });
 ```
 
-**Metadata.** `canvasWithMetadata()` also tells you where every node and piece of text ended up. It is plain JSON, kept small by using lists. `toYoloDataset()` and `toCocoDataset()` turn it into training data.
+**Metadata.** `canvasWithMetadata()` also tells you where every node and piece of text ended up. It is plain JSON, kept small by using lists. `toYoloDataset()` and `toCocoDataset()` from `sone/dataset` turn it into training data.
 
 ```javascript
 const { metadata } = await sone(Column(Text("Hello ", Span("world").tag("name"))))
@@ -206,7 +207,7 @@ Built for real-world document generation: **invoices, letters, open graph images
 
 **Rich text as a first-class citizen.** Mixed-style spans, justification, tab stops, decorations, drop shadows, and per-glyph gradients — all within a single `Text()` node.
 
-**Pages are just layout.** `pageHeight` slices the same node tree into pages. Headers, footers, and page breaks are ordinary nodes. No special mode, no different API.
+**Pages are just layout.** `page` slices the same node tree into pages. Headers, footers, and page breaks are ordinary nodes. No special mode, no different API.
 
 **Performance.** No browser, no Puppeteer, no CDP. Layout, text and drawing run in Rust on [Skia](https://skia.org/), off the main thread in Node.js. Simple images render in around a millisecond, rich documents in tens of milliseconds.
 

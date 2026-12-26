@@ -1,4 +1,4 @@
-import { Column, Row, render, Text } from "../../../src/index.ts";
+import { Column, Row, sone, Text } from "../../../src/index.ts";
 import { writeCanvasToFile } from "../utils.ts";
 
 const baseProps = {
@@ -12,84 +12,84 @@ const samples = [
   {
     expectedFirstLine: "Alpha",
     label: "control-space",
-    lineBreak: "greedy" as const,
+    textWrap: "wrap" as const,
     text: "Alpha Beta Gamma",
     title: "Control / Greedy",
   },
   {
     expectedFirstLine: "Alpha Beta",
     label: "control-space-knuth",
-    lineBreak: "knuth-plass" as const,
+    textWrap: "pretty" as const,
     text: "Alpha Beta Gamma",
     title: "Control / Knuth-Plass",
   },
   {
     expectedFirstLine: "Alpha\u2060 Beta",
     label: "joiner-before-space",
-    lineBreak: "greedy" as const,
+    textWrap: "wrap" as const,
     text: "Alpha\u2060 Beta Gamma",
     title: "WJ Before Space / Greedy",
   },
   {
     expectedFirstLine: "Alpha\u2060 Beta",
     label: "joiner-before-space-knuth",
-    lineBreak: "knuth-plass" as const,
+    textWrap: "pretty" as const,
     text: "Alpha\u2060 Beta Gamma",
     title: "WJ Before Space / Knuth-Plass",
   },
   {
     expectedFirstLine: "Alpha \u2060Beta",
     label: "joiner-after-space",
-    lineBreak: "greedy" as const,
+    textWrap: "wrap" as const,
     text: "Alpha \u2060Beta Gamma",
     title: "WJ After Space / Greedy",
   },
   {
     expectedFirstLine: "Alpha \u2060Beta",
     label: "joiner-after-space-knuth",
-    lineBreak: "knuth-plass" as const,
+    textWrap: "pretty" as const,
     text: "Alpha \u2060Beta Gamma",
     title: "WJ After Space / Knuth-Plass",
   },
   {
     expectedFirstLine: "Alpha \u2060 Beta",
     label: "joiner-around-space",
-    lineBreak: "greedy" as const,
+    textWrap: "wrap" as const,
     text: "Alpha \u2060 Beta Gamma",
     title: "WJ Around Space / Greedy",
   },
   {
     expectedFirstLine: "Alpha \u2060 Beta",
     label: "joiner-around-space-knuth",
-    lineBreak: "knuth-plass" as const,
+    textWrap: "pretty" as const,
     text: "Alpha \u2060 Beta Gamma",
     title: "WJ Around Space / Knuth-Plass",
   },
   {
     expectedFirstLine: "Alpha\u00a0Beta",
     label: "nbsp",
-    lineBreak: "greedy" as const,
+    textWrap: "wrap" as const,
     text: "Alpha\u00a0Beta Gamma",
     title: "NBSP / Greedy",
   },
   {
     expectedFirstLine: "Alpha\u00a0Beta",
     label: "nbsp-knuth",
-    lineBreak: "knuth-plass" as const,
+    textWrap: "pretty" as const,
     text: "Alpha\u00a0Beta Gamma",
     title: "NBSP / Knuth-Plass",
   },
   {
     expectedFirstLine: "Alpha \u00a0Beta",
     label: "nbsp-after-space",
-    lineBreak: "greedy" as const,
+    textWrap: "wrap" as const,
     text: "Alpha \u00a0Beta Gamma",
     title: "NBSP After Space / Greedy",
   },
   {
     expectedFirstLine: "Alpha \u00a0Beta",
     label: "nbsp-after-space-knuth",
-    lineBreak: "knuth-plass" as const,
+    textWrap: "pretty" as const,
     text: "Alpha \u00a0Beta Gamma",
     title: "NBSP After Space / Knuth-Plass",
   },
@@ -100,14 +100,14 @@ async function measure(text: string): Promise<number> {
   const node = Text(text)
     .font(...(baseProps.font as unknown as string[]))
     .size(baseProps.size)
-    .nowrap();
-  return (await render(node)).width;
+    .textWrap("nowrap");
+  return (await sone(node).canvas()).width;
 }
 
 const card = async ({
   expectedFirstLine,
   label,
-  lineBreak,
+  textWrap,
   text,
   title,
 }: (typeof samples)[number]) => {
@@ -121,7 +121,7 @@ const card = async ({
       .size(baseProps.size)
       .lineHeight(baseProps.lineHeight)
       .width(width)
-      .lineBreak(lineBreak)
+      .textWrap(textWrap)
       .color(baseProps.color),
   )
     .gap(10)

@@ -16,7 +16,7 @@ const root = Column(
   Text("مرحبا بالعالم")
     .font("NotoSansArabic")
     .size(32)
-    .baseDir("auto")
+    .direction("auto")
     .align("right")
     .color("#1a1a1a")
     .marginBottom(8),
@@ -25,7 +25,7 @@ const root = Column(
   Text("هذا مثال على النص العربي")
     .font("NotoSansArabic")
     .size(24)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#2563eb")
     .marginBottom(8),
@@ -34,7 +34,7 @@ const root = Column(
   Text("اللغة العربية هي لغة سامية تنتمي إلى مجموعة اللغات الأفريقية الآسيوية")
     .font("NotoSansArabic")
     .size(18)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#374151")
     .lineHeight(1.6)
@@ -44,7 +44,7 @@ const root = Column(
   Text("السعر: ١٢٣ دولار")
     .font("NotoSansArabic")
     .size(22)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#059669")
     .marginBottom(8),
@@ -53,7 +53,7 @@ const root = Column(
   Text("السعر: 100 دولار")
     .font("NotoSansArabic")
     .size(22)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#7c3aed")
     .marginBottom(8),
@@ -62,7 +62,7 @@ const root = Column(
   Text("مرحباً بكم")
     .font("NotoSansArabic")
     .size(28)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("center")
     .color("#dc2626")
     .marginBottom(16),
@@ -75,7 +75,7 @@ const root = Column(
       Span("بالعالم").size(24).color("#6b7280"),
     )
       .font("NotoSansArabic")
-      .baseDir("rtl")
+      .direction("rtl")
       .align("right"),
   ).font("NotoSansArabic"),
 
@@ -83,7 +83,7 @@ const root = Column(
   Text("النص المميز باللون")
     .font("NotoSansArabic")
     .size(22)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .highlight("#fef08a")
     .color("#111827")

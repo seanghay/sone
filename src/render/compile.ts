@@ -46,9 +46,8 @@ export const DEFAULT_TEXT_PROPS: ResolvedTextProps = {
   weight: 400,
   letterSpacing: 0,
   textScale: 1,
-  nowrap: false,
   maxLines: Number.NaN,
-  lineBreak: "greedy",
+  textWrap: "wrap",
   textOverflow: "clip",
   lineHeight: Number.NaN,
   paragraphSpacing: 0,
@@ -142,6 +141,7 @@ const WITH_LENGTHS = new Set([
   "borderTopWidth",
   "borderWidth",
   "bottom",
+  "cellSpacing",
   "clipPath",
   "color",
   "columnGap",
@@ -200,7 +200,6 @@ const WITH_LENGTHS = new Set([
   "rows",
   "shadows",
   "size",
-  "spacing",
   "start",
   "strokeDashArray",
   "strokeDashOffset",
@@ -264,7 +263,10 @@ function warnAboutFilters(filters: string[]): void {
   }
 }
 
-function assign(target: SpanProps, source: SpanProps): void {
+/** What is inherited: a direction means something else for a whole text. */
+type Inheritable = Omit<SpanProps, "direction">;
+
+function assign(target: Inheritable, source: Inheritable): void {
   const { fontVariations, fontFeatures } = target;
   Object.assign(target, source);
   // Setting one axis or feature keeps the others.
@@ -276,7 +278,7 @@ function assign(target: SpanProps, source: SpanProps): void {
   }
 }
 
-function assignPresent(target: SpanProps, source: SpanProps): void {
+function assignPresent(target: Inheritable, source: Inheritable): void {
   const present = Object.entries(source).filter(([, value]) => value != null);
   assign(target, Object.fromEntries(present));
 }
@@ -362,7 +364,7 @@ function withMarkers(node: ListNode): ListNode["children"] {
   return node.children.map((item) => {
     if (item == null) return item;
     const markerNode = marker(index++);
-    markerNode.props.nowrap = true;
+    markerNode.props.textWrap = "nowrap";
     if (markerOffset !== 0) {
       markerNode.props.marginTop = markerOffset;
       markerNode.props.marginBottom = markerOffset;
@@ -391,10 +393,10 @@ function withMarkers(node: ListNode): ListNode["children"] {
   });
 }
 
-/** Fill in the padding that a table's `spacing` gives to cells without one. */
+/** Fill in the padding that `cellSpacing` gives to cells without one. */
 function applyCellSpacing(
   table: CompiledNode,
-  spacing: NonNullable<TableNode["props"]["spacing"]>,
+  spacing: NonNullable<TableNode["props"]["cellSpacing"]>,
 ): void {
   const [x, y = x] = spacing;
   for (const row of table.children as CompiledNode[]) {
@@ -573,8 +575,8 @@ export async function compile(
     const children: SoneNode[] =
       node.type === "list" ? withMarkers(node) : node.children;
     compiled.children = children.flatMap((child) => visit(child, defaults));
-    if (node.type === "table" && Array.isArray(props.spacing)) {
-      applyCellSpacing(compiled, props.spacing);
+    if (node.type === "table" && Array.isArray(props.cellSpacing)) {
+      applyCellSpacing(compiled, props.cellSpacing);
     }
     return [compiled];
   };

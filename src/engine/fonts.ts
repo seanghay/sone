@@ -39,13 +39,22 @@ export class FontRegistry {
     return this.native;
   }
 
-  async register(name: string, bytes: Uint8Array): Promise<void> {
+  /** `weight` and `style` are for files that are wrong about theirs. */
+  async register(
+    name: string,
+    bytes: Uint8Array,
+    weight?: number,
+    style?: string,
+  ): Promise<void> {
     const native = this.engine();
     const family = this.families.get(name) ?? { faces: 0 };
     this.families.set(name, family);
-    if (!(await native.register(name, bytes))) {
+    try {
+      await native.register(name, bytes, weight, style);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
       throw new SoneFontError(
-        `Failed to parse font data for ${JSON.stringify(name)}. Is the file a valid TTF, OTF, WOFF or WOFF2?`,
+        `Cannot load a font file of ${JSON.stringify(name)}. ${reason}`,
       );
     }
     // If the family was removed meanwhile, this no longer counts for anything.

@@ -1,3 +1,4 @@
+import { toYoloDataset } from "../../../src/dataset.ts";
 import {
   Column,
   Row,
@@ -5,7 +6,6 @@ import {
   Span,
   sone,
   Text,
-  toYoloDataset,
 } from "../../../src/index.ts";
 
 import { createOverlay, save } from "../utils.ts";

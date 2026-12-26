@@ -39,7 +39,9 @@ const root = Column(
     ),
     // Another group with rowspan
     TableRow(
-      TableCell(Text("Products").nowrap().weight("bold").color("white"))
+      TableCell(
+        Text("Products").textWrap("nowrap").weight("bold").color("white"),
+      )
         .rowspan(2)
         .bg("#e67e22"),
       TableCell(Text("Laptop")),
@@ -60,7 +62,7 @@ const root = Column(
     .bg("white")
     .borderWidth(1)
     .borderColor("#bdc3c7")
-    .spacing(16, 10),
+    .cellSpacing(16, 10),
 )
   .bg("#f5f6fa")
   .padding(30);

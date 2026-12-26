@@ -74,7 +74,7 @@ const root = Row(
       arabic,
     )
       .font("NotoSansArabic")
-      .baseDir("rtl")
+      .direction("rtl")
       .lineHeight(1.8),
     body(
       Column().size(60, 40).bg("#86efac").float("left").marginRight(10),

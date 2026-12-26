@@ -55,7 +55,7 @@ function CodeBlock(
       paddingX: 14,
       paddingY: 10,
     })
-    .borderRadius(6)
+    .rounded(6)
     .overflow("hidden");
 }
 

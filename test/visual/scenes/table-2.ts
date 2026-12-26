@@ -60,7 +60,7 @@ const root = Column(
       .bg("white")
       .borderWidth(2)
       .borderColor("#333")
-      .spacing(30, 20),
+      .cellSpacing(30, 20),
   )
     .size(32)
     .font("Arial")

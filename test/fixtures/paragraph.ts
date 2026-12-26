@@ -2,7 +2,7 @@
 
 import { Column, Text } from "../../src/index.ts";
 import type { TextNode, TextProps } from "../../src/nodes/index.ts";
-import { type Block, type Metadata, renderWithMetadata } from "./metadata.ts";
+import { type Block, type Metadata, renderExpanded } from "./metadata.ts";
 
 type Content = TextNode["children"];
 
@@ -21,10 +21,10 @@ export async function layoutText(
   const text = Text(...children);
   Object.assign(text.props, props);
   if (!Number.isFinite(width)) {
-    const { metadata } = await renderWithMetadata(text);
+    const { metadata } = await renderExpanded(text);
     return blocksOf(metadata);
   }
-  const { metadata } = await renderWithMetadata(Column(text).width(width));
+  const { metadata } = await renderExpanded(Column(text).width(width));
   return blocksOf(metadata.children[0]);
 }
 
@@ -33,7 +33,7 @@ export async function layoutNode(
   node: TextNode,
   width: number,
 ): Promise<Block[]> {
-  const { metadata } = await renderWithMetadata(node.width(width));
+  const { metadata } = await renderExpanded(node.width(width));
   return blocksOf(metadata);
 }
 

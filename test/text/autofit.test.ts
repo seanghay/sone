@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { Text, type TextNode } from "../../src/index.ts";
-import { renderWithMetadata } from "../fixtures/metadata.ts";
+import { renderExpanded } from "../fixtures/metadata.ts";
 
 const LONG = "The quick brown fox jumps over the lazy dog again and again";
 
 async function render(node: TextNode) {
-  const { metadata } = await renderWithMetadata(node.font("GeistMono"));
+  const { metadata } = await renderExpanded(node.font("GeistMono"));
   const { size, blocks = [] } = metadata.props;
   const lines = blocks.flatMap(({ paragraph }) =>
     paragraph.lines.map((line) => line.segments.map((s) => s.text).join("")),
@@ -13,7 +13,8 @@ async function render(node: TextNode) {
   return { size, lines, width: metadata.width };
 }
 
-const oneLine = (text: string) => Text(text).size(20).nowrap().width(200);
+const oneLine = (text: string) =>
+  Text(text).size(20).textWrap("nowrap").width(200);
 
 test("a maximum stops text from growing past it", async () => {
   expect((await render(oneLine("Hi").autofit())).size).toBeGreaterThan(100);

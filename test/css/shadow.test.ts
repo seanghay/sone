@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { Column, Photo, qrcode, sone } from "../../src/index.ts";
+import { Column, Photo, sone } from "../../src/index.ts";
+import { qrcode } from "../../src/qrcode.ts";
 import { pixelsOf } from "../fixtures/pixels.ts";
 
 /** A 40px box in the middle of a 100px canvas. */

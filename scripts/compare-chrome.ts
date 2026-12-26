@@ -387,7 +387,7 @@ async function composite(
   )
     .gap(GAP)
     .padding(PAD)
-    .background("#f0f0f0");
+    .bg("#f0f0f0");
 
   const outPath = path.join(OUT_DIR, `chrome-${slug}.png`);
   await fs.writeFile(outPath, await sone(sheet).png());

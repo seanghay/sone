@@ -10,7 +10,6 @@ import {
   Column,
   Font,
   getSkia,
-  render,
   SoneCanvas,
   SonePath,
   sone,
@@ -166,7 +165,7 @@ describe("canvas", () => {
   }
 
   test("draws over a rendered document, and again after exporting", async () => {
-    const canvas = await render<SoneCanvas>(Column().size(20, 20).bg("red"));
+    const canvas = await sone(Column().size(20, 20).bg("red")).canvas();
     canvas.getCanvas().drawRect(skia.XYWHRect(0, 0, 10, 20), paint(0, 255, 0));
     expect(pixel(canvas, 5, 5)).toEqual([0, 255, 0, 255]);
     expect(pixel(canvas, 15, 5)).toEqual([255, 0, 0, 255]);
@@ -247,14 +246,12 @@ describe("vector output", () => {
 
   test("a right-to-left run is one line", async () => {
     const text = Text("שלום עולם").font("NotoSansHebrew").size(24);
-    const svg = Buffer.from(await sone(text.baseDir("rtl")).svg()).toString();
+    const svg = Buffer.from(await sone(text.direction("rtl")).svg()).toString();
     expect(svg.match(/<text/g)).toHaveLength(1);
   });
 
   test("combines canvases into one PDF with a page each", async () => {
-    const pages = await Promise.all(
-      [1, 2, 3].map(() => render<SoneCanvas>(node())),
-    );
+    const pages = await Promise.all([1, 2, 3].map(() => sone(node()).canvas()));
     const pdf = Buffer.from(await combineToPdfAsync(pages)).toString("latin1");
     expect(pdf.match(/\/Type\s*\/Page[^s]/g)).toHaveLength(3);
     for (const page of pages) page.delete();

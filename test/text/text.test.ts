@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { Column, Span, sone, Text, type TextNode } from "../../src/index.ts";
 import type { TextProps } from "../../src/nodes/index.ts";
-import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
+import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 import { layoutNode, layoutText, measureText } from "../fixtures/paragraph.ts";
 
 function textProps(overrides: Partial<TextProps> = {}): TextProps {
@@ -286,7 +286,7 @@ test("text wraps long unspaced runs at tight widths across scripts", async () =>
         textProps({
           font,
           size,
-          lineBreak: "greedy",
+          textWrap: "wrap",
         }),
       )
     )[0].paragraph;
@@ -308,7 +308,7 @@ test("text falls back from Knuth-Plass to tight wrapping for long unspaced text"
       textProps({
         font: ["GeistMono"],
         size: 20,
-        lineBreak: "greedy",
+        textWrap: "wrap",
       }),
     )
   )[0].paragraph;
@@ -319,7 +319,7 @@ test("text falls back from Knuth-Plass to tight wrapping for long unspaced text"
       textProps({
         font: ["GeistMono"],
         size: 20,
-        lineBreak: "knuth-plass",
+        textWrap: "pretty",
       }),
     )
   )[0].paragraph;
@@ -344,11 +344,11 @@ test("text keeps word-joined spans intact when wrapping", async () => {
     },
   ];
 
-  for (const lineBreak of [undefined, "greedy", "knuth-plass"] as const) {
+  for (const textWrap of [undefined, "wrap", "pretty"] as const) {
     for (const { text, firstLine } of cases) {
       const props = textProps({
         font: ["GeistMono"],
-        lineBreak,
+        textWrap,
         size: 20,
       });
       const maxWidth = (await measureText(firstLine, props)).width + 1;
@@ -380,11 +380,11 @@ test("text keeps non-breaking spaces intact when wrapping", async () => {
     },
   ];
 
-  for (const lineBreak of [undefined, "greedy", "knuth-plass"] as const) {
+  for (const textWrap of [undefined, "wrap", "pretty"] as const) {
     for (const { text, firstLine } of cases) {
       const props = textProps({
         font: ["GeistMono"],
-        lineBreak,
+        textWrap,
         size: 20,
       });
       const maxWidth = (await measureText(firstLine, props)).width + 1;
@@ -400,7 +400,7 @@ test("text honors nowrap under constrained width", async () => {
   const blocks = await layoutText(
     ["AAAA AAAA AAAA AAAA"],
     80,
-    textProps({ nowrap: true }),
+    textProps({ textWrap: "nowrap" }),
   );
 
   expect(blocks).toHaveLength(1);
@@ -410,7 +410,7 @@ test("text honors nowrap under constrained width", async () => {
 
 test("text adds ellipsis for nowrap overflow", async () => {
   const props = textProps({
-    nowrap: true,
+    textWrap: "nowrap",
     textOverflow: "ellipsis",
     font: ["GeistMono"],
   });
@@ -449,7 +449,7 @@ test("text does not add ellipsis when content fits", async () => {
       200,
       textProps({
         font: ["GeistMono"],
-        nowrap: true,
+        textWrap: "nowrap",
         textOverflow: "ellipsis",
       }),
     )
@@ -466,7 +466,7 @@ test("maxLines(1) matches nowrap ellipsis behavior", async () => {
       80,
       textProps({
         font: ["GeistMono"],
-        nowrap: true,
+        textWrap: "nowrap",
         textOverflow: "ellipsis",
       }),
     )
@@ -603,12 +603,12 @@ test("a paragraph stacks explicit newline paragraphs vertically", async () => {
 
 test("nowrap + autofit shrinks font to fit within width", async () => {
   const containerWidth = 120;
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Text("AAAA AAAA AAAA AAAA")
       .font("GeistMono")
       .size(20)
       .width(containerWidth)
-      .nowrap()
+      .textWrap("nowrap")
       .autofit(),
   );
 
@@ -623,12 +623,12 @@ test("nowrap + autofit shrinks font to fit within width", async () => {
 
 test("nowrap + autofit grows font to fill a wide container", async () => {
   const containerWidth = 800;
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Text("Hello")
       .font("GeistMono")
       .size(20)
       .width(containerWidth)
-      .nowrap()
+      .textWrap("nowrap")
       .autofit(),
   );
 
@@ -643,12 +643,12 @@ test("nowrap + autofit grows font to fill a wide container", async () => {
 
 test("nowrap + autofit always produces a single line", async () => {
   const containerWidth = 300;
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Text("The quick brown fox jumps over the lazy dog")
       .font("GeistMono")
       .size(20)
       .width(containerWidth)
-      .nowrap()
+      .textWrap("nowrap")
       .autofit(),
   );
 
@@ -665,7 +665,7 @@ test("text defaults to greedy line breaking", async () => {
     await layoutText([text], 300, textProps({ size: 20 }))
   )[0].paragraph;
   const explicitGreedy = (
-    await layoutText([text], 300, textProps({ size: 20, lineBreak: "greedy" }))
+    await layoutText([text], 300, textProps({ size: 20, textWrap: "wrap" }))
   )[0].paragraph;
 
   expect(getLineTexts(implicitGreedy)).toEqual(getLineTexts(explicitGreedy));
@@ -676,14 +676,10 @@ test("text supports Knuth-Plass line breaking", async () => {
     "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
 
   const greedy = (
-    await layoutText([text], 300, textProps({ size: 20, lineBreak: "greedy" }))
+    await layoutText([text], 300, textProps({ size: 20, textWrap: "wrap" }))
   )[0].paragraph;
   const knuthPlass = (
-    await layoutText(
-      [text],
-      300,
-      textProps({ size: 20, lineBreak: "knuth-plass" }),
-    )
+    await layoutText([text], 300, textProps({ size: 20, textWrap: "pretty" }))
   )[0].paragraph;
 
   expect(getLineTexts(greedy)).toEqual([
@@ -715,7 +711,7 @@ test("text with Knuth-Plass preserves styled spans across lines", async () => {
         "sit amet consectetur adipiscing",
       ],
       220,
-      textProps({ lineBreak: "knuth-plass", size: 18 }),
+      textProps({ textWrap: "pretty", size: 18 }),
     )
   )[0].paragraph;
 
@@ -752,14 +748,14 @@ test("text with Knuth-Plass falls back to greedy for tab stops", async () => {
     await layoutText(
       ["Label\tValue\tTail"],
       Number.POSITIVE_INFINITY,
-      textProps({ lineBreak: "greedy", tabStops: [140, 260] }),
+      textProps({ textWrap: "wrap", tabStops: [140, 260] }),
     )
   )[0].paragraph;
   const knuthPlass = (
     await layoutText(
       ["Label\tValue\tTail"],
       Number.POSITIVE_INFINITY,
-      textProps({ lineBreak: "knuth-plass", tabStops: [140, 260] }),
+      textProps({ textWrap: "pretty", tabStops: [140, 260] }),
     )
   )[0].paragraph;
 
@@ -771,8 +767,8 @@ test("text with Knuth-Plass falls back to greedy for tab stops", async () => {
   ).toBe(true);
 });
 
-test("renderWithMetadata distributes justify spacing on non-final lines only", async () => {
-  const { metadata } = await renderWithMetadata(
+test("renderExpanded distributes justify spacing on non-final lines only", async () => {
+  const { metadata } = await renderExpanded(
     Text("aaaa aaaa aaaa aaaa aaaa")
       .font("GeistMono")
       .size(20)
@@ -800,8 +796,8 @@ test("renderWithMetadata distributes justify spacing on non-final lines only", a
   expect(lastRunWidth).toBeCloseTo(lastLine.width, 3);
 });
 
-test("renderWithMetadata keeps truncated final line out of justify expansion", async () => {
-  const { metadata } = await renderWithMetadata(
+test("renderExpanded keeps truncated final line out of justify expansion", async () => {
+  const { metadata } = await renderExpanded(
     Text("Alpha Beta Gamma Delta Epsilon Zeta Eta Theta")
       .font("GeistMono")
       .size(20)
@@ -823,8 +819,8 @@ test("renderWithMetadata keeps truncated final line out of justify expansion", a
   expect(lastRunWidth).toBeCloseTo(lastLine.width, 3);
 });
 
-test("renderWithMetadata applies first-line and hanging indents to text runs", async () => {
-  const { metadata } = await renderWithMetadata(
+test("renderExpanded applies first-line and hanging indents to text runs", async () => {
+  const { metadata } = await renderExpanded(
     Text("aaaa aaaa aaaa aaaa aaaa")
       .font("GeistMono")
       .size(20)
@@ -840,11 +836,11 @@ test("renderWithMetadata applies first-line and hanging indents to text runs", a
   expect(paragraph.lines[1].segments[0].run?.x).toBe(36);
 });
 
-test("renderWithMetadata swaps text footprint for 270 degree orientation", async () => {
-  const { metadata: horizontal } = await renderWithMetadata(
+test("renderExpanded swaps text footprint for 270 degree orientation", async () => {
+  const { metadata: horizontal } = await renderExpanded(
     Text("rotate me").font("GeistMono").size(20),
   );
-  const { metadata: rotated } = await renderWithMetadata(
+  const { metadata: rotated } = await renderExpanded(
     Text("rotate me").font("GeistMono").size(20).orientation(270),
   );
 
@@ -924,8 +920,8 @@ test("autofit fills the width of text that is turned", async () => {
 });
 
 test("text orientation swaps the layout footprint at 90 degrees", async () => {
-  const normal = await renderWithMetadata(Text("Rotate me").size(24));
-  const rotated = await renderWithMetadata(
+  const normal = await renderExpanded(Text("Rotate me").size(24));
+  const rotated = await renderExpanded(
     Text("Rotate me").size(24).orientation(90),
   );
 
@@ -938,7 +934,7 @@ test("text orientation swaps the layout footprint at 90 degrees", async () => {
 });
 
 test("justified text distributes extra width across every space", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Text("Alpha  Beta   Gamma Delta").size(20).align("justify").width(140),
   );
 
@@ -955,7 +951,7 @@ test("justified text distributes extra width across every space", async () => {
 });
 
 test("justified wrapped lines trim trailing whitespace before layout", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Text("Alpha Beta Gamma Delta").size(20).align("justify").width(120),
   );
 
@@ -967,17 +963,15 @@ test("justified wrapped lines trim trailing whitespace before layout", async () 
   expect(tail.text.endsWith(" ")).toBe(false);
 });
 
-test("renderWithMetadata keeps Knuth-Plass output in compiled text props", async () => {
+test("renderExpanded keeps Knuth-Plass output in compiled text props", async () => {
   const text =
     "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
-  const { metadata } = await renderWithMetadata(
-    Text(text).font("GeistMono").size(20).width(300).lineBreak("knuth-plass"),
+  const { metadata } = await renderExpanded(
+    Text(text).font("GeistMono").size(20).width(300).textWrap("pretty"),
   );
 
   const paragraph = getTextParagraphs(metadata as Metadata)[0].paragraph;
-  expect(((metadata as Metadata).props as TextProps).lineBreak).toBe(
-    "knuth-plass",
-  );
+  expect(((metadata as Metadata).props as TextProps).textWrap).toBe("pretty");
   expect(getLineTexts(paragraph)).toEqual([
     "lorem ipsum dolor",
     "sit amet consectetur",

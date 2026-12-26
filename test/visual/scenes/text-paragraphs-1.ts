@@ -17,7 +17,8 @@ const card = (title: string, node: ReturnType<typeof Text>) =>
 const letter =
   "Thank you for your order.\n\nIt ships tomorrow morning, and you can follow it from your account.\n\nសូមអរគុណ!";
 const headline = "A headline that is far too long for one line";
-const fitted = (text: string) => Text(text).size(24).weight("bold").nowrap();
+const fitted = (text: string) =>
+  Text(text).size(24).weight("bold").textWrap("nowrap");
 
 const root = Column(
   Text("Paragraph spacing and autofit limits").size(26).weight("bold"),

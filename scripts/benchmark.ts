@@ -109,7 +109,7 @@ function richText() {
       .size(13)
       .lineHeight(1.5)
       .color("#444")
-      .lineBreak("knuth-plass")
+      .textWrap("pretty")
       .maxWidth(700),
   )
     .bg("#f5f5f7")

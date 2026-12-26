@@ -1,7 +1,7 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/shiki.ts"],
+  entry: ["index", "shiki", "dataset", "qrcode"].map((name) => `src/${name}.ts`),
   sourcemap: false,
   clean: true,
   minify: false,

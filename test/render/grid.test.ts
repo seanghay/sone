@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { LayoutProps } from "../../src/nodes/index.ts";
 import { Column, Grid, Row, Text } from "../../src/nodes/index.ts";
 import { TEXT_DEFAULTS } from "../../src/render/metadata.ts";
-import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
+import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 
 function findByTag(node: Metadata, tag: string): Metadata {
   if (node.props.tag === tag) return node;
@@ -41,7 +41,7 @@ test("Grid builder stores track and placement props", () => {
 });
 
 test("Grid auto placement creates new rows", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Grid(
       Column().tag("a").height(20),
       Column().tag("b").height(30),
@@ -68,7 +68,7 @@ test("Grid auto placement creates new rows", async () => {
 });
 
 test("Grid explicit placement and spans resolve to expected bounds", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Grid(
       Column().tag("hero").gridColumn(1, 2).gridRow(1).height(40),
       Column().tag("side").gridColumn(3).gridRow(1, 2),
@@ -97,7 +97,7 @@ test("Grid explicit placement and spans resolve to expected bounds", async () =>
 });
 
 test("Grid distributes fr tracks inside a definite width", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Grid(Column().tag("fixed").height(20), Column().tag("flex").height(20))
       .columns(100, "1fr")
       .columnGap(20)
@@ -115,7 +115,7 @@ test("Grid distributes fr tracks inside a definite width", async () => {
 
 test("Grid rejects invalid placement values", async () => {
   await expect(
-    renderWithMetadata(Grid(Column().gridColumn(0)).columns(100)),
+    renderExpanded(Grid(Column().gridColumn(0)).columns(100)),
   ).rejects.toThrow("Grid placement values must be greater than 0.");
 });
 
@@ -126,7 +126,7 @@ const box = (width: number | undefined, height = 10) => {
 
 /** The boxes of a grid's children. */
 async function cells(grid: ReturnType<typeof Grid>) {
-  const { metadata } = await renderWithMetadata(grid);
+  const { metadata } = await renderExpanded(grid);
   return (metadata.children as Metadata[]).map((child) => [
     child.x,
     child.y,
@@ -167,7 +167,7 @@ test("auto-fill in a grid as wide as its content does not overlap", async () => 
   const grid = Grid(box(250), box(250)).columns(
     "repeat(auto-fill, minmax(100px, 1fr))",
   );
-  const { metadata } = await renderWithMetadata(Row(grid).width(400));
+  const { metadata } = await renderExpanded(Row(grid).width(400));
   const [first, second] = (metadata.children[0] as Metadata)
     .children as Metadata[];
   expect([first.x, first.y]).toEqual([0, 0]);

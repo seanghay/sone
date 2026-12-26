@@ -159,7 +159,7 @@ describe("floats", () => {
   });
 
   test("a line that is too long begins next to the box", async () => {
-    const node = () => text(box(24, 20), "abcdefghij").nowrap();
+    const node = () => text(box(24, 20), "abcdefghij").textWrap("nowrap");
     for (const align of ["left", "center", "right"] as const) {
       const { lines } = await layout(node().align(align), 96);
       expect(lines).toEqual([["abcdefghij", 24]]);

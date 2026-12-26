@@ -18,7 +18,7 @@ const english = (text = "Condensed text") => Text(text).size(24);
 const khmer = () => Text("ភាសាខ្មែរមានអក្សរស្អាត").font("NotoSansKhmer").size(24);
 const arabic = () => Text("النص العربي").font("NotoSansArabic").size(24);
 const name = () =>
-  Text("Alexandra Chen-Rodriguez").size(28).weight("bold").nowrap();
+  Text("Alexandra Chen-Rodriguez").size(28).weight("bold").textWrap("nowrap");
 
 const root = Column(
   Text("Condensed text").size(26).weight("bold"),

@@ -18,6 +18,7 @@ use crate::{
         stream::{self, Resources},
         Drawing,
     },
+    text::look::Look,
 };
 
 fn fail(message: impl Into<String>) -> Error {
@@ -107,17 +108,20 @@ impl NativeFonts {
         self.0.as_ref().ok_or_else(deleted)
     }
 
-    /// False when the data is not a font.
-    #[napi(ts_return_type = "Promise<boolean>")]
+    /// `weight` and `style` are for files that are wrong about theirs.
+    #[napi(ts_return_type = "Promise<void>")]
     pub fn register<'env>(
         &self,
         env: &'env Env,
         family: String,
         bytes: &[u8],
+        weight: Option<u32>,
+        style: Option<String>,
     ) -> Result<Object<'env>> {
         let data = Data::new_copy(bytes);
-        let job = move |studio: &mut Studio| Ok(studio.fonts.register(&family, data));
-        promise(env, self.worker()?, job, |known| known)
+        let look = Look::new(weight.unwrap_or(0), style.as_deref().unwrap_or("")).map_err(fail)?;
+        let job = move |studio: &mut Studio| studio.fonts.register(&family, data, look);
+        promise(env, self.worker()?, job, |()| ())
     }
 
     #[napi]
@@ -158,9 +162,10 @@ impl NativeFonts {
         let (width, height) = (single(width), single(height));
         let worker = self.worker()?.clone();
         let job = move |studio: &mut Studio| {
-            let document = Document::new(&mut studio.fonts, &json, images, width, height)?;
+            let mut document = Document::new(&mut studio.fonts, &json, images, width, height)?;
             let (width, height) = document.size();
             Ok(NativeDocument {
+                notes: std::mem::take(&mut document.notes),
                 id: studio.keep(document),
                 worker,
                 width: width as f64,
@@ -187,6 +192,9 @@ pub struct NativeDocument {
     pub width: f64,
     #[napi(readonly)]
     pub height: f64,
+    /// What the user should know about the fonts, each once.
+    #[napi(readonly)]
+    pub notes: Vec<String>,
 }
 
 #[napi]

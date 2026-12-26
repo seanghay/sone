@@ -37,7 +37,7 @@ const root = Column(
     .bg("white")
     .borderWidth(1)
     .borderColor("#ccc")
-    .spacing(16, 10),
+    .cellSpacing(16, 10),
 )
   .bg("#f0f0f0")
   .padding(30);

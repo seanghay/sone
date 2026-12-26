@@ -18,7 +18,7 @@ use crate::{
         stream::{self, Resources},
         Drawing,
     },
-    text::fonts::Fonts,
+    text::{fonts::Fonts, look::Look},
 };
 
 struct Table<T>(Vec<Option<T>>);
@@ -173,7 +173,8 @@ pub extern "C" fn sone_fonts() -> u32 {
     with(|s| s.fonts.insert(Rc::new(RefCell::new(Fonts::new()))))
 }
 
-/// 1 when registered, 0 when the data is not a font.
+/// `weight` and `style` are for files that are wrong about theirs; 0 and nothing
+/// leave it to the file.
 #[no_mangle]
 pub unsafe extern "C" fn sone_font_register(
     fonts: u32,
@@ -181,14 +182,19 @@ pub unsafe extern "C" fn sone_font_register(
     family_count: usize,
     bytes: *const u8,
     count: usize,
-) -> u32 {
-    let family = text(family, family_count).unwrap_or_default();
+    style: *const u8,
+    style_count: usize,
+    weight: u32,
+) -> i32 {
     let data = Data::new_copy(view(bytes, count));
     with(|s| {
-        s.fonts
-            .get(fonts)
-            .is_ok_and(|f| f.borrow_mut().register(family, data))
-            .into()
+        let outcome = (|| {
+            let look = Look::new(weight, text(style, style_count)?)?;
+            let fonts = s.fonts.get(fonts)?;
+            let family = text(family, family_count)?;
+            fonts.borrow_mut().register(family, data, look)
+        })();
+        s.length(outcome.map(|()| Vec::new()))
     })
 }
 
@@ -252,6 +258,16 @@ pub extern "C" fn sone_layout_width(document: u32) -> f32 {
 #[no_mangle]
 pub extern "C" fn sone_layout_height(document: u32) -> f32 {
     with(|s| s.documents.get(document).map_or(0., |(_, d)| d.size().1))
+}
+
+/// What the user should know about the fonts, as a JSON list.
+#[no_mangle]
+pub extern "C" fn sone_layout_notes(document: u32) -> i32 {
+    with(|s| {
+        let document = s.documents.get(document);
+        let json = document.map(|(_, d)| serde_json::json!(d.notes).to_string());
+        s.length(json.map(String::into_bytes))
+    })
 }
 
 /// `page` is described at `document::Page::new`. An empty background is none.

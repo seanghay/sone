@@ -89,7 +89,7 @@ const root = TextDefault(
           .borderWidth(8)
           .borderColor("#0f766e")
           .rounded(28)
-          .borderSmoothing(1),
+          .cornerSmoothing(1),
       ),
       item(
         "outline",

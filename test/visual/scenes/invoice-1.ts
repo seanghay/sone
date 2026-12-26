@@ -148,7 +148,7 @@ function ItemTable(items: typeof ITEMS) {
         .bg(C.white)
         .borderWidth(TBW)
         .borderColor(C.border)
-        .spacing(16, 10),
+        .cellSpacing(16, 10),
     )
       .font(FONT)
       .size(12)

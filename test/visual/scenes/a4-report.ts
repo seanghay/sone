@@ -3,8 +3,7 @@ import type { SonePageInfo } from "../../../src/render/render.ts";
 import { save } from "../utils.ts";
 
 // ── Page geometry ─────────────────────────────────────────────────────────────
-const PAGE_H = 1123; // A4 @ 96 dpi
-const CONTENT_W = 640; // 794 − 2 × 77 (comfortable reading column)
+const CONTENT_W = 640; // the width of A4, 794, less the margins
 const MARGIN = 77; // 0.8 in left/right
 
 // ── Palette ───────────────────────────────────────────────────────────────────
@@ -68,7 +67,7 @@ const executiveSummary = Column(
       "99.97% uptime against a 99.9% SLA target.",
   )
     .align("justify")
-    .lineBreak("knuth-plass"),
+    .textWrap("pretty"),
   body(
     "The engineering team shipped 14 major releases and resolved 312 customer-reported " +
       "issues — a 23% improvement in resolution velocity compared to Q4 2024. Migration " +
@@ -76,14 +75,14 @@ const executiveSummary = Column(
       "API latency from 38 ms to 11 ms for read-heavy workloads.",
   )
     .align("justify")
-    .lineBreak("knuth-plass"),
+    .textWrap("pretty"),
   body(
     "Revenue contribution grew to $9.4 M for the quarter, up 31% year-over-year. " +
       "Net Revenue Retention held at 118%, indicating strong expansion within the " +
       "existing customer base despite intensifying competition.",
   )
     .align("justify")
-    .lineBreak("knuth-plass"),
+    .textWrap("pretty"),
 )
   .bg(W)
   .padding(36, 40)
@@ -339,10 +338,10 @@ const root = Column(
 
 // ── Render & export ───────────────────────────────────────────────────────────
 const pdfBuf = await sone(root, {
-  pageHeight: PAGE_H,
+  page: "A4",
   header: pageHeader,
   footer: pageFooter,
-  margin: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN },
+  margin: MARGIN,
 }).pdf();
 
 await save("a4-report.pdf", pdfBuf);

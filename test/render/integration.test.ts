@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { Column, Photo, Row, render, Span, Text } from "../../src/index.ts";
+import { Column, Photo, Row, Span, sone, Text } from "../../src/index.ts";
 
 const sampleImageFile = fileURLToPath(
   new URL("../fixtures/images/kouprey.jpg", import.meta.url),
@@ -42,7 +42,7 @@ test("render complex layout with mixed components", async () => {
     .width(600)
     .height(400);
 
-  const canvas = await render(component);
+  const canvas = await sone(component).canvas();
 
   expect(canvas).toBeDefined();
   expect(canvas.width).toBe(600);
@@ -67,7 +67,7 @@ test("render text with various decorations", async () => {
     .height(200)
     .padding(20);
 
-  const canvas = await render(component);
+  const canvas = await sone(component).canvas();
 
   expect(canvas).toBeDefined();
   expect(canvas.width).toBe(500);
@@ -94,7 +94,7 @@ test("render with backgrounds and borders", async () => {
     .padding(20)
     .bg("white");
 
-  const canvas = await render(component);
+  const canvas = await sone(component).canvas();
 
   expect(canvas).toBeDefined();
   expect(canvas.width).toBe(400);
@@ -111,7 +111,7 @@ test("render with transforms and filters", async () => {
     .height(300)
     .padding(20);
 
-  const canvas = await render(component);
+  const canvas = await sone(component).canvas();
 
   expect(canvas).toBeDefined();
   expect(canvas.width).toBe(300);
@@ -126,13 +126,13 @@ test("render responsive text wrapping", async () => {
 
   const component = Column(
     Text(longText).size(14).lineHeight(1.4),
-    Text(longText).size(14).nowrap().opacity(0.7),
+    Text(longText).size(14).textWrap("nowrap").opacity(0.7),
   )
     .width(300)
     .height(400)
     .padding(20);
 
-  const canvas = await render(component);
+  const canvas = await sone(component).canvas();
 
   expect(canvas).toBeDefined();
   expect(canvas.width).toBe(300);

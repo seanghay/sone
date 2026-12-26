@@ -3,14 +3,14 @@ import { toPixels } from "../../src/css/units.ts";
 import {
   Column,
   Photo,
-  qrcode,
   Row,
   Span,
   sone,
   Text,
   TextDefault,
 } from "../../src/index.ts";
-import { renderWithMetadata } from "../fixtures/metadata.ts";
+import { qrcode } from "../../src/qrcode.ts";
+import { renderExpanded } from "../fixtures/metadata.ts";
 import { pixelsOf } from "../fixtures/pixels.ts";
 
 const near = (actual: number, expected: number) =>
@@ -50,7 +50,7 @@ test("absolute units", async () => {
 });
 
 test("calc mixes percentages and pixels", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Row(
       Column().width("calc(50% - 10px)").height(10),
       Column().width("calc((100% + 40px) / 4)").height("calc(100% - 1in)"),
@@ -62,7 +62,7 @@ test("calc mixes percentages and pixels", async () => {
 });
 
 test("calc works in margins, padding, gaps and insets", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     Column(
       Column().size(10).marginLeft("calc(10% + 5px)"),
       Column().size(10).marginTop("calc(5% + 1px)"),
@@ -83,8 +83,8 @@ test("calc works in margins, padding, gaps and insets", async () => {
 
 test("em is the node's own text size, and rem the document's", async () => {
   const box = (width: "2em" | "2rem") => Column().size(width, 1);
-  const widths = async (node: Parameters<typeof renderWithMetadata>[0]) => {
-    const { metadata } = await renderWithMetadata(node);
+  const widths = async (node: Parameters<typeof renderExpanded>[0]) => {
+    const { metadata } = await renderExpanded(node);
     return (metadata.children as { width: number }[]).map((c) => c.width);
   };
   expect(await widths(Column(box("2em"), box("2rem")))).toEqual([22, 22]);

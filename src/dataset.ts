@@ -1,10 +1,13 @@
+/**
+ * YOLO and COCO datasets from metadata, for training layout detection.
+ */
 import type {
   SoneMetadata,
   SoneMetadataBox,
   SoneMetadataLine,
   SoneMetadataNode,
   SoneMetadataTransform,
-} from "../render/metadata.ts";
+} from "./render/metadata.ts";
 
 // ── Public types ──────────────────────────────────────────────────────────────
 

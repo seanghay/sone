@@ -61,6 +61,8 @@ export interface NativePicture {
 export interface NativeDocument {
   readonly width: number;
   readonly height: number;
+  /** What the user should know about the fonts. The engine says it once. */
+  readonly notes: string[];
   /**
    * `page` holds the width, height and offset (x, y) of the canvas, then
    * optionally the top and height of a band to clip to, and where the part starts
@@ -86,7 +88,13 @@ export interface NativeDocument {
  * drawing. WebAssembly has no threads, so there the work is done at once.
  */
 export interface NativeFonts {
-  register(family: string, bytes: Uint8Array): Promise<boolean>;
+  /** `weight` and `style` are for files that are wrong about theirs. */
+  register(
+    family: string,
+    bytes: Uint8Array,
+    weight?: number,
+    style?: string,
+  ): Promise<void>;
   unregister(family: string): void;
   reset(): void;
   layout(

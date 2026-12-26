@@ -12,6 +12,9 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - Prebuilt native engines for macOS (arm64, x64), Windows (x64) and Linux with glibc (arm64, x64).
 - `.minSize()` and `.maxSize()` limit the font size `.autofit()` picks, and `.paragraphSpacing()` adds space between paragraphs.
 - `.textScale()` condenses or widens letters, `.fontVariation()` sets the axes of variable fonts, and `.letterSpacing()` accepts sizes such as `"-0.02em"`. `.minTextScale()` lets `.autofit()` condense text before shrinking it.
+- `page: "A4"` sets the size of pages, also as `"Letter landscape"` or `{ width: "100mm", height: "150mm" }`. The names are those of `@page` in CSS: A3 to A5, B4, B5, JIS-B4, JIS-B5, Letter, Legal and Ledger.
+- Font files can be paths, URLs and bytes in one list, and `{ src: "OldBold.ttf", weight: 700 }` or `{ src, style: "italic" }` corrects a file that is wrong about its own weight or style.
+- A warning when a font has no file for bold or italic, and its letters are thickened or slanted instead.
 - `createSone({ fonts })` creates a renderer with fonts of its own, separate from `Font`.
 - Radial and conic gradients and the `repeating-` forms, which used to draw nothing, and mixing in other color spaces: `linear-gradient(in oklab, red, blue)`.
 - Every CSS color syntax wherever a color is accepted: `rgb(255 0 0 / 50%)`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()` and `color-mix()`. Colors outside sRGB are mapped into it.
@@ -41,14 +44,32 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `transform` in metadata, for nodes that are drawn through one.
 - `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.
 - `configureSkia()` to choose an engine or say where `sone.wasm` is, and `getSkia()` for drawing by hand.
-- `SoneCanvas` and `SonePath`, and the `ExportOptions`, `OutputFormat` and `FontSource` types.
+- `SoneCanvas` and `SonePath`, and the `ExportOptions`, `OutputFormat`, `FontSource`, `FontFile` and `PageSize` types.
 
 ### Changed
 
 - **Breaking:** system fonts are never used and none are bundled. Rendering text before calling `Font.load()` throws an error.
 - **Breaking:** `.canvas()` and `.pages()` return a `SoneCanvas` instead of a `skia-canvas` one.
-- **Breaking:** `.direction()` sets the text direction, `ltr` or `rtl`. Use `.flexDirection()` for the flex direction.
-- **Breaking:** `.huerotate()` is now `.hueRotate()`.
+- **Breaking:** everything has one name. The others throw an error that says what to use:
+
+  | 1.4 | 2.0 |
+  |---|---|
+  | `.background()` | `.bg()` |
+  | `.borderRadius()`, `.cornerRadius()` | `.rounded()` |
+  | `.borderSmoothing()` | `.cornerSmoothing()` |
+  | `.huerotate()` | `.hueRotate()` |
+  | `.direction("row")` and other flex directions | `.flexDirection("row")` |
+  | `.baseDir()`, `.textDir()` | `.direction()` |
+  | `.nowrap()`, `.wrap(false)` on a text | `.textWrap("nowrap")` |
+  | `.lineBreak("knuth-plass")` | `.textWrap("pretty")` |
+  | `.spacing()` on a table | `.cellSpacing()` |
+  | `.jpg(0.9)` | `.jpg({ quality: 0.9 })` |
+  | `render(node, config)` | `sone(node, config).canvas()` |
+  | `renderPages(node, config)` | `sone(node, config).pages()` |
+  | `renderWithMetadata(node, config)` | `sone(node, config).canvasWithMetadata()` |
+  | `import { qrcode } from "sone"` | `import { qrcode } from "sone/qrcode"` |
+  | `import { toYoloDataset, toCocoDataset } from "sone"` | the same from `"sone/dataset"` |
+- **Breaking:** `.direction()` sets the text direction of any node, `ltr` or `rtl`, and a `Text` also takes `auto`. In a `Text` it now decides as well which sides `start` and `end` are.
 - **Breaking:** the exported type `Required` is now `NonUndefined`.
 - **Breaking:** metadata has a compact shape that repeats nothing. It is five to nine times smaller, and `JSON.stringify()` now works on it. Boxes are `[x, y, width, height]` in `box`, text is in `paragraphs`, and span styles are listed once in `styles` on the root. The `SoneMetadata` types describe it, and text props equal to `TEXT_DEFAULTS` are left out.
 - **Breaking:** some lines break in different places, mostly in Khmer, and some rows with wrapped text are taller instead of overflowing.
@@ -88,9 +109,9 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 ### Fixed
 
-- `.autofit()` with `.nowrap()` and an ellipsis shrinks the text instead of showing a very large `…`.
+- `.autofit()` with `.textWrap("nowrap")` and an ellipsis shrinks the text instead of showing a very large `…`.
 - `.autofit()` fits text with `.orientation(90)` or `.orientation(270)` into its box. It used to compare the lines with the wrong side.
-- A table with `spacing` no longer fails when a row contains an empty child.
+- A table with `.cellSpacing()` no longer fails when a row contains an empty child.
 - `.pdf()` of something without a width or a height no longer ends the process.
 - Boxes with only a background or a border get a page when they are below the end of the last one. They used to be left out.
 - `lastPageHeight: "content"` never makes a page taller than `pageHeight`.

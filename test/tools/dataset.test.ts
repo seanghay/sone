@@ -1,15 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import {
-  Column,
-  Photo,
-  Row,
-  renderWithMetadata,
-  Span,
-  Text,
-  toCocoDataset,
-  toYoloDataset,
-} from "../../src/index.ts";
+import { toCocoDataset, toYoloDataset } from "../../src/dataset.ts";
+import { Column, Photo, Row, Span, sone, Text } from "../../src/index.ts";
 
 const relative = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const imageUrl = relative("../fixtures/images/kouprey.jpg");
@@ -17,7 +9,7 @@ const imageUrl = relative("../fixtures/images/kouprey.jpg");
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 async function buildMeta(root: ReturnType<typeof Column>) {
-  const { metadata } = await renderWithMetadata(root);
+  const { metadata } = await sone(root).canvasWithMetadata();
   return metadata;
 }
 

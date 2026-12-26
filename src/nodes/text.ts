@@ -8,12 +8,14 @@ import type { Length, LengthPercentage } from "../css/units.ts";
 import type { SoneNode } from "./index.ts";
 import {
   type ColorValue,
+  checkDirection,
   type LayoutProps,
   type LayoutPropsBuilder,
   layoutPropsBuilder,
   type NonUndefined,
 } from "./layout.ts";
 import type { PhotoNode } from "./photo.ts";
+import { RENAMED_IN_SPANS, RENAMED_IN_TEXT } from "./renamed.ts";
 
 /**
  * Font family - system fonts or custom font names
@@ -65,12 +67,10 @@ export interface SpanProps {
   offsetY?: Length;
 
   /**
-   * Text rendering direction for this span.
-   * Overrides the paragraph-level baseDir for this specific span.
-   * Use "rtl" for RTL scripts (Arabic, Hebrew) embedded in LTR text,
-   * or "ltr" for LTR text embedded in RTL paragraphs.
+   * The direction of this span, if it is not that of the text around it: `rtl`
+   * for Arabic or Hebrew in a text from left to right.
    */
-  textDir?: "ltr" | "rtl";
+  direction?: "ltr" | "rtl";
 
   /** underline thickness; `"auto"` depends on the font size */
   underline?: Length | "auto";
@@ -97,15 +97,22 @@ export interface SpanProps {
 }
 
 /**
+ * How a text wraps:
+ * - `wrap` fills one line after the other
+ * - `nowrap` keeps it on one line
+ * - `balance` makes the lines about as long as each other, for headings
+ * - `pretty` evens out the gaps of a whole paragraph (Knuth-Plass)
+ */
+export type TextWrap = "wrap" | "nowrap" | "balance" | "pretty";
+
+/**
  * Text block properties extending span properties
  */
-export interface TextProps extends SpanProps, LayoutProps {
-  /** prevent text wrapping */
-  nowrap?: boolean;
+export interface TextProps
+  extends Omit<SpanProps, "direction">,
+    Omit<LayoutProps, "direction"> {
   /** clamp visible lines before drawing */
   maxLines?: number;
-  /** line breaking algorithm used for wrapped text */
-  lineBreak?: "greedy" | "knuth-plass";
   /** overflow treatment for truncated text */
   textOverflow?: "clip" | "ellipsis";
   /** line height multiplier @example 1.5 = 150% */
@@ -123,14 +130,13 @@ export interface TextProps extends SpanProps, LayoutProps {
   /** text alignment */
   align?: "left" | "right" | "center" | "justify";
 
-  /**
-   * Text wrap mode.
-   * - "wrap": default line-breaking (greedy or knuth-plass)
-   * - "balance": balance line lengths so all lines are roughly equal width
-   */
-  textWrap?: "wrap" | "balance";
+  /** where lines break, as in CSS */
+  textWrap?: TextWrap;
 
-  /** scale the font to fill the box: its width with `nowrap`, else its height */
+  /**
+   * scale the font to fill the box: its width if the text does not wrap, else
+   * its height
+   */
   autofit?: boolean;
   /** smallest font size `autofit` may choose, in pixels */
   minSize?: Length;
@@ -140,15 +146,10 @@ export interface TextProps extends SpanProps, LayoutProps {
   minTextScale?: number;
 
   /**
-   * Base paragraph direction for bidirectional text rendering.
-   * - "ltr": left-to-right (default)
-   * - "rtl": right-to-left (Arabic, Hebrew, etc.)
-   * - "auto": auto-detect from the first strong directional character
-   *
-   * When set to "rtl" or resolved "rtl" via "auto", text segments are
-   * rendered from right to left and the default alignment becomes "right".
+   * The direction of the paragraphs: `rtl` for Arabic or Hebrew, which also
+   * aligns them to the right, or `auto` for that of the first letter.
    */
-  baseDir?: "ltr" | "rtl" | "auto";
+  direction?: "ltr" | "rtl" | "auto";
 
   /** text orientation in degrees — affects layout dimensions */
   orientation?: 0 | 90 | 180 | 270;
@@ -172,10 +173,8 @@ export type DefaultTextProps = RequiredNonNullValues<
     TextProps,
     | keyof LayoutProps
     | "clipImage"
-    | "textWrap"
-    | "baseDir"
+    | "direction"
     | "writingMode"
-    | "textDir"
     | "fontVariations"
     | "fontFeatures"
     | "underlineOffset"
@@ -186,10 +185,8 @@ export type DefaultTextProps = RequiredNonNullValues<
   Pick<
     TextProps,
     | "clipImage"
-    | "textWrap"
-    | "baseDir"
+    | "direction"
     | "writingMode"
-    | "textDir"
     | "fontVariations"
     | "fontFeatures"
     | "underlineOffset"
@@ -252,7 +249,8 @@ export interface SpanPropsBuilder<T> {
   strokeColor: (value: NonUndefined<TextProps["strokeColor"]>) => T;
   strokeWidth: (value: NonUndefined<TextProps["strokeWidth"]>) => T;
   offsetY: (value: NonUndefined<TextProps["offsetY"]>) => T;
-  textDir: (value: NonUndefined<SpanProps["textDir"]>) => T;
+  /** The direction of this part, if it is not that of the text around it */
+  direction: (value: NonUndefined<SpanProps["direction"]>) => T;
   tag: (value: NonUndefined<SpanProps["tag"]>) => T;
 }
 
@@ -286,11 +284,8 @@ export interface TextPropsBuilder<T>
       | "display"
       | "overflow"
     >,
-    Omit<SpanPropsBuilder<T>, "props"> {
-  nowrap(): T;
+    Omit<SpanPropsBuilder<T>, "props" | "direction"> {
   maxLines(value: NonUndefined<TextProps["maxLines"]>): T;
-  wrap(value?: boolean): T;
-  lineBreak(value: NonUndefined<TextProps["lineBreak"]>): T;
   textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T;
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
   paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
@@ -315,8 +310,16 @@ export interface TextPropsBuilder<T>
    */
   writingMode(value: NonUndefined<TextProps["writingMode"]>): T;
   clipImage(value: PhotoNode): T;
-  baseDir(value: NonUndefined<TextProps["baseDir"]>): T;
-  textWrap(value: NonUndefined<TextProps["textWrap"]>): T;
+  /**
+   * The direction of the paragraphs. `rtl` also aligns them to the right, and
+   * `auto` takes that of the first letter.
+   */
+  direction(value: NonUndefined<TextProps["direction"]>): T;
+  /**
+   * Where lines break: `nowrap` for a single line, `balance` for lines of about
+   * the same length, `pretty` for even gaps in a paragraph.
+   */
+  textWrap(value: TextWrap): T;
   /**
    * Make it a heading in tagged PDFs and their bookmarks. It does not change how
    * the text looks.
@@ -338,15 +341,16 @@ export interface TextNode extends TextPropsBuilder<TextNode> {
   children: Array<string | SpanNode | InlineNode>;
 }
 
-export type TextDefaultProps = Omit<TextProps, keyof LayoutProps>;
+export type TextDefaultProps = Omit<TextProps, keyof LayoutProps> &
+  Pick<TextProps, "direction">;
 
 export interface TextDefaultPropsBuilder<T>
-  extends Omit<SpanPropsBuilder<T>, "props"> {
+  extends Omit<SpanPropsBuilder<T>, "props" | "direction"> {
   props: TextDefaultProps;
-  nowrap(): T;
+  /** The direction of the paragraphs in it, not of its boxes */
+  direction(value: NonUndefined<TextProps["direction"]>): T;
+  textWrap(value: TextWrap): T;
   maxLines(value: NonUndefined<TextProps["maxLines"]>): T;
-  wrap(value?: boolean): T;
-  lineBreak(value: NonUndefined<TextProps["lineBreak"]>): T;
   textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T;
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
   paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
@@ -370,8 +374,19 @@ function checkTag(tag: string, what: string, example: string): void {
   );
 }
 
+const WRAPS: TextWrap[] = ["wrap", "nowrap", "balance", "pretty"];
+
+function checkWrap(value: TextWrap): void {
+  if (WRAPS.includes(value)) return;
+  const values = WRAPS.map((name) => JSON.stringify(name)).join(", ");
+  throw new TypeError(
+    `.textWrap() takes one of ${values}, not ${JSON.stringify(value)}.`,
+  );
+}
+
 function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
   return {
+    ...RENAMED_IN_SPANS,
     props,
     underline(value?: NonUndefined<TextProps["underline"]>) {
       props.underline = value ?? "auto";
@@ -493,8 +508,9 @@ function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
       props.strokeWidth = value;
       return this as unknown as T;
     },
-    textDir(value: NonUndefined<SpanProps["textDir"]>): T {
-      props.textDir = value;
+    direction(value: NonUndefined<SpanProps["direction"]>): T {
+      checkDirection(value, ["ltr", "rtl"]);
+      props.direction = value;
       return this as unknown as T;
     },
     tag(value: NonUndefined<SpanProps["tag"]>): T {
@@ -513,12 +529,9 @@ function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
 
 function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
   return {
-    ...layoutPropsBuilder<T>(props),
-    ...spanPropsBuilder(props),
-    nowrap(): T {
-      props.nowrap = true;
-      return this as unknown as T;
-    },
+    ...layoutPropsBuilder<T>(props as LayoutProps),
+    ...spanPropsBuilder(props as SpanProps),
+    ...RENAMED_IN_TEXT,
     maxLines(value) {
       props.maxLines = value;
       return this as unknown as T;
@@ -537,14 +550,6 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
     },
     minTextScale(value) {
       props.minTextScale = value;
-      return this as unknown as T;
-    },
-    wrap(value?: boolean): T {
-      props.nowrap = !value;
-      return this as unknown as T;
-    },
-    lineBreak(value: NonUndefined<TextProps["lineBreak"]>): T {
-      props.lineBreak = value;
       return this as unknown as T;
     },
     textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T {
@@ -587,15 +592,17 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
       props.orientation = value;
       return this as unknown as T;
     },
-    baseDir(value: NonUndefined<TextProps["baseDir"]>): T {
-      props.baseDir = value;
+    direction(value: NonUndefined<TextProps["direction"]>): T {
+      checkDirection(value, ["ltr", "rtl", "auto"]);
+      props.direction = value;
       return this as unknown as T;
     },
     clipImage(value: PhotoNode): T {
       props.clipImage = value;
       return this as unknown as T;
     },
-    textWrap(value: NonUndefined<TextProps["textWrap"]>): T {
+    textWrap(value: TextWrap): T {
+      checkWrap(value);
       props.textWrap = value;
       return this as unknown as T;
     },
@@ -643,21 +650,20 @@ function textDefaultPropsBuilder<T>(
   props: TextDefaultProps,
 ): TextDefaultPropsBuilder<T> {
   return {
-    ...spanPropsBuilder(props),
-    nowrap(): T {
-      props.nowrap = true;
+    ...spanPropsBuilder(props as SpanProps),
+    ...RENAMED_IN_TEXT,
+    direction(value: NonUndefined<TextProps["direction"]>): T {
+      checkDirection(value, ["ltr", "rtl", "auto"]);
+      props.direction = value;
+      return this as unknown as T;
+    },
+    textWrap(value: TextWrap): T {
+      checkWrap(value);
+      props.textWrap = value;
       return this as unknown as T;
     },
     maxLines(value) {
       props.maxLines = value;
-      return this as unknown as T;
-    },
-    wrap(value?: boolean): T {
-      props.nowrap = !value;
-      return this as unknown as T;
-    },
-    lineBreak(value: NonUndefined<TextProps["lineBreak"]>): T {
-      props.lineBreak = value;
       return this as unknown as T;
     },
     textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T {

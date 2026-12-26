@@ -1,14 +1,14 @@
 import { expect, test } from "vitest";
 import {
   Column,
-  renderWithMetadata as compact,
   Grid,
   Row,
   type SoneMetadataParagraph,
   Span,
+  sone,
   Text,
 } from "../../src/index.ts";
-import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
+import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 
 function findByTag(node: Metadata, tag: string): Metadata {
   if (node.props.tag === tag) return node;
@@ -28,8 +28,8 @@ function findByTag(node: Metadata, tag: string): Metadata {
   throw new Error(`Tag ${tag} not found`);
 }
 
-test("renderWithMetadata preserves nested positions, padding, and margins", async () => {
-  const { metadata } = await renderWithMetadata(
+test("renderExpanded preserves nested positions, padding, and margins", async () => {
+  const { metadata } = await renderExpanded(
     Column(
       Row(
         Column()
@@ -55,8 +55,8 @@ test("renderWithMetadata preserves nested positions, padding, and margins", asyn
   expect(card.margin.top).toBe(3);
 });
 
-test("renderWithMetadata keeps the text of text nodes as it was given", async () => {
-  const { metadata } = await renderWithMetadata(
+test("renderExpanded keeps the text of text nodes as it was given", async () => {
+  const { metadata } = await renderExpanded(
     Text("Hello ", Span("World").weight("bold")),
   );
 
@@ -67,8 +67,8 @@ test("renderWithMetadata keeps the text of text nodes as it was given", async ()
   ]);
 });
 
-test("renderWithMetadata recurses through grid children", async () => {
-  const { metadata } = await renderWithMetadata(
+test("renderExpanded recurses through grid children", async () => {
+  const { metadata } = await renderExpanded(
     Grid(Column().tag("tile").height(24)).columns(100),
   );
 
@@ -81,7 +81,7 @@ test("renderWithMetadata recurses through grid children", async () => {
 
 test("metadata repeats nothing and leaves out what is empty", async () => {
   const pay = () => Span("card").color("red").tag("pay");
-  const { metadata } = await compact(
+  const { metadata } = await sone(
     Column(
       Text("Pay by ", pay()).font("GeistMono").size(20).lineHeight(1),
       Text(pay()).font("GeistMono").size(20).lineHeight(1),
@@ -89,7 +89,7 @@ test("metadata repeats nothing and leaves out what is empty", async () => {
       .tag("root")
       .width(200)
       .padding(8, 4),
-  );
+  ).canvasWithMetadata();
 
   const [first, second] = metadata.children ?? [];
   expect(metadata).toEqual({
@@ -118,26 +118,26 @@ test("metadata repeats nothing and leaves out what is empty", async () => {
 });
 
 test("metadata is the same after a round trip through JSON", async () => {
-  const { metadata } = await compact(
+  const { metadata } = await sone(
     Row(
       Text("A\tB\n", Span('"សួស្តី" \u0001').weight("bold"))
         .tabStops(80)
         .tabLeader("."),
       Text("one two three four five").align("justify").width(60),
-      Text("مرحبا").baseDir("rtl"),
+      Text("مرحبا").direction("rtl"),
     ).bg("linear-gradient(red, blue)"),
-  );
+  ).canvasWithMetadata();
   expect(JSON.parse(JSON.stringify(metadata))).toEqual(metadata);
 });
 
 test("metadata marks tabs, leaders and direction", async () => {
-  const { metadata } = await compact(
+  const { metadata } = await sone(
     Column(
       Text("A\tB").font("GeistMono").tabStops(80).tabLeader("."),
       Text("A\tB").font("GeistMono").tabStops(80),
-      Text("مرحبا").baseDir("rtl"),
+      Text("مرحبا").direction("rtl"),
     ),
-  );
+  ).canvasWithMetadata();
   const [leader, plain, rtl] = (metadata.children ?? []).map(
     ({ paragraphs }): SoneMetadataParagraph => paragraphs?.[0] ?? [[], 0, 0],
   );
@@ -153,13 +153,13 @@ test("metadata marks tabs, leaders and direction", async () => {
 });
 
 test("justified segments include the space they were given", async () => {
-  const { metadata } = await compact(
+  const { metadata } = await sone(
     Text("one two three four five six")
       .font("GeistMono")
       .size(10)
       .align("justify")
       .width(100),
-  );
+  ).canvasWithMetadata();
   const [[lines, available]] = metadata.paragraphs ?? [];
   const [segments, width, , , spaces] = lines[0];
   expect(spaces).toBeGreaterThan(0);
@@ -169,9 +169,9 @@ test("justified segments include the space they were given", async () => {
 });
 
 test("transforms are given apart from the boxes", async () => {
-  const { metadata } = await compact(
+  const { metadata } = await sone(
     Column(Column().size(20, 10).rotate(90).tag("turned"), Column().size(5)),
-  );
+  ).canvasWithMetadata();
   const [turned, plain] = metadata.children ?? [];
   expect(turned.box).toEqual([0, 0, 20, 10]);
   const [a, b, c, d, e, f] = turned.transform ?? [0, 0, 0, 0, 0, 0];

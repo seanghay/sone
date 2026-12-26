@@ -74,7 +74,7 @@ const root = TextDefault(
         Text("שלום ", Span("עולם גדול ").underline("auto"), Span("abc"), " סוף")
           .underlineStyle("dashed")
           .font("NotoSansHebrew")
-          .baseDir("rtl"),
+          .direction("rtl"),
       ),
       item(
         "highlights are behind lines",
@@ -166,12 +166,12 @@ const root = TextDefault(
         "right to left",
         Text("שלום ", dot("crimson"), " עולם ", pill("abc", "teal"), " סוף")
           .font("NotoSansHebrew", "GoogleSans")
-          .baseDir("rtl"),
+          .direction("rtl"),
       ),
       item(
         "ellipsis",
         Text("One ", dot("teal"), " two ", dot("gold"), " three four five")
-          .nowrap()
+          .textWrap("nowrap")
           .textOverflow("ellipsis")
           .width(150),
       ),

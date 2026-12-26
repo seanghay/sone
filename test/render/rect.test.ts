@@ -42,9 +42,9 @@ test("negative radii mean square corners", async () => {
 
 test("smoothing changes the corner but not the sides", async () => {
   const plain = await sone(box().rounded(15)).raw();
-  const smooth = await sone(box().rounded(15).borderSmoothing(0.8)).raw();
+  const smooth = await sone(box().rounded(15).cornerSmoothing(0.8)).raw();
   expect(Buffer.from(smooth).equals(Buffer.from(plain))).toBe(false);
-  const at = await alpha(box().rounded(15).borderSmoothing(0.8));
+  const at = await alpha(box().rounded(15).cornerSmoothing(0.8));
   expect(at(0, 0)).toBe(0);
   expect(at(30, 20)).toBe(255);
 });

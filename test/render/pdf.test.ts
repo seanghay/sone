@@ -10,7 +10,6 @@ import {
   type PdfOptions,
   Photo,
   Row,
-  render,
   type SoneNode,
   type SoneRenderConfig,
   Span,
@@ -134,7 +133,7 @@ test("a pixel is 0.75 points, so A4 is as large as A4", async () => {
   // The same with sharper shadows, and for something small.
   expect(size(await pdf(node(), { density: 3 }))).toEqual([595.5, 842.25]);
   expect(size(await pdf(Column().size(10, 4)))).toEqual([7.5, 3]);
-  const canvas = await render(node());
+  const canvas = await sone(node()).canvas();
   expect(size(canvas.toBuffer("pdf"))).toEqual([595.5, 842.25]);
 });
 
@@ -152,7 +151,7 @@ test("density is for what becomes pixels", async () => {
 });
 
 test("canvases take the options too, but have no tags", async () => {
-  const canvas = await render(Text("Hi"));
+  const canvas = await sone(Text("Hi")).canvas();
   for (const bytes of [
     canvas.toBuffer("pdf", { title: "Mine" }),
     await canvas.toBufferAsync("pdf", { title: "Mine" }),
@@ -177,7 +176,7 @@ test("text can be read, whatever its glyphs look like", async () => {
 });
 
 test("Arabic letters keep their shapes, which readers understand", async () => {
-  const text = Text("العالم").font("NotoSansArabic").baseDir("rtl");
+  const text = Text("العالم").font("NotoSansArabic").direction("rtl");
   const { mapped, replaced } = unicode(await pdf(text));
   expect(replaced).toEqual([]);
   const word = "ﺎﻟﻌﺎﻟﻢ";

@@ -2,12 +2,12 @@ import {
   Column,
   Grid,
   Photo,
-  qrcode,
   Row,
   type SoneNode,
   Text,
   TextDefault,
 } from "../../../src/index.ts";
+import { qrcode } from "../../../src/qrcode.ts";
 import { relative, writeCanvasToFile } from "../utils.ts";
 
 const label = (text: string) => Text(text).size(9).color("#475569");

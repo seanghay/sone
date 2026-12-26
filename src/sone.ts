@@ -29,24 +29,34 @@ function outputs(
   };
 
   return {
-    /** JPEG image. `quality` is 0..1 (default 1). */
-    jpg: (quality = 1.0, options?: ExportOptions) =>
-      encode("jpg", { quality, ...options }),
+    /**
+     * JPEG image.
+     * @example jpg({ quality: 0.9 })
+     */
+    jpg: async (options?: ExportOptions) => {
+      if (typeof options === "number") {
+        throw new TypeError(
+          `.jpg() takes an object in Sone 2. Use .jpg({ quality: ${options} }).`,
+        );
+      }
+      return encode("jpg", options);
+    },
     /** PNG image. */
     png: (options?: ExportOptions) => encode("png", options),
     /** SVG vector graphic with live `<text>` elements. */
     svg: (options?: ExportOptions) => encode("svg", options),
     /**
-     * PDF document. With `pageHeight` set in config, produces one page per
-     * canvas from `pages()`; text stays selectable with subsetted fonts.
+     * PDF document. With `page` or `pageHeight` in the config, it has as many
+     * pages as the content needs. Text stays selectable.
      * @example pdf({ title: "Report", lang: "en", bookmarks: true })
      */
     pdf: async (options: PdfOptions = {}) => {
       const tagged = options.tagged || options.bookmarks;
       const output = tagged ? Output.TaggedPdf : Output.Pdf;
-      const pages = config?.pageHeight
-        ? await renderer.renderPages(node, config, output)
-        : [await renderer.render(node, config, output)];
+      const pages =
+        (config?.page ?? config?.pageHeight)
+          ? await renderer.renderPages(node, config, output)
+          : [await renderer.render(node, config, output)];
       try {
         return wrap(await combineToPdfAsync(pages, options));
       } finally {
@@ -60,14 +70,19 @@ function outputs(
     /** The rendered canvas, for custom export. */
     canvas: () => renderer.render(node, config),
     canvasWithMetadata: () => renderer.renderWithMetadata(node, config),
-    /** One canvas per page, using `pageHeight` from config. */
+    /** One canvas per page, for `page` or `pageHeight` in the config. */
     pages: () => renderer.renderPages(node, config),
   };
 }
 
 /** Loads and removes the fonts of one renderer. */
 export interface SoneFonts {
-  /** Load and register a font from a path, URL, or raw bytes. */
+  /**
+   * Load a font family from paths, URLs or bytes. The weight and style of each
+   * file are read from it; give them where the file is wrong.
+   * @example load("Inter", ["Inter-Regular.ttf", "Inter-Bold.ttf"])
+   * @example load("Old", ["Old.ttf", { src: "OldBold.ttf", weight: 700 }])
+   */
   load(name: string, source: FontSource): Promise<void>;
   /** Unregister a previously loaded font. */
   unload(name: string): Promise<void>;

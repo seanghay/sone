@@ -6,13 +6,13 @@ import {
   TextDefault,
   type TextNode,
 } from "../../src/index.ts";
-import { renderWithMetadata } from "../fixtures/metadata.ts";
+import { renderExpanded } from "../fixtures/metadata.ts";
 
 const LONG = "The quick brown fox jumps over the lazy dog again and again";
 const KHMER = "ភាសាខ្មែរមានអក្សរស្អាត";
 
 async function render(node: TextNode) {
-  const { metadata } = await renderWithMetadata(node);
+  const { metadata } = await renderExpanded(node);
   const { size, textScale, blocks = [] } = metadata.props;
   const lines = blocks.flatMap(({ paragraph }) => paragraph.lines);
   const segments = lines.map((line) => line.segments);
@@ -40,8 +40,8 @@ test("text scale changes the width of the letters", async () => {
 });
 
 test("text scale leaves the height and the spacing alone", async () => {
-  const plain = await renderWithMetadata(mono("Hello"));
-  const scaled = await renderWithMetadata(mono("Hello").textScale(0.5));
+  const plain = await renderExpanded(mono("Hello"));
+  const scaled = await renderExpanded(mono("Hello").textScale(0.5));
   expect(scaled.metadata.height).toBe(plain.metadata.height);
 
   const { width } = await render(mono("Hello").textScale(0.5));
@@ -97,7 +97,13 @@ test("letter spacing in em follows the font size", async () => {
   expect(em.width).toBe(px.width);
 
   const fitted = (spacing: `${number}em` | number) =>
-    render(mono("Hello").letterSpacing(spacing).nowrap().width(300).autofit());
+    render(
+      mono("Hello")
+        .letterSpacing(spacing)
+        .textWrap("nowrap")
+        .width(300)
+        .autofit(),
+    );
   const { size } = await fitted("0.1em");
   expect(size).toBeGreaterThan(40);
   const same = await render(
@@ -126,7 +132,7 @@ test("the weight axis wins over the weight", async () => {
 
 test("font variations add up through defaults, text and spans", async () => {
   const text = Text(Span(KHMER).fontVariation("wght", 900)).size(20);
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await renderExpanded(
     TextDefault(text.font("NotoSansKhmer")).fontVariation("wdth", 62.5),
   );
   const { blocks = [] } = metadata.props;
@@ -139,7 +145,7 @@ test("a font variation axis has four letters", () => {
 });
 
 const fitted = (text: string, width: number) =>
-  mono(text).nowrap().width(width).autofit().minTextScale(0.8);
+  mono(text).textWrap("nowrap").width(width).autofit().minTextScale(0.8);
 
 test("autofit condenses text before it shrinks it", async () => {
   // 10 characters of 12 pixels.
@@ -153,7 +159,9 @@ test("autofit condenses text before it shrinks it", async () => {
   expect(condensed.width).toBeLessThanOrEqual(108.01);
 
   const both = await render(fitted("0123456789", 60));
-  const plain = await render(mono("0123456789").nowrap().width(60).autofit());
+  const plain = await render(
+    mono("0123456789").textWrap("nowrap").width(60).autofit(),
+  );
   expect(both.size).toBeLessThan(20);
   expect(both.size).toBeGreaterThan(plain.size);
   expect(both.textScale).toBeGreaterThanOrEqual(0.8);
@@ -187,7 +195,7 @@ test("autofit condenses spans by the same amount", async () => {
     .font("GeistMono")
     .size(20);
   const { widths } = await render(
-    text.nowrap().width(108).autofit().minTextScale(0.8),
+    text.textWrap("nowrap").width(108).autofit().minTextScale(0.8),
   );
   expect(widths[0] + widths[1]).toBeLessThanOrEqual(108.01);
   expect(widths[1]).toBeCloseTo(widths[0], 1);

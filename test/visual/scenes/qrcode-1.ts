@@ -1,4 +1,5 @@
-import { Column, Photo, qrcode, Row, Text } from "../../../src/index.ts";
+import { Column, Photo, Row, Text } from "../../../src/index.ts";
+import { qrcode } from "../../../src/qrcode.ts";
 import { writeCanvasToFile } from "../utils.ts";
 
 const tile = (

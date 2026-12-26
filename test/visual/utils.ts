@@ -1,13 +1,16 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-  ColumnNode,
-  SoneCanvas,
-  SoneNode,
-  TextNode,
+import {
+  Column,
+  type ColumnNode,
+  type SoneCanvas,
+  type SoneNode,
+  sone,
+  Text,
+  type TextNode,
 } from "../../src/index.ts";
-import { Column, render, sone, Text } from "../../src/index.ts";
+
 import { registerTestFonts } from "../fixtures/fonts.ts";
 
 // So that a scene can also be run on its own, with `npx tsx`.
@@ -75,12 +78,12 @@ export function createOverlay(canvas: SoneCanvas) {
     ) {
       const label = Text(text).font("GeistMono").size(size).weight(700);
       // GeistMono's ascent is 1.005em.
-      place(label.color(color).nowrap(), x, baselineY - size * 1.005);
+      place(label.color(color).textWrap("nowrap"), x, baselineY - size * 1.005);
     },
     /** Draw everything collected. */
     async done() {
       const { width, height } = canvas;
-      const overlay = await render(Column(...items).size(width, height));
+      const overlay = await sone(Column(...items).size(width, height)).canvas();
       canvas.add(overlay.picture());
     },
   };

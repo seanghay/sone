@@ -61,6 +61,26 @@
         "default": "./dist/shiki.cjs"
       }
     },
+    "./dataset": {
+      "import": {
+        "types": "./dist/dataset.d.mts",
+        "default": "./dist/dataset.mjs"
+      },
+      "require": {
+        "types": "./dist/dataset.d.cts",
+        "default": "./dist/dataset.cjs"
+      }
+    },
+    "./qrcode": {
+      "import": {
+        "types": "./dist/qrcode.d.mts",
+        "default": "./dist/qrcode.mjs"
+      },
+      "require": {
+        "types": "./dist/qrcode.d.cts",
+        "default": "./dist/qrcode.cjs"
+      }
+    },
     "./sone.wasm": "./prebuilt/sone.wasm"
   },
   "scripts": {

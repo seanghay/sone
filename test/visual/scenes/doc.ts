@@ -11,7 +11,6 @@ import {
   ListItem,
   Path,
   Photo,
-  qrcode,
   Row,
   Span,
   sone,
@@ -21,7 +20,9 @@ import {
   Text,
   TextDefault,
 } from "../../../src/index.ts";
-import type { SonePageInfo } from "../../../src/render/render.ts";
+import { qrcode } from "../../../src/qrcode.ts";
+import { type SonePageInfo } from "../../../src/render/render.ts";
+
 import { createSoneHighlighter } from "../../../src/shiki.ts";
 import { save } from "../utils.ts";
 
@@ -153,7 +154,7 @@ const cover = Column(
           ["Multi-Page PDF", "pageHeight, header, footer"],
           ["Transforms", "rotate, scale, translate"],
           ["Filters", "blur, grayscale, invert…"],
-          ["QR Codes", "qrcode() built-in"],
+          ["QR Codes", "qrcode() in sone/qrcode"],
         ] as [string, string][]
       ).map(([feat, desc]) =>
         Column(h3(feat).color(ACCENT), body(desc).marginTop(2))
@@ -210,7 +211,7 @@ const quickStart = Column(
       ...(
         [
           [".png()", "Promise<Buffer> — PNG image"],
-          [".jpg(quality?)", "Promise<Buffer> — JPEG (0.0 – 1.0)"],
+          [".jpg({ quality })", "Promise<Buffer> — JPEG (0.0 – 1.0)"],
           [".pdf()", "Promise<Buffer> — PDF (multi-page when pageHeight set)"],
           [".svg()", "Promise<Buffer> — SVG vector"],
           [".webp()", "Promise<Buffer> — WebP image"],
@@ -553,7 +554,7 @@ const textSection = Column(
           .size(11)
           .color(SUB)
           .align("justify")
-          .lineBreak("knuth-plass")
+          .textWrap("pretty")
           .lineHeight(1.6)
           .maxWidth(220),
       )
@@ -570,7 +571,7 @@ const textSection = Column(
         body(".style('italic') — font style"),
         body(".align() — left/center/right/justify"),
         body(".lineHeight(n) — line height multiplier"),
-        body(".lineBreak() — greedy | knuth-plass"),
+        body(".textWrap() — wrap | balance | pretty"),
       )
         .gap(4)
         .flex(1)
@@ -621,7 +622,7 @@ const textSection = Column(
     Grid(
       ...(
         [
-          ["nowrap()", "Prevent line wrapping"],
+          ["textWrap('nowrap')", "Prevent line wrapping"],
           ["maxLines(n)", "Clamp visible lines"],
           ["textOverflow('ellipsis')", "Show … when clamped"],
           ["indent(px)", "First-line indent"],
@@ -925,7 +926,7 @@ const bordersSection = Column(
         body("overflow('hidden') clips"),
         body("child content to the node's"),
         body("border-box. Works with"),
-        body("cornerRadius as well."),
+        body("rounded corners as well."),
       )
         .gap(4)
         .flex(1)
@@ -1105,7 +1106,7 @@ const tableSection = Column(
   card(
     h3("Basic table"),
     codeBlock(
-      `Table(\n  TableRow(\n    TableCell(Text("Name")),\n    TableCell(Text("Role")),\n  ).bg("#f0f0f0"),\n  TableRow(\n    TableCell(Text("Alice")),\n    TableCell(Text("Engineer")),\n  ),\n).borderWidth(1).borderColor("#ccc").spacing(24, 10)`,
+      `Table(\n  TableRow(\n    TableCell(Text("Name")),\n    TableCell(Text("Role")),\n  ).bg("#f0f0f0"),\n  TableRow(\n    TableCell(Text("Alice")),\n    TableCell(Text("Engineer")),\n  ),\n).borderWidth(1).borderColor("#ccc").cellSpacing(24, 10)`,
     ).marginTop(8),
     Row(
       TextDefault(
@@ -1152,7 +1153,7 @@ const tableSection = Column(
         )
           .borderWidth(1)
           .borderColor(RULE)
-          .spacing(20, 10),
+          .cellSpacing(20, 10),
       )
         .size(11)
         .color(INK),
@@ -1162,7 +1163,7 @@ const tableSection = Column(
         body("· TableRow(...cells)"),
         body("· TableCell(...nodes)"),
         body(""),
-        body(".spacing(h, v) sets"),
+        body(".cellSpacing(h, v) sets"),
         body("cell padding."),
         body(".borderWidth / .borderColor"),
         body("for outer border."),
@@ -1200,7 +1201,7 @@ const tableSection = Column(
         )
           .borderWidth(1)
           .borderColor(RULE)
-          .spacing(16, 10),
+          .cellSpacing(16, 10),
       )
         .size(11)
         .color(INK),
@@ -1482,7 +1483,7 @@ const advancedSection = Column(
   card(
     h3("qrcode() — built-in QR generation"),
     codeBlock(
-      `import { qrcode, Photo } from 'sone';\n\n// Returns SVG as Buffer\nconst svg = qrcode("https://example.com", {\n  pixelSize: 6,\n  blackColor: "#000000",\n  whiteColor: "#ffffff",\n});\n\n// Embed in layout as a Photo node\nPhoto(svg).size(120).scaleType("cover")`,
+      `import { Photo } from 'sone';\nimport { qrcode } from 'sone/qrcode';\n\n// Returns SVG as Buffer\nconst svg = qrcode("https://example.com", {\n  pixelSize: 6,\n  blackColor: "#000000",\n  whiteColor: "#ffffff",\n});\n\n// Embed in layout as a Photo node\nPhoto(svg).size(120).scaleType("cover")`,
     ).marginTop(8),
     Row(
       Column(
@@ -1667,7 +1668,7 @@ const referenceSection = Column(
           ["inset / top / left / right / bottom", "Absolute position offsets"],
           ["display()", "none | flex | contents"],
           ["overflow()", "visible | hidden | scroll"],
-          ["bg() / background()", "Colors, gradients, images"],
+          ["bg(…)", "Colors, gradients, images"],
           ["opacity(0–1)", "Element opacity"],
           ["shadow(...css)", "CSS box shadows"],
           ["blur / brightness / contrast…", "CSS filters"],
@@ -1679,7 +1680,7 @@ const referenceSection = Column(
           ["aspectRatio(n)", "Width/height ratio"],
           ["borderWidth(…)", "CSS shorthand 1–4 values"],
           ["borderColor(value)", "Border color"],
-          ["rounded(…) / cornerRadius(…)", "Corner radii"],
+          ["rounded(…)", "Corner radii"],
           ["cornerSmoothing(0–1)", "Squircle smoothing"],
           ["corner('cut')", "Chamfered corners"],
         ] as [string, string][]

@@ -5,15 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import {
-  Column,
-  Font,
-  Photo,
-  render,
-  type SoneCanvas,
-  sone,
-  Text,
-} from "../../src/index.ts";
+import { Column, Font, Photo, sone, Text } from "../../src/index.ts";
 import { registerTestFonts } from "../fixtures/fonts.ts";
 
 const fontPath = (name: string) =>
@@ -32,7 +24,7 @@ const isWasm = process.env.SONE_ENGINE === "wasm";
 
 describe("engine", () => {
   test("off-thread export matches synchronous export", async () => {
-    const canvas = await render<SoneCanvas>(document());
+    const canvas = await sone(document()).canvas();
     for (const format of ["png", "jpg", "webp", "raw", "svg"] as const) {
       // Skia numbers SVG clip and gradient ids from a process-wide counter.
       const normalize = (bytes: Uint8Array) =>
@@ -55,7 +47,7 @@ describe("engine", () => {
 
   // WebAssembly has no threads to move the work to.
   test.skipIf(isWasm)("export leaves the event loop free", async () => {
-    const canvas = await render<SoneCanvas>(document());
+    const canvas = await sone(document()).canvas();
     let turns = 0;
     const timer = setInterval(() => turns++, 1);
     await canvas.toBufferAsync("webp", { density: 8, quality: 0.9 });
@@ -64,7 +56,7 @@ describe("engine", () => {
   });
 
   test("rejects an unknown format instead of crashing", async () => {
-    const canvas = await render<SoneCanvas>(document());
+    const canvas = await sone(document()).canvas();
     expect(() => canvas.toBuffer("bmp" as never)).toThrow(/format/);
     await expect(canvas.toBufferAsync("bmp" as never)).rejects.toThrow(
       /format/,
@@ -72,7 +64,7 @@ describe("engine", () => {
   });
 
   test("an oversized export throws instead of aborting", async () => {
-    const canvas = await render<SoneCanvas>(document());
+    const canvas = await sone(document()).canvas();
     await expect(canvas.toBufferAsync("png", { density: 1e6 })).rejects.toThrow(
       /surface/,
     );

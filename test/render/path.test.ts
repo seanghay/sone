@@ -172,7 +172,7 @@ test("Path with inherited layout properties", () => {
     .bg("yellow")
     .borderWidth(2)
     .borderColor("black")
-    .borderRadius(8);
+    .rounded(8);
 
   expect(node.props.position).toBe("absolute");
   expect(node.props.top).toBe(10);

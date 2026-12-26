@@ -2,6 +2,7 @@
 pub mod breaks;
 pub mod floats;
 pub mod fonts;
+pub mod look;
 mod vertical;
 
 use std::rc::Rc;

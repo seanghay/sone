@@ -4,11 +4,22 @@
  */
 
 import { SoneImage } from "../canvas/image.ts";
-import type { FontRegistry } from "../engine/fonts.ts";
+import { type FontRegistry, SoneFontError } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
 
-/** A file path or URL, several of them for one family, or font bytes. */
-export type FontSource = string | string[] | Uint8Array | ArrayBuffer | URL;
+/** A font file: a path, a URL, or its bytes. */
+export type FontData = string | URL | Uint8Array | ArrayBuffer;
+
+/** A font file that does not say itself what weight or style it is. */
+export interface FontFile {
+  src: FontData;
+  /** 1 to 1000, where 400 is normal and 700 bold */
+  weight?: number | "normal" | "bold";
+  style?: "normal" | "italic" | "oblique";
+}
+
+/** The file of a font family, or all of them. */
+export type FontSource = FontData | FontFile | Array<FontData | FontFile>;
 
 // ── Platform detection ──────────────────────────────────────────────────────
 
@@ -46,16 +57,47 @@ function readUrl(url: URL): Promise<Uint8Array> {
   return fetchBytes(url);
 }
 
-/** Resolve any accepted font source to raw bytes. */
-async function loadFontBytes(source: FontSource): Promise<Uint8Array[]> {
-  if (source instanceof Uint8Array) return [source];
-  if (source instanceof ArrayBuffer) return [new Uint8Array(source)];
-  if (source instanceof URL) return [await readUrl(source)];
-  if (Array.isArray(source)) {
-    const all = await Promise.all(source.map((entry) => loadFontBytes(entry)));
-    return all.flat();
+const isData = (source: unknown): source is FontData =>
+  typeof source === "string" ||
+  source instanceof Uint8Array ||
+  source instanceof ArrayBuffer ||
+  source instanceof URL;
+
+async function readFont(source: FontData): Promise<Uint8Array> {
+  if (source instanceof Uint8Array) return source;
+  if (source instanceof ArrayBuffer) return new Uint8Array(source);
+  return source instanceof URL ? readUrl(source) : readBytes(source);
+}
+
+/** What `FontRegistry.register()` takes after the name. */
+async function loadFont(
+  name: string,
+  file: FontData | FontFile,
+): Promise<[bytes: Uint8Array, weight?: number, style?: string]> {
+  if (isData(file)) return [await readFont(file)];
+  const fail = (reason: string) =>
+    new SoneFontError(
+      `Cannot load a font file of ${JSON.stringify(name)}. ${reason}`,
+    );
+  if (!isData(file?.src)) {
+    throw fail("It must be a path, a URL or bytes, or have one as its `src`.");
   }
-  return [await readBytes(source)];
+  const { src, style, weight: given } = file;
+  const weight = given === "normal" ? 400 : given === "bold" ? 700 : given;
+  if (
+    weight != null &&
+    !(Number.isInteger(weight) && weight >= 1 && weight <= 1000)
+  ) {
+    throw fail(
+      `Its weight must be "normal", "bold" or a whole number from 1 to 1000, not ${JSON.stringify(given)}.`,
+    );
+  }
+  if (style != null && !["normal", "italic", "oblique"].includes(style)) {
+    throw fail(
+      `Its style must be "normal", "italic" or "oblique", not ${JSON.stringify(style)}.`,
+    );
+  }
+  return [await readFont(src), weight, style];
 }
 
 /** Node preserves its historical `Buffer` output; other runtimes get bytes. */
@@ -79,11 +121,17 @@ export async function loadFonts(
   await ready();
   const loaded = await Promise.all(
     Object.entries(sources).map(
-      async ([name, source]) => [name, await loadFontBytes(source)] as const,
+      async ([name, source]) =>
+        [
+          name,
+          await Promise.all(
+            [source].flat().map((file) => loadFont(name, file)),
+          ),
+        ] as const,
     ),
   );
   for (const [name, files] of loaded) {
-    for (const bytes of files) await registry.register(name, bytes);
+    for (const file of files) await registry.register(name, ...file);
   }
 }
 

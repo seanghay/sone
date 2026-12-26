@@ -28,6 +28,8 @@ pub struct Document {
     /// What it was laid out with. Its glyphs only make sense in these, even if
     /// fonts have come or gone since.
     faces: Faces,
+    /// What the user should know about it.
+    pub notes: Vec<String>,
 }
 
 /// One recording of a document, or of a page of it.
@@ -95,6 +97,7 @@ impl Document {
             space,
             images,
             faces,
+            notes: fonts.notes(),
         })
     }
 

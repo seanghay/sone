@@ -126,7 +126,7 @@ const root = Column(
       .bg("white")
       .borderWidth(2)
       .borderColor("black")
-      .spacing(32, 12),
+      .cellSpacing(32, 12),
   )
     .size(22)
     .font("Inter Khmer")

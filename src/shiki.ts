@@ -255,7 +255,7 @@ export async function createSoneHighlighter(
         const t = Text(...spans)
           .font(...fontFamily)
           .size(fontSize)
-          .nowrap();
+          .textWrap("nowrap");
         if (lineHeight != null) t.lineHeight(lineHeight);
         return t;
       });
@@ -263,7 +263,7 @@ export async function createSoneHighlighter(
       const col = Column(...lines).padding(paddingY, paddingX);
 
       if (bg) {
-        col.background(bg);
+        col.bg(bg);
       }
 
       return col;

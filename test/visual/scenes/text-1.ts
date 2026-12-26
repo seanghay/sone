@@ -44,7 +44,7 @@ const root = Column(
     .alignSelf("flex-end")
     .borderColor("beige")
     .borderWidth(22)
-    .borderRadius(56)
+    .rounded(56)
     .padding(26, 40),
 
   Row(

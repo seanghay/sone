@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { qrcode } from "../../src/tools/qrcode.ts";
+import { qrcode } from "../../src/qrcode.ts";
 
 test("qrcode generates basic QR code SVG", () => {
   const result = qrcode("Hello World");

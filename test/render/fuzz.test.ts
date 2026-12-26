@@ -18,17 +18,8 @@
 import { expect, test } from "vitest";
 import { colors } from "../../src/css/colors.ts";
 import { fontBuilder } from "../../src/css/font.ts";
-import {
-  Column,
-  Grid,
-  Row,
-  renderWithMetadata,
-  Span,
-  sone,
-  Text,
-  toCocoDataset,
-  toYoloDataset,
-} from "../../src/index.ts";
+import { toCocoDataset, toYoloDataset } from "../../src/dataset.ts";
+import { Column, Grid, Row, Span, sone, Text } from "../../src/index.ts";
 import type { SpanProps } from "../../src/nodes/index.ts";
 import { defaultLineBreakerIterator } from "../../src/tools/linebreak.ts";
 import { pixelsOf } from "../fixtures/pixels.ts";
@@ -82,7 +73,7 @@ function makePrng(seed: number) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 async function buildMeta(root: ReturnType<typeof Column>) {
-  const { metadata } = await renderWithMetadata(root);
+  const { metadata } = await sone(root).canvasWithMetadata();
   return metadata;
 }
 
@@ -421,10 +412,10 @@ test("rendering: Text alignment variants do not crash", async () => {
   }
 });
 
-test("rendering: Text baseDir variants do not crash", async () => {
+test("rendering: Text directions do not crash", async () => {
   for (const dir of ["ltr", "rtl", "auto"] as const) {
     await expect(
-      buildMeta(Column(Text("Hello مرحبا").baseDir(dir)).width(300)),
+      buildMeta(Column(Text("Hello مرحبا").direction(dir)).width(300)),
     ).resolves.toBeDefined();
   }
 });
@@ -452,7 +443,7 @@ test("rendering: Span with tag and color overrides does not crash", async () => 
 });
 
 test("rendering: Row with flex properties does not crash", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await sone(
     Row(
       Column().width(100).height(50).grow(1),
       Column().width(50).height(50).shrink(1),
@@ -463,7 +454,7 @@ test("rendering: Row with flex properties does not crash", async () => {
       .justifyContent("space-between")
       .alignItems("center")
       .width(400),
-  );
+  ).canvasWithMetadata();
   expect(metadata).toBeDefined();
 });
 
@@ -561,7 +552,7 @@ test("rendering: absolute/relative positioned nodes do not crash", async () => {
 });
 
 test("rendering: Grid layout does not crash", async () => {
-  const { metadata } = await renderWithMetadata(
+  const { metadata } = await sone(
     Grid(
       Column(Text("A")).bg("#f00"),
       Column(Text("B")).bg("#0f0"),
@@ -572,7 +563,7 @@ test("rendering: Grid layout does not crash", async () => {
       .rows("auto", "auto")
       .gap(8)
       .width(300),
-  );
+  ).canvasWithMetadata();
   expect(metadata).toBeDefined();
 });
 

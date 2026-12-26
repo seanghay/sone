@@ -9,16 +9,23 @@ import {
   layoutPropsBuilder,
   type NonUndefined,
 } from "./layout.ts";
+import { RENAMED_IN_TABLES } from "./renamed.ts";
 import type { TextDefaultNode } from "./text.ts";
 
 // FIXME: Table doesn't support children layout similar to Text component
 export interface TableProps extends LayoutProps {
-  spacing?: LengthPercentage[];
+  /** padding of cells that have none: across, and down if it is another */
+  cellSpacing?: LengthPercentage[];
 }
 
 export interface TablePropsBuilder<T>
   extends LayoutPropsBuilder<T, TableProps> {
-  spacing(...values: NonUndefined<TableProps["spacing"]>): T;
+  /**
+   * Padding for the cells that do not have their own.
+   * @example cellSpacing(8) // on every side
+   * @example cellSpacing(12, 6) // left and right, then top and bottom
+   */
+  cellSpacing(...values: NonUndefined<TableProps["cellSpacing"]>): T;
 }
 
 export interface TableNode extends TablePropsBuilder<TableNode> {
@@ -45,8 +52,9 @@ export function Table(...children: TableRowNode[]): TableNode {
     type: "table",
     children,
     ...layoutPropsBuilder(props),
-    spacing(...values) {
-      props.spacing = values;
+    ...RENAMED_IN_TABLES,
+    cellSpacing(...values) {
+      props.cellSpacing = values;
       return this;
     },
   };

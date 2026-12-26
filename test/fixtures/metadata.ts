@@ -3,17 +3,15 @@
  * name. Tests are easier to read that way, and it shows that nothing is lost.
  */
 
-import type {
-  SoneMetadata,
-  SoneMetadataLine,
-  SoneMetadataNode,
-  SoneMetadataSides,
-  SpanProps,
-  TextProps,
-} from "../../src/index.ts";
 import {
-  renderWithMetadata as render,
+  type SoneMetadata,
+  type SoneMetadataLine,
+  type SoneMetadataNode,
+  type SoneMetadataSides,
+  type SpanProps,
+  sone,
   TEXT_DEFAULTS,
+  type TextProps,
 } from "../../src/index.ts";
 
 export interface Sides {
@@ -54,7 +52,7 @@ export interface Line {
 export interface Paragraph {
   width: number;
   height: number;
-  baseDir: "ltr" | "rtl";
+  direction: "ltr" | "rtl";
   lines: Line[];
 }
 
@@ -78,10 +76,8 @@ const sides = ([top, right, bottom, left]: SoneMetadataSides = [0, 0, 0, 0]) =>
   ({ top, right, bottom, left }) satisfies Sides;
 
 export function expand({ styles = [], ...root }: SoneMetadata): Metadata {
-  const styled = (index: number): SpanProps => ({
-    ...TEXT_DEFAULTS,
-    ...styles[index],
-  });
+  const styled = (index: number) =>
+    ({ ...TEXT_DEFAULTS, ...styles[index] }) as SpanProps;
 
   const node = (item: SoneMetadataNode, parent = item): Metadata => {
     const [x, y, width, height] = item.box;
@@ -91,7 +87,7 @@ export function expand({ styles = [], ...root }: SoneMetadata): Metadata {
       ...(isText && TEXT_DEFAULTS),
       ...item.props,
       ...(item.tag != null && { tag: item.tag }),
-    };
+    } as SpanProps;
 
     const line = (
       [segments, width, height, baseline, spacesCount = 0]: SoneMetadataLine,
@@ -145,7 +141,7 @@ export function expand({ styles = [], ...root }: SoneMetadata): Metadata {
             paragraph: {
               width,
               height,
-              baseDir: direction ?? "ltr",
+              direction: direction ?? "ltr",
               lines: lines.map((item) => line(item, width)),
             },
           }),
@@ -162,8 +158,8 @@ export function expand({ styles = [], ...root }: SoneMetadata): Metadata {
   return node(root);
 }
 
-/** As `renderWithMetadata()` does, with the metadata expanded. */
-export async function renderWithMetadata(...args: Parameters<typeof render>) {
-  const { canvas, metadata } = await render(...args);
+/** What `sone().canvasWithMetadata()` gives, with the metadata expanded. */
+export async function renderExpanded(...args: Parameters<typeof sone>) {
+  const { canvas, metadata } = await sone(...args).canvasWithMetadata();
   return { canvas, metadata: expand(metadata) };
 }

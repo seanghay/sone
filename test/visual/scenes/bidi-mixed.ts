@@ -36,7 +36,7 @@ const root = Column(
   Text("مرحبا بالعالم")
     .font("NotoSansArabic")
     .size(24)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#1a1a1a")
     .marginBottom(4),
@@ -44,7 +44,7 @@ const root = Column(
   Text("السعر: 1,234.56 دولار")
     .font("NotoSansArabic")
     .size(20)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#059669")
     .marginBottom(4),
@@ -52,7 +52,7 @@ const root = Column(
   Text("هذا النص يحتوي على أرقام 123 وكلمات عربية")
     .font("NotoSansArabic")
     .size(18)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#7c3aed")
     .marginBottom(16),
@@ -67,7 +67,7 @@ const root = Column(
   Text("שלום עולם")
     .font("NotoSansHebrew")
     .size(24)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#1a1a1a")
     .marginBottom(4),
@@ -75,7 +75,7 @@ const root = Column(
   Text("המחיר: 1,234.56 שקל")
     .font("NotoSansHebrew")
     .size(20)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#059669")
     .marginBottom(16),
@@ -90,7 +90,7 @@ const root = Column(
   Row(
     Column(
       Text("Auto LTR:").size(12).color("#6b7280").marginBottom(4),
-      Text("Hello World").size(18).baseDir("auto").marginBottom(0),
+      Text("Hello World").size(18).direction("auto").marginBottom(0),
     )
       .flex(1)
       .alignItems("flex-start"),
@@ -103,7 +103,7 @@ const root = Column(
       Text("مرحبا بالعالم")
         .font("NotoSansArabic")
         .size(18)
-        .baseDir("auto")
+        .direction("auto")
         .align("right")
         .marginBottom(0),
     )
@@ -123,7 +123,7 @@ const root = Column(
   Text("align: right (natural RTL)")
     .font("NotoSansArabic")
     .size(20)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("right")
     .color("#1a1a1a")
     .bg("#f9fafb")
@@ -133,7 +133,7 @@ const root = Column(
   Text("align: center")
     .font("NotoSansArabic")
     .size(20)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("center")
     .color("#1a1a1a")
     .bg("#f9fafb")
@@ -143,7 +143,7 @@ const root = Column(
   Text("align: left")
     .font("NotoSansArabic")
     .size(20)
-    .baseDir("rtl")
+    .direction("rtl")
     .align("left")
     .color("#1a1a1a")
     .bg("#f9fafb")

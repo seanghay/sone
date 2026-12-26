@@ -39,7 +39,7 @@ const root = Column(
         .font("GeistMono")
         .size(16)
         .width(300)
-        .nowrap()
+        .textWrap("nowrap")
         .autofit()
         .color("#1a3c5e"),
     ),
@@ -49,7 +49,7 @@ const root = Column(
         .font("GeistMono")
         .size(16)
         .width(300)
-        .nowrap()
+        .textWrap("nowrap")
         .autofit()
         .color("#1a3c5e"),
     ),
@@ -59,7 +59,7 @@ const root = Column(
         .font("GeistMono")
         .size(16)
         .width(300)
-        .nowrap()
+        .textWrap("nowrap")
         .autofit()
         .color("#1a3c5e"),
     ),
@@ -73,7 +73,7 @@ const root = Column(
         .font("GeistMono")
         .size(22)
         .width(300)
-        .nowrap()
+        .textWrap("nowrap")
         .color("#8a2d3b"),
     ),
     card(
@@ -94,7 +94,7 @@ const root = Column(
         .font("GeistMono")
         .size(16)
         .width(160)
-        .nowrap()
+        .textWrap("nowrap")
         .autofit()
         .color("#1a3c5e"),
     ),
