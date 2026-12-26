@@ -13,6 +13,7 @@ use crate::{
         clip::Clip,
         color::{self, parse_float},
         length::Length,
+        link::Link,
         shadow::Shadow,
     },
     error::Result,
@@ -440,6 +441,7 @@ pub struct Style {
     pub line_through: Option<Decoration>,
     pub highlight: Option<Color4f>,
     pub script: Option<Script>,
+    pub link: Option<Link>,
 }
 
 /// Mirrors `DEFAULT_TEXT_PROPS.size`; only used when a span has no size at all.
@@ -508,6 +510,11 @@ impl Style {
             underline: decoration("underline")?,
             overline: decoration("overline")?,
             line_through: decoration("lineThrough")?,
+            // The link of a text node is that of its whole box.
+            link: match id {
+                0.. => props.str("link").map(Link::parse).transpose()?,
+                _ => None,
+            },
             script: match props.str("script") {
                 None | Some("normal") => None,
                 Some("super") => Some(Script::Super),
@@ -643,6 +650,9 @@ pub struct Span {
     pub text: String,
     /// A box among the text, which then is [`OBJECT`].
     pub inline: Option<Rc<Node>>,
+    /// Tells links apart that look the same and lead to the same place. It is
+    /// also the id of their tag.
+    pub link: i32,
 }
 
 /// What Unicode has for something in text that is not text.
@@ -674,6 +684,11 @@ pub struct Node {
     pub z_index: f32,
     /// Whether it or anything in it blends with what is behind it.
     pub blends: bool,
+    pub link: Option<Link>,
+    /// The name of this place for links.
+    pub anchor: Option<String>,
+    /// What to read out instead. Empty for decoration.
+    pub alt: Option<String>,
 }
 
 pub fn parse(json: &str) -> Result<Rc<Node>> {
@@ -750,6 +765,9 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
         shadows: shadows(props.list("shadows"))?,
         border: Look::new(&props)?,
         z_index: props.num("zIndex").unwrap_or(0.),
+        link: props.str("link").map(Link::parse).transpose()?,
+        anchor: props.str("anchor").map(Into::into),
+        alt: props.str("alt").map(Into::into),
         props,
         children: nodes,
         text,
@@ -789,25 +807,28 @@ fn layer_image(value: Value, styles: &[Rc<Style>]) -> Result<Image> {
     }
 }
 
-/// A bare string, `[style, string]`, or a node.
+/// A bare string, `[style, string]`, `[style, string, id]`, or a node.
 fn span(value: Value, styles: &[Rc<Style>]) -> Result<Option<Span>> {
     Ok(match value {
         Value::String(text) => Some(Span {
             style: None,
             text,
             inline: None,
+            link: 0,
         }),
-        Value::Array(mut pair) if pair.len() == 2 => {
-            let text = pair.pop();
-            let style = pair[0]
-                .as_u64()
-                .and_then(|index| styles.get(index as usize));
+        Value::Array(mut parts) if parts.len() >= 2 => {
+            let text = parts[1].take();
+            let style = parts[0].as_u64();
+            let style = style.and_then(|index| styles.get(index as usize));
             match (text, style) {
-                (Some(Value::String(text)), Some(style)) => Some(Span {
-                    style: Some(style.clone()),
-                    text,
-                    inline: None,
-                }),
+                (Value::String(text), style) if style.is_some() || parts[0].is_null() => {
+                    Some(Span {
+                        style: style.cloned(),
+                        text,
+                        inline: None,
+                        link: parts.get(2).and_then(Value::as_i64).unwrap_or(0) as i32,
+                    })
+                }
                 _ => None,
             }
         }
@@ -815,6 +836,7 @@ fn span(value: Value, styles: &[Rc<Style>]) -> Result<Option<Span>> {
             style: None,
             text: OBJECT.into(),
             inline: Some(Rc::new(node(value, styles)?)),
+            link: 0,
         }),
         _ => None,
     })

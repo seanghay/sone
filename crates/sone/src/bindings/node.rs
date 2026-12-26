@@ -3,7 +3,7 @@ use std::cell::RefCell;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use skia_safe::{Data, Image};
+use skia_safe::Data;
 
 use crate::{
     bindings::worker::{Stop, Studio, Worker},
@@ -13,7 +13,8 @@ use crate::{
     highlight::Highlighter,
     paint::{
         export::{self, Format, Page},
-        images,
+        images::{self, Graphic},
+        pdf::{to_pdf, Output},
         stream::{self, Resources},
         Drawing,
     },
@@ -191,22 +192,24 @@ pub struct NativeDocument {
 #[napi]
 impl NativeDocument {
     /// Record the document, or the page of it that `page` describes: width,
-    /// height, x, y and optionally the top and height of a band to clip to.
-    /// `svg` says whether it may be exported as one.
+    /// height, x, y and optionally the top and height of a band to clip to, and
+    /// where the part starts and ends that is on no other page. `output` says
+    /// what the picture is for.
     #[napi(ts_return_type = "Promise<NativePicture>")]
     pub fn draw<'env>(
         &self,
         env: &'env Env,
         page: Vec<f64>,
         background: Option<String>,
-        svg: Option<bool>,
+        output: Option<u32>,
     ) -> Result<Object<'env>> {
         let page: Vec<f32> = page.into_iter().map(|n| n as f32).collect();
         let page = document::Page::new(&page).map_err(fail)?;
+        let output = Output::new(output.unwrap_or(0)).map_err(fail)?;
         let id = self.id;
         let job = move |studio: &mut Studio| {
             let (document, fonts) = studio.open(id)?;
-            document.draw(fonts, &page, background.as_deref(), svg.unwrap_or(false))
+            document.draw(fonts, &page, background.as_deref(), output)
         };
         promise(env, &self.worker, job, |picture| {
             NativePicture(Some(picture))
@@ -276,7 +279,7 @@ pub fn parse_svg_path(source: String) -> Option<Float32Array> {
 
 #[napi]
 pub struct NativeImage {
-    image: Option<Image>,
+    image: Option<Graphic>,
     #[napi(readonly)]
     pub width: i32,
     #[napi(readonly)]
@@ -285,10 +288,11 @@ pub struct NativeImage {
 
 #[napi]
 impl NativeImage {
-    fn wrap(image: Image) -> Self {
+    fn wrap(image: Graphic) -> Self {
+        let (width, height) = image.size();
         Self {
-            width: image.width(),
-            height: image.height(),
+            width,
+            height,
             image: Some(image),
         }
     }
@@ -307,8 +311,8 @@ pub fn decode_image(bytes: &[u8]) -> Option<NativeImage> {
 }
 
 #[napi]
-pub fn rasterize_svg(markup: String) -> Result<NativeImage> {
-    images::rasterize_svg(&markup)
+pub fn decode_svg(markup: String) -> Result<NativeImage> {
+    images::decode_svg(&markup)
         .map(NativeImage::wrap)
         .map_err(fail)
 }
@@ -357,19 +361,25 @@ impl NativePicture {
     ) -> Result<AsyncTask<ExportTask>> {
         Ok(AsyncTask::new(ExportTask {
             pages: vec![self.page(width, height)?],
-            single: Some((
+            job: Export::Image(
                 Format::parse(&format).map_err(fail)?,
                 quality,
                 density as f32,
-            )),
+            ),
         }))
     }
 }
 
 pub struct ExportTask {
     pages: Vec<Page>,
-    /// Format, quality and density, or `None` to combine the pages into a PDF.
-    single: Option<(Format, u32, f32)>,
+    job: Export,
+}
+
+enum Export {
+    /// Format, quality and density.
+    Image(Format, u32, f32),
+    /// All pages, with these options.
+    Pdf(String),
 }
 
 impl Task for ExportTask {
@@ -377,11 +387,11 @@ impl Task for ExportTask {
     type JsValue = Uint8Array;
 
     fn compute(&mut self) -> Result<Self::Output> {
-        match self.single {
-            Some((format, quality, density)) => {
-                export::export(&self.pages[0], format, quality, density)
+        match &self.job {
+            Export::Image(format, quality, density) => {
+                export::export(&self.pages[0], *format, *quality, *density)
             }
-            None => export::to_pdf(&self.pages),
+            Export::Pdf(options) => to_pdf(&self.pages, options),
         }
         .map_err(fail)
     }
@@ -405,13 +415,16 @@ fn collect_pages(
         .collect()
 }
 
-/// One page per picture. `sizes` holds width and height pairs.
+/// One page per picture. `sizes` holds width and height pairs, and `options` is
+/// JSON, described at `PdfOptions` in `src/engine/types.ts`.
 #[napi]
 pub fn pictures_to_pdf(
     pictures: Vec<ClassInstance<'_, NativePicture>>,
     sizes: Vec<f64>,
+    options: Option<String>,
 ) -> Result<Uint8Array> {
-    export::to_pdf(&collect_pages(pictures, &sizes)?)
+    let options = options.unwrap_or_default();
+    to_pdf(&collect_pages(pictures, &sizes)?, &options)
         .map(Into::into)
         .map_err(fail)
 }
@@ -420,10 +433,11 @@ pub fn pictures_to_pdf(
 pub fn pictures_to_pdf_async(
     pictures: Vec<ClassInstance<'_, NativePicture>>,
     sizes: Vec<f64>,
+    options: Option<String>,
 ) -> Result<AsyncTask<ExportTask>> {
     Ok(AsyncTask::new(ExportTask {
         pages: collect_pages(pictures, &sizes)?,
-        single: None,
+        job: Export::Pdf(options.unwrap_or_default()),
     }))
 }
 
@@ -437,7 +451,7 @@ pub fn record(
     let resources = Resources {
         images: images
             .iter()
-            .map(|i| i.image.as_ref().ok_or_else(deleted))
+            .map(|i| i.image.as_ref().ok_or_else(deleted)?.pixels().map_err(fail))
             .collect::<Result<_>>()?,
         pictures: pictures
             .iter()

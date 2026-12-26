@@ -5,7 +5,7 @@ pub mod fonts;
 use std::rc::Rc;
 
 use crate::{
-    doc::{Direction, Script, Style, Text, TextAlign, TextOptions, OBJECT},
+    doc::{Direction, Script, Span, Style, Text, TextAlign, TextOptions, OBJECT},
     error::Result,
     layout::Boxed,
     text::fonts::{Fonts, Shape},
@@ -34,6 +34,7 @@ pub struct Segment {
     pub shift: f32,
     /// A box instead of text.
     pub inline: Option<Inline>,
+    pub link: i32,
     /// Where the text came from: piece, start and end.
     source: Option<(usize, usize, usize)>,
 }
@@ -136,6 +137,8 @@ pub struct Line {
     pub height: f32,
     /// Spaces that justification may widen; none on the last line.
     pub spaces: usize,
+    /// Whether it ended with spaces before they were taken off.
+    pub trimmed: bool,
     pub segments: Vec<Segment>,
 }
 
@@ -165,6 +168,7 @@ struct Piece<'a> {
     descent: f32,
     shift: f32,
     inline: Option<Inline>,
+    link: i32,
     words: Rc<Vec<usize>>,
 }
 
@@ -236,7 +240,7 @@ pub fn layout(
 ) -> Result<Vec<Paragraph>> {
     let options = &text.options;
     let mut boxes = boxes.iter();
-    let mut blocks: Vec<Vec<(Rc<Style>, &str, Option<Inline>)>> = vec![Vec::new()];
+    let mut blocks: Vec<Vec<(Rc<Style>, &Span, &str, Option<Inline>)>> = vec![Vec::new()];
     for span in &text.spans {
         let style = match &span.style {
             Some(style) if condense != 1. => {
@@ -249,14 +253,17 @@ pub fn layout(
         if span.inline.is_some() {
             let inline = boxes.next().cloned();
             let block = blocks.last_mut().unwrap();
-            block.push((style.clone(), OBJECT, inline));
+            block.push((style.clone(), span, OBJECT, inline));
             continue;
         }
         for (index, part) in span.text.split('\n').enumerate() {
             if index > 0 {
                 blocks.push(Vec::new());
             }
-            blocks.last_mut().unwrap().push((style.clone(), part, None));
+            blocks
+                .last_mut()
+                .unwrap()
+                .push((style.clone(), span, part, None));
         }
     }
 
@@ -270,7 +277,7 @@ pub fn layout(
         .into_iter()
         .map(|block| {
             let mut pieces = Vec::with_capacity(block.len());
-            for (style, text, inline) in block {
+            for (style, span, text, inline) in block {
                 if let Some(inline) = inline {
                     let (width, height) = inline.size();
                     let ascent = inline.ascent(fonts.x_height(&style.font)?);
@@ -281,6 +288,7 @@ pub fn layout(
                         descent: height - ascent,
                         shift: 0.,
                         inline: Some(inline),
+                        link: span.link,
                         style,
                         text,
                     });
@@ -301,6 +309,7 @@ pub fn layout(
                     descent,
                     shift,
                     inline: None,
+                    link: span.link,
                 });
             }
             let mut breaker = Breaker {
@@ -340,7 +349,10 @@ impl Breaker<'_> {
             self.greedy(max_width)?
         };
         for line in &mut lines {
+            let length = |line: &Line| line.segments.iter().map(|s| s.text.len()).sum::<usize>();
+            let before = length(line);
             self.trim_end(&mut line.segments);
+            line.trimmed = length(line) < before;
         }
         Ok(lines)
     }
@@ -400,6 +412,7 @@ impl Breaker<'_> {
             shape: Some((source.shape.clone(), start, end)),
             shift: source.shift,
             inline: source.inline.clone(),
+            link: source.link,
             // A box is kept or left out as a whole.
             source: source.inline.is_none().then_some((piece, start, end)),
         }
@@ -759,6 +772,7 @@ fn merge(segments: Vec<Segment>, justify: bool) -> Vec<Segment> {
                 if tail.style.id == segment.style.id
                     && (Rc::ptr_eq(&tail.style, &segment.style)
                         || tail.style.font.key == segment.style.font.key)
+                    && tail.link == segment.link
                     && tail.inline.is_none()
                     && segment.inline.is_none()
                     && !tail.tab

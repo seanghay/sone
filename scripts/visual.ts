@@ -85,9 +85,14 @@ async function compareImages(
   return message;
 }
 
-/** Whether two texts are the same apart from the rounding of numbers. */
+/**
+ * Whether two texts are the same apart from the rounding of numbers, and from
+ * the ID of a PDF/A file, which is made from them.
+ */
 function sameText(expected: string, actual: string): boolean {
-  const [a, b] = [expected.split(/\s+/), actual.split(/\s+/)];
+  const words = (text: string) =>
+    text.replace(/uuid:[\da-f-]{36}/g, "uuid").split(/\s+/);
+  const [a, b] = [words(expected), words(actual)];
   const near = (x: string, y: string) =>
     x === y || Math.abs(Number(x) - Number(y)) <= NUMBER;
   return a.length === b.length && a.every((token, i) => near(token, b[i]));

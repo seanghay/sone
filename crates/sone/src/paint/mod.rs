@@ -4,8 +4,10 @@ pub mod effect;
 pub mod export;
 pub mod filter;
 pub mod gradient;
+mod guard;
 pub mod images;
 pub mod layer;
+pub mod pdf;
 pub mod shape;
 pub mod stream;
 pub mod svg;
@@ -17,7 +19,7 @@ use skia_safe::{
     paint::{Cap, Join, Style as PaintStyle},
     trim_path_effect,
     utils::parse_path,
-    Canvas, ClipOp, Color4f, CubicResampler, FilterMode, Image, MipmapMode, Paint, Path,
+    Canvas, ClipOp, Color4f, CubicResampler, FilterMode, Matrix, MipmapMode, Paint, Path,
     PathBuilder, PathEffect, PathFillType, Picture, PictureRecorder, Point, Rect, SamplingOptions,
     TileMode,
 };
@@ -32,7 +34,9 @@ use crate::{
     paint::{
         border::{Border, Line, Look},
         gradient::Gradient,
+        images::{Graphic, MAX_SHAPES},
         layer::{Image as Background, Layer},
+        pdf::{Note, Output, Tags},
         shape::Sides,
         svg::{Brush, Mark},
     },
@@ -63,16 +67,24 @@ pub fn record(bounds: Rect, draw: impl FnOnce(&Canvas) -> Result<()>) -> Result<
         .ok_or_else(|| "Failed to record.".into())
 }
 
+/// The band of a page that is the only one.
+pub const ALL: (f32, f32) = (f32::NEG_INFINITY, f32::INFINITY);
+
 pub struct Painter<'a> {
     pub canvas: &'a Canvas,
     pub fonts: &'a mut Fonts,
-    pub images: &'a [Image],
+    pub images: &'a [Graphic],
     /// Draw for SVG: see `svg.rs`.
     svg: bool,
     /// How many marks there are.
     marks: u32,
     /// Whether anything was drawn that SVG needs in another way.
     pub layered: bool,
+    output: Output,
+    /// The vertical band of the page that is not on another one as well.
+    band: (f32, f32),
+    tags: Tags,
+    notes: Vec<Note>,
 }
 
 fn fill(color: Color4f) -> Paint {
@@ -133,7 +145,15 @@ fn sampling(props: &Props, scale: f32) -> SamplingOptions {
 }
 
 impl<'a> Painter<'a> {
-    pub fn new(canvas: &'a Canvas, fonts: &'a mut Fonts, images: &'a [Image], svg: bool) -> Self {
+    /// `svg` is whether this is the recording only SVG uses.
+    pub fn new(
+        canvas: &'a Canvas,
+        fonts: &'a mut Fonts,
+        images: &'a [Graphic],
+        output: Output,
+        svg: bool,
+        band: (f32, f32),
+    ) -> Self {
         Self {
             canvas,
             fonts,
@@ -141,13 +161,20 @@ impl<'a> Painter<'a> {
             svg,
             marks: 0,
             layered: false,
+            output,
+            band,
+            tags: Tags::new(output),
+            notes: Vec::new(),
         }
     }
 }
 
 impl Painter<'_> {
     pub fn document(&mut self, root: &Boxed) -> Result<()> {
-        self.node(root, 0., 0.)
+        self.retag();
+        self.scoped(|p| p.node(root, 0., 0.))?;
+        self.write_notes();
+        Ok(())
     }
 
     /// Run `draw` and undo any matrix, clip or layer it leaves behind.
@@ -160,7 +187,9 @@ impl Painter<'_> {
 
     fn node(&mut self, item: &Boxed, x: f32, y: f32) -> Result<()> {
         let area = Rect::from_xywh(x, y, item.width, item.height);
-        self.group(&item.node, area, |p| p.content(item, area))
+        self.annotated(&item.node, area, |p| {
+            p.group(&item.node, area, |p| p.content(item, area))
+        })
     }
 
     fn content(&mut self, item: &Boxed, area: Rect) -> Result<()> {
@@ -384,7 +413,7 @@ impl Painter<'_> {
     }
 
     /// The image of a photo node.
-    fn image(&self, node: &Node) -> Option<Image> {
+    fn image(&self, node: &Node) -> Option<Graphic> {
         let index = node.props.num("image")?;
         self.images.get(index as usize).cloned()
     }
@@ -397,7 +426,7 @@ impl Painter<'_> {
             return Ok(());
         };
         let (width, height) = (area.width(), area.height());
-        let source = Rect::from_iwh(image.width(), image.height());
+        let source = Rect::from_wh(image.size().0 as f32, image.size().1 as f32);
         let ratio = source.width() / source.height();
         let wider = ratio > width / height;
         let fitted = match props.str("scaleType") {
@@ -446,11 +475,22 @@ impl Painter<'_> {
             paint.set_anti_alias(smooth);
             let pixelated = props.str("imageRendering") == Some("pixelated");
             p.layered |= pixelated;
+            // Skia leaves out much of what an SVG can have when it writes one, so
+            // there it stays an image. Without smooth edges it is one of many tiles.
+            let limit = if smooth { MAX_SHAPES } else { 100 };
+            if let Some(shapes) = image.shapes(limit).filter(|_| !pixelated) {
+                p.layered = true;
+                if !p.svg {
+                    let place = Matrix::rect_2_rect(source, target, None).unwrap_or_default();
+                    p.canvas.draw_picture(shapes, Some(&place), None);
+                    return Ok(());
+                }
+            }
             if pixelated && p.svg {
                 p.mark(Mark::Open("style=\"image-rendering:pixelated\""));
             }
             p.canvas.draw_image_rect_with_sampling_options(
-                &image,
+                image.pixels()?,
                 Some((&source, SrcRectConstraint::Strict)),
                 target,
                 sampling(props, scale),

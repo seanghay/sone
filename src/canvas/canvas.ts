@@ -7,7 +7,8 @@
  */
 
 import { engine, kit } from "../engine/load.ts";
-import type { NativePicture } from "../engine/types.ts";
+import type { NativePdfOptions, NativePicture } from "../engine/types.ts";
+import { hasHeadings, type Tag } from "../render/tags.ts";
 import type { Picture, SkiaCanvas } from "./kit.ts";
 
 export type OutputFormat =
@@ -20,10 +21,37 @@ export type OutputFormat =
   | "svg";
 
 export interface ExportOptions {
-  /** 0..1, honoured by jpg and webp. */
+  /**
+   * 0..1, for jpg and webp. Below 1, a pdf stores photos without transparency as
+   * JPEG, which takes less room.
+   */
   quality?: number;
-  /** Pixel density multiplier for raster output. Ignored by pdf/svg. */
+  /**
+   * Pixels per unit of images. In a pdf this is only for what has to become
+   * pixels, such as blurs and shadows. An svg has none.
+   */
   density?: number;
+}
+
+export interface PdfOptions extends ExportOptions {
+  title?: string;
+  author?: string;
+  subject?: string;
+  keywords?: string | string[];
+  /** The language it is written in, such as `"en"` or `"km-KH"`. */
+  lang?: string;
+  /** Left out unless given, so the same document always gives the same file. */
+  created?: Date;
+  modified?: Date;
+  /**
+   * Say what is a heading, paragraph, list, table or image, for screen readers.
+   * See `.heading()`, `.alt()` and the `.header()` of table cells.
+   */
+  tagged?: boolean;
+  /** List the headings as bookmarks. Makes the file tagged too. */
+  bookmarks?: boolean;
+  /** Write PDF/A-2b, for archives. */
+  pdfA?: boolean;
 }
 
 /** Per format, something that was used and that it has no equivalent for. */
@@ -45,6 +73,8 @@ export class SoneCanvas {
   } | null = null;
   private deleted = false;
   private missing: Missing = {};
+  /** What the parts of the document are, for a tagged PDF. */
+  tags?: Tag;
 
   constructor(width: number, height: number) {
     engine();
@@ -111,15 +141,25 @@ export class SoneCanvas {
     return this.layers[0];
   }
 
+  toBuffer(format: "pdf", options?: PdfOptions): Uint8Array;
+  toBuffer(format: OutputFormat, options?: ExportOptions): Uint8Array;
   toBuffer(format: OutputFormat, options: ExportOptions = {}): Uint8Array {
+    if (format === "pdf")
+      return engine().picturesToPdf(...pdf([this], options));
     return this.picture().export(...this.exportArgs(format, options));
   }
 
   /** Like `toBuffer`, but off the main thread when the engine has threads. */
+  async toBufferAsync(format: "pdf", options?: PdfOptions): Promise<Uint8Array>;
+  async toBufferAsync(
+    format: OutputFormat,
+    options?: ExportOptions,
+  ): Promise<Uint8Array>;
   async toBufferAsync(
     format: OutputFormat,
     options: ExportOptions = {},
   ): Promise<Uint8Array> {
+    if (format === "pdf") return combineToPdfAsync([this], options);
     return this.picture().exportAsync(...this.exportArgs(format, options));
   }
 
@@ -144,18 +184,69 @@ export class SoneCanvas {
   }
 }
 
-function pdfPages(canvases: SoneCanvas[]): [NativePicture[], number[]] {
+function dateParts(name: string, date: Date | undefined) {
+  if (date == null) return;
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+    throw new TypeError(`The ${name} date of a PDF must be a valid Date.`);
+  }
+  return [
+    date.getUTCFullYear(),
+    date.getUTCMonth() + 1,
+    date.getUTCDate(),
+    date.getUTCHours(),
+    date.getUTCMinutes(),
+    date.getUTCSeconds(),
+    date.getUTCDay(),
+  ];
+}
+
+/** What the engine needs for a PDF with a page per canvas. */
+function pdf(
+  canvases: SoneCanvas[],
+  options: PdfOptions,
+): [NativePicture[], number[], string] {
+  const { quality, density, tagged, bookmarks } = options;
+  const { tags } = canvases[0];
+  if ((tagged || bookmarks) && tags == null) {
+    throw new Error(
+      "A canvas has no tags or bookmarks. Use sone(node).pdf() for a PDF with them.",
+    );
+  }
+  if (bookmarks && tags != null && !hasHeadings(tags)) {
+    console.warn(
+      "[sone] There are no bookmarks, as they come from texts with .heading().",
+    );
+  }
+  for (const canvas of canvases) canvas.warn("pdf");
+  const native: NativePdfOptions = {
+    title: options.title,
+    author: options.author,
+    subject: options.subject,
+    keywords: [options.keywords ?? []].flat().join(", "),
+    lang: options.lang,
+    created: dateParts("created", options.created),
+    modified: dateParts("modified", options.modified),
+    quality:
+      quality == null || quality >= 1
+        ? undefined
+        : Math.max(0, Math.round(quality * 100)),
+    density: density ?? canvases[0].density,
+    pdfA: options.pdfA,
+    bookmarks,
+    tags: tagged || bookmarks ? tags : undefined,
+  };
   return [
     canvases.map((canvas) => canvas.picture()),
     canvases.flatMap((canvas) => [canvas.width, canvas.height]),
+    JSON.stringify(native),
   ];
 }
 
 /** Assemble one PDF from several rendered canvases, one page each. */
 export async function combineToPdfAsync(
   canvases: SoneCanvas[],
+  options: PdfOptions = {},
 ): Promise<Uint8Array> {
   if (canvases.length === 0) return new Uint8Array(0);
-  for (const canvas of canvases) canvas.warn("pdf");
-  return engine().picturesToPdfAsync(...pdfPages(canvases));
+  return engine().picturesToPdfAsync(...pdf(canvases, options));
 }

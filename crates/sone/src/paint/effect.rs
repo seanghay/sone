@@ -201,7 +201,7 @@ impl Painter<'_> {
             return draw(self);
         };
         self.layered |= effects.needs_layer();
-        self.scoped(|p| {
+        let result = self.scoped(|p| {
             if let Some(transform) = &effects.transform {
                 p.canvas.concat(&transform.matrix(area));
             }
@@ -229,13 +229,11 @@ impl Painter<'_> {
             // A layer costs a buffer of its own, so only open one when something
             // needs it.
             if masked {
-                p.canvas.save_layer(&SaveLayerRec::default().paint(&whole));
+                p.open_layer(&whole);
             }
             let grouped = effects.opacity < 1. || effects.blends() || effects.isolate;
             if effects.filter.is_some() || (grouped && !masked) {
-                let depth = p
-                    .canvas
-                    .save_layer(&SaveLayerRec::default().paint(&content));
+                let depth = p.open_layer(&content);
                 let result = draw(p);
                 p.canvas.restore_to_count(depth);
                 result?;
@@ -248,12 +246,14 @@ impl Painter<'_> {
                 if effects.luminance {
                     keep.set_color_filter(luma_color_filter::new());
                 }
-                p.canvas.save_layer(&SaveLayerRec::default().paint(&keep));
+                p.open_layer(&keep);
                 p.canvas.clip_rect(area, ClipOp::Intersect, true);
                 p.layers(&effects.mask, area, area)?;
             }
             Ok(())
-        })
+        });
+        self.retag();
+        result
     }
 
     /// The same for SVG, which cannot do backdrop filters.

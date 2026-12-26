@@ -16,7 +16,7 @@ use skia_safe::{
     Paint, Point, Typeface,
 };
 
-use crate::{doc::FontSpec, error::Result, text::breaks};
+use crate::{doc::FontSpec, error::Result, paint::pdf::Run, text::breaks};
 
 /// A FreeType font manager holding no fonts. System fonts are never consulted:
 /// text can only use typefaces the application registered.
@@ -123,17 +123,54 @@ impl Shape {
         at: (f32, f32),
         paint: &Paint,
     ) -> bool {
+        let Some(origin) = self.origin((start, end), at) else {
+            return false;
+        };
+        for (run, from, to) in self.parts(start, end) {
+            canvas.draw_glyphs_at(
+                &run.ids[from..to],
+                &run.positions[from..to],
+                origin,
+                &run.font,
+                paint,
+            );
+        }
+        true
+    }
+
+    /// The same glyphs, to write with their text to a PDF.
+    pub fn runs(&self, (start, end): (usize, usize), at: (f32, f32)) -> Option<Vec<Run>> {
+        let origin = self.origin((start, end), at)?;
+        let run = |(run, from, to): (&Glyphs, usize, usize)| Run {
+            font: run.font.clone(),
+            ids: run.ids[from..to].to_vec(),
+            positions: run.positions[from..to].to_vec(),
+            starts: run.starts[from..to]
+                .iter()
+                .map(|s| s - start as u32)
+                .collect(),
+            origin,
+        };
+        Some(self.parts(start, end).map(run).collect())
+    }
+
+    /// The glyphs of a part of the text.
+    fn parts(&self, start: usize, end: usize) -> impl Iterator<Item = (&Glyphs, usize, usize)> {
+        let end = end.min(self.visible);
+        self.glyphs.iter().filter_map(move |run| {
+            let from = run.starts.partition_point(|s| (*s as usize) < start);
+            let to = run.starts.partition_point(|s| (*s as usize) < end);
+            (from < to).then_some((run, from, to))
+        })
+    }
+
+    /// Where the glyphs of a part are drawn from, if its top left corner is at
+    /// `at`. `None` if it cannot be cut out of the whole.
+    fn origin(&self, (start, end): (usize, usize), at: (f32, f32)) -> Option<Point> {
         let end = end.min(self.visible);
         if self.glyphs.is_empty() || start >= end {
-            return false;
+            return None;
         }
-        let parts = || {
-            self.glyphs.iter().filter_map(|run| {
-                let from = run.starts.partition_point(|s| (*s as usize) < start);
-                let to = run.starts.partition_point(|s| (*s as usize) < end);
-                (from < to).then_some((run, from, to))
-            })
-        };
         // A ligature, or any other cluster, must not be cut in half.
         let boundary = |at: usize| {
             at == self.visible
@@ -143,8 +180,9 @@ impl Shape {
                     .any(|run| run.starts.binary_search(&(at as u32)).is_ok())
         };
         if !boundary(start) || !boundary(end) {
-            return false;
+            return None;
         }
+        let parts = || self.parts(start, end);
         // SkParagraph puts the baseline at a whole pixel.
         let ascent = parts().fold(0f32, |ascent, (run, ..)| ascent.max(run.ascent));
         let leading = parts().fold(0f32, |leading, (run, ..)| leading.max(run.leading));
@@ -155,17 +193,8 @@ impl Shape {
         } else {
             0.
         };
-        let origin = (at.0 - self.advances[start] + lead, at.1 + baseline);
-        for (run, from, to) in parts() {
-            canvas.draw_glyphs_at(
-                &run.ids[from..to],
-                &run.positions[from..to],
-                origin,
-                &run.font,
-                paint,
-            );
-        }
-        true
+        let x = at.0 - self.advances[start] + lead;
+        Some(Point::new(x, at.1 + baseline))
     }
 
     pub fn width(&self, start: usize, end: usize) -> f32 {
@@ -184,9 +213,14 @@ pub struct Fonts {
     collection: Option<FontCollection>,
     shapes: Cache<Rc<Shape>>,
     paragraphs: Cache<Rc<Paragraph>>,
+    runs: Cache<Rc<Vec<Run>>>,
     metrics: HashMap<String, (f32, f32)>,
     words: Cache<Rc<Vec<usize>>>,
+    forms: HashMap<u32, Rc<Forms>>,
 }
+
+/// The characters that stand for one shape of an Arabic letter, by their glyph.
+pub type Forms = HashMap<GlyphId, char>;
 
 impl Fonts {
     pub fn new() -> Self {
@@ -199,8 +233,10 @@ impl Fonts {
             collection: None,
             shapes: Cache::new(8192),
             paragraphs: Cache::new(1024),
+            runs: Cache::new(1024),
             metrics: HashMap::new(),
             words: Cache::new(8192),
+            forms: HashMap::new(),
         }
     }
 
@@ -213,7 +249,23 @@ impl Fonts {
         self.collection = None;
         self.shapes.clear();
         self.paragraphs.clear();
+        self.runs.clear();
         self.metrics.clear();
+        self.forms.clear();
+    }
+
+    pub fn forms(&mut self, font: &Font) -> Rc<Forms> {
+        let face = font.typeface();
+        // Each weight of a variable font is a face of its own.
+        if self.forms.len() > 64 {
+            self.forms.clear();
+        }
+        let forms = self.forms.entry(face.unique_id()).or_insert_with(|| {
+            let forms = ('\u{fb50}'..='\u{fdff}').chain('\u{fe70}'..='\u{fefc}');
+            let forms = forms.map(|form| (face.unichar_to_glyph(form as i32), form));
+            Rc::new(forms.filter(|(glyph, _)| *glyph != 0).collect())
+        });
+        forms.clone()
     }
 
     /// False when the data is not a TTF, OTF, WOFF or WOFF2.
@@ -442,6 +494,32 @@ impl Fonts {
         let paragraph = Rc::new(self.build(spec, text, rtl, &paint)?);
         self.paragraphs.insert(key, paragraph.clone());
         Ok(paragraph)
+    }
+
+    /// The glyphs of a text on its own, drawn from (0, 0).
+    pub fn runs(&mut self, spec: &FontSpec, text: &str, rtl: bool) -> Result<Rc<Vec<Run>>> {
+        let key = format!("{}\u{1}{rtl}\u{1}{text}", spec.key);
+        if let Some(found) = self.runs.get(&key) {
+            return Ok(found);
+        }
+        let mut paragraph = self.build(spec, text, rtl, &Paint::default())?;
+        let mut runs = Vec::new();
+        paragraph.visit(|_, run| {
+            let Some(run) = run else { return };
+            let mut font = run.font().clone();
+            font.set_scale_x(font.scale_x() * spec.scale);
+            let scaled = |p: Point| Point::new(p.x * spec.scale, p.y);
+            runs.push(Run {
+                font,
+                ids: run.glyphs().to_vec(),
+                positions: run.positions().iter().copied().map(scaled).collect(),
+                starts: run.utf8_starts()[..run.count()].to_vec(),
+                origin: scaled(run.origin()),
+            });
+        });
+        let runs = Rc::new(runs);
+        self.runs.insert(key, runs.clone());
+        Ok(runs)
     }
 
     /// Shape one unwrapped run. It is `spec.scale` times too wide, as Skia

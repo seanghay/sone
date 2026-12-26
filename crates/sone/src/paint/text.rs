@@ -1,17 +1,20 @@
 //! Painting text and the lines along it.
 use skia_safe::{
-    canvas::SaveLayerRec, paint::Join, BlendMode, ClipOp, Color4f, Matrix, Paint, PathBuilder,
-    Point, Rect,
+    canvas::SaveLayerRec,
+    paint::{Join, Style as PaintStyle},
+    BlendMode, Canvas, ClipOp, Color4f, Paint, PathBuilder, Point, QuickReject, Rect,
 };
 
 use super::{
     border::{self, Line},
-    fill, shadow, stroke,
+    fill,
+    pdf::{self, Output},
+    shadow, stroke,
     svg::Brush,
     Painter, BLACK,
 };
 use crate::{
-    doc::{Decoration, Fill, Stroke, Text},
+    doc::{Decoration, Fill, Node, Stroke, Text},
     error::Result,
     layout::{Boxed, TextLayout},
     text::{place, Frame, Placed},
@@ -76,6 +79,21 @@ fn runs<'a>(line: &'a [Placed], along: Along) -> Vec<Run<'a>> {
     out
 }
 
+/// All of some neighbours in a line.
+fn bounds(line: &[Placed]) -> Rect {
+    let area = |p: &Placed| Rect::from_xywh(p.x, p.top(), p.width, p.segment.height());
+    let mut areas = line.iter().map(area);
+    let first = areas.next().unwrap_or_default();
+    areas.fold(first, |a, b| {
+        Rect::new(
+            a.left.min(b.left),
+            a.top.min(b.top),
+            a.right.max(b.right),
+            a.bottom.max(b.bottom),
+        )
+    })
+}
+
 impl Painter<'_> {
     pub fn text(
         &mut self,
@@ -96,12 +114,12 @@ impl Painter<'_> {
             );
         }
         self.scoped(|p| {
-            p.canvas.save_layer(&SaveLayerRec::default());
+            p.open_layer(&Paint::default());
             p.scoped(|p| p.photo(clip, None, area, true))?;
             // Keep the image only where there are glyphs.
             let mut paint = fill(BLACK);
             paint.set_blend_mode(BlendMode::DstIn);
-            p.canvas.save_layer(&SaveLayerRec::default().paint(&paint));
+            p.open_layer(&paint);
             p.glyphs(item, text, layout, area)
         })
     }
@@ -123,14 +141,43 @@ impl Painter<'_> {
                 _ => (0., 0.),
             };
             let placed = place(&layout.paragraphs, &text.options, frame);
-            placed
-                .iter()
-                .flatten()
-                .try_for_each(|line| p.line(line, origin))
+            for (at, (lines, paragraph)) in placed.iter().zip(&layout.paragraphs).enumerate() {
+                for (index, line) in lines.iter().enumerate() {
+                    let last = index + 1 == lines.len() && at + 1 < placed.len();
+                    let goes_on = paragraph.lines[index].trimmed || last;
+                    p.line(line, origin, &item.node, goes_on)?;
+                }
+            }
+            Ok(())
         })
     }
 
-    fn line(&mut self, line: &[Placed], origin: (f32, f32)) -> Result<()> {
+    /// `goes_on` is whether a space separates it from the text after it.
+    fn line(
+        &mut self,
+        line: &[Placed],
+        origin: (f32, f32),
+        node: &Node,
+        goes_on: bool,
+    ) -> Result<()> {
+        let mut tag = 0;
+        if self.is_pdf() {
+            let area = bounds(line);
+            // Letters, shadows and boxes can reach out of the line.
+            let far = area.with_outset((area.height() * 4., area.height() * 4.));
+            let plain =
+                |p: &Placed| p.segment.inline.is_none() && p.segment.style.shadows.is_empty();
+            if self.canvas.quick_reject(&far) && line.iter().all(plain) {
+                return Ok(());
+            }
+            tag = self.tag_of_line(node, area);
+        }
+        for run in line.chunk_by(|a, b| a.segment.link == b.segment.link) {
+            let segment = run[0].segment;
+            if let Some(link) = &segment.style.link {
+                self.link(bounds(run), link, segment.link);
+            }
+        }
         for placed in line {
             if let Some(color) = placed.segment.style.highlight {
                 let (width, height) = (placed.width, placed.segment.height());
@@ -140,11 +187,27 @@ impl Painter<'_> {
         }
         self.decorations(line, Along::Under);
         self.decorations(line, Along::Over);
-        for placed in line {
-            match placed.inline() {
-                Some((boxed, x, y)) => self.node(boxed, x, y)?,
-                None => self.segment(placed, origin)?,
+        for (index, placed) in line.iter().enumerate() {
+            if let Some((boxed, x, y)) = placed.inline() {
+                self.node(boxed, x, y)?;
+                continue;
             }
+            let segment = placed.segment;
+            let space = match line.get(index + 1) {
+                _ if segment.text.ends_with(' ') => true,
+                Some(next) => {
+                    next.segment.text.starts_with(' ') && next.segment.text.trim().is_empty()
+                }
+                None => goes_on,
+            };
+            let before = match segment.link {
+                // Nobody wants to hear the dots.
+                _ if segment.tab => self.tag(pdf::ARTIFACT),
+                link if link > 0 && tag > 0 => self.tag(link),
+                _ => self.tag(tag),
+            };
+            self.segment(placed, origin, space)?;
+            self.tag(before);
         }
         self.decorations(line, Along::Through);
         Ok(())
@@ -228,7 +291,7 @@ impl Painter<'_> {
         }
     }
 
-    fn segment(&mut self, placed: &Placed, origin: (f32, f32)) -> Result<()> {
+    fn segment(&mut self, placed: &Placed, origin: (f32, f32), space: bool) -> Result<()> {
         let segment = placed.segment;
         let style = &*segment.style;
         for item in &style.shadows {
@@ -237,35 +300,38 @@ impl Painter<'_> {
             if self.svg {
                 self.blurred(item.blur / 2., |p| {
                     p.canvas.translate(item.offset);
-                    p.run(placed, &Ink::Color(color))
+                    p.run(placed, &Ink::Color(color), space)
                 })?;
                 continue;
             }
             let paint = shadow(item, color);
             self.canvas
                 .save_layer(&SaveLayerRec::default().paint(&paint));
-            self.run(placed, &Ink::Color(color))?;
+            self.run(placed, &Ink::Color(color), space)?;
             self.canvas.restore();
         }
         if let Some((color, width)) = style.stroke {
             let mut paint = stroke(color, width);
             paint.set_stroke_join(Join::Round);
             paint.set_stroke_miter(2.);
-            self.run(placed, &Ink::Paint(paint))?;
+            self.run(placed, &Ink::Paint(paint), space)?;
         }
         match &style.fill {
-            Fill::Solid(color) => self.run(placed, &Ink::Color(*color))?,
+            Fill::Solid(color) => self.run(placed, &Ink::Color(*color), space)?,
             Fill::Gradients(list) => {
                 let area = Rect::from_xywh(origin.0, origin.1, segment.width, segment.height());
                 let brush = list.iter().filter_map(|g| self.gradient(g, area)).last();
                 let brush = brush.unwrap_or_else(|| Brush::new(fill(BLACK)));
-                self.brushed(&brush, |p| p.run(placed, &Ink::Paint(brush.paint.clone())))?;
+                let ink = Ink::Paint(brush.paint.clone());
+                self.brushed(&brush, |p| p.run(placed, &ink, space))?;
             }
         }
         Ok(())
     }
 
-    fn run(&mut self, placed: &Placed, ink: &Ink) -> Result<()> {
+    /// Draw the letters of a segment, with a space after them in PDFs if the text
+    /// goes on.
+    fn run(&mut self, placed: &Placed, ink: &Ink, space: bool) -> Result<()> {
         let text = placed.segment.visible();
         if text.is_empty() {
             return Ok(());
@@ -275,18 +341,29 @@ impl Painter<'_> {
         // Skia writes text as text to SVG, without any of these.
         let special = !font.features.is_empty() || !font.axes.is_empty() || font.scale != 1.;
         self.layered |= special;
-        let outlined = self.svg && special;
-        if let (Some((shape, start, end)), false) =
-            (&placed.segment.shape, stretches || placed.rtl || outlined)
+        let solid;
+        let paint = match ink {
+            Ink::Color(color) => {
+                solid = fill(*color);
+                &solid
+            }
+            Ink::Paint(paint) => paint,
+        };
+        if self.is_pdf() || (self.svg && special) {
+            let runs = self.runs(placed)?;
+            let is_outline = paint.style() != PaintStyle::Fill;
+            if is_outline && self.output == Output::Any && !self.svg {
+                draw(self.canvas, &runs, paint);
+            } else if is_outline || self.svg {
+                // The letters themselves follow, and should not be there twice.
+                self.canvas.draw_path(&pdf::outline(&runs), paint);
+            } else {
+                self.write(runs, text, space, placed.rtl, paint);
+            }
+            return Ok(());
+        }
+        if let (Some((shape, start, end)), false) = (&placed.segment.shape, stretches || placed.rtl)
         {
-            let solid;
-            let paint = match ink {
-                Ink::Color(color) => {
-                    solid = fill(*color);
-                    &solid
-                }
-                Ink::Paint(paint) => paint,
-            };
             let at = (placed.x, placed.top());
             if shape.paint(self.canvas, (*start, *end), at, paint) {
                 return Ok(());
@@ -300,32 +377,6 @@ impl Painter<'_> {
             font
         };
         let at = (placed.x + placed.hanging(), placed.top());
-        if outlined {
-            let solid;
-            let paint = match ink {
-                Ink::Color(color) => {
-                    solid = fill(*color);
-                    &solid
-                }
-                Ink::Paint(paint) => paint,
-            };
-            let mut run = self.fonts.build(font, text, placed.rtl, paint)?;
-            run.visit(|_, run| {
-                let Some(run) = run else { return };
-                let origin = run.origin();
-                let mut letters = PathBuilder::new();
-                for (glyph, position) in run.glyphs().iter().zip(run.positions()) {
-                    if let Some(path) = run.font().get_path(*glyph) {
-                        let (x, y) = (origin.x + position.x, origin.y + position.y);
-                        letters.add_path_with_transform(&path, &Matrix::translate((x, y)), None);
-                    }
-                }
-                let place = Matrix::scale_translate((font.scale, 1.), at);
-                let letters = letters.detach().make_transform(&place);
-                self.canvas.draw_path(&letters, paint);
-            });
-            return Ok(());
-        }
         match ink {
             Ink::Color(color) => {
                 let run = self.fonts.paragraph(font, text, placed.rtl, *color)?;
@@ -338,31 +389,47 @@ impl Painter<'_> {
                     self.canvas.restore();
                 }
             }
+            Ink::Paint(paint) if font.scale == 1. => {
+                let run = self.fonts.build(font, text, placed.rtl, paint)?;
+                run.paint(self.canvas, at);
+            }
             Ink::Paint(paint) => {
-                let mut run = self.fonts.build(font, text, placed.rtl, paint)?;
-                if font.scale == 1. {
-                    run.paint(self.canvas, at);
-                } else {
-                    // Scaling the canvas would distort outlines and gradients.
-                    run.visit(|_, run| {
-                        let Some(run) = run else { return };
-                        let mut face = run.font().clone();
-                        face.set_scale_x(font.scale);
-                        let origin = run.origin();
-                        let glyphs = run.positions().iter();
-                        let glyphs = glyphs.map(|p| Point::new(p.x * font.scale, p.y));
-                        self.canvas.draw_glyphs_at(
-                            run.glyphs(),
-                            glyphs.collect::<Vec<_>>().as_slice(),
-                            (at.0 + origin.x * font.scale, at.1 + origin.y),
-                            &face,
-                            paint,
-                        );
-                    });
-                }
+                // Scaling the canvas would distort outlines and gradients.
+                draw(self.canvas, &self.runs(placed)?, paint);
             }
         }
         Ok(())
+    }
+
+    /// The glyphs of a segment, where they are drawn.
+    fn runs(&mut self, placed: &Placed) -> Result<Vec<pdf::Run>> {
+        let segment = placed.segment;
+        let stretches = placed.stretch != 0. && segment.spaces() > 0;
+        if let (Some((shape, start, end)), false) = (&segment.shape, stretches || placed.rtl) {
+            let at = (placed.x, placed.top());
+            if let Some(runs) = shape.runs((*start, *end), at) {
+                return Ok(runs);
+            }
+        }
+        let font = segment.style.font.with(|font| {
+            if stretches {
+                font.word_spacing += placed.stretch;
+            }
+        });
+        let at = Point::new(placed.x + placed.hanging(), placed.top());
+        let runs = self.fonts.runs(&font, segment.visible(), placed.rtl)?;
+        let moved = |run: &pdf::Run| pdf::Run {
+            origin: at + run.origin,
+            ..run.clone()
+        };
+        Ok(runs.iter().map(moved).collect())
+    }
+}
+
+fn draw(canvas: &Canvas, runs: &[pdf::Run], paint: &Paint) {
+    for run in runs {
+        let positions = run.positions.as_slice();
+        canvas.draw_glyphs_at(&run.ids, positions, run.origin, &run.font, paint);
     }
 }
 

@@ -3,10 +3,44 @@
  * native addon implements it directly; `wasm.ts` adapts the WebAssembly build.
  */
 
+import type { Tag } from "../render/tags.ts";
+
 export interface NativeImage {
   readonly width: number;
   readonly height: number;
   dispose(): void;
+}
+
+/** What a picture is for. Keep in step with `Output` in `paint/pdf.rs`. */
+export const Output = {
+  /** PNG, JPEG, WebP or raw pixels. */
+  Image: 0,
+  /** Whatever a canvas can be exported as. */
+  Any: 1,
+  Pdf: 2,
+  TaggedPdf: 3,
+  /** The bands of a tagged PDF, which are not read out on every page. */
+  Header: 4,
+  Footer: 5,
+} as const;
+export type Output = (typeof Output)[keyof typeof Output];
+
+/** What `picturesToPdf` takes as JSON. */
+export interface NativePdfOptions {
+  title?: string;
+  author?: string;
+  subject?: string;
+  keywords?: string;
+  lang?: string;
+  /** Year, month, day, hour, minute, second and day of the week, in UTC. */
+  created?: number[];
+  modified?: number[];
+  /** 0 to 100 stores images without transparency as JPEG. */
+  quality?: number;
+  density?: number;
+  pdfA?: boolean;
+  bookmarks?: boolean;
+  tags?: Tag;
 }
 
 type ExportArgs = [
@@ -29,13 +63,13 @@ export interface NativeDocument {
   readonly height: number;
   /**
    * `page` holds the width, height and offset (x, y) of the canvas, then
-   * optionally the top and height of a band to clip to. `svg` says whether the
-   * picture may be exported as one, which can take a second recording.
+   * optionally the top and height of a band to clip to, and where the part starts
+   * and ends that is on no other page.
    */
   draw(
     page: number[],
     background?: string,
-    svg?: boolean,
+    output?: Output,
   ): Promise<NativePicture>;
   /** Offsets at which each page after the first begins. */
   breaks(pageHeight: number): Promise<number[]>;
@@ -89,17 +123,25 @@ export interface NativeEngine {
   pathBounds(source: string): number[];
   parseSvgPath(source: string): Float32Array | null;
   decodeImage(bytes: Uint8Array): NativeImage | null;
-  /** Draws an SVG at its own size, up to 8192 pixels a side. */
-  rasterizeSvg(markup: string): NativeImage;
+  /**
+   * Up to 8192 pixels a side. SVGs that would take too much work are refused.
+   */
+  decodeSvg(markup: string): NativeImage;
   record(
     commands: Float32Array,
     bounds: Float32Array,
     images: NativeImage[],
     pictures: NativePicture[],
   ): NativePicture;
-  picturesToPdf(pictures: NativePicture[], sizes: number[]): Uint8Array;
+  /** One page per picture. `options` is `NativePdfOptions` as JSON. */
+  picturesToPdf(
+    pictures: NativePicture[],
+    sizes: number[],
+    options?: string,
+  ): Uint8Array;
   picturesToPdfAsync(
     pictures: NativePicture[],
     sizes: number[],
+    options?: string,
   ): Promise<Uint8Array>;
 }

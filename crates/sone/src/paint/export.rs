@@ -1,8 +1,7 @@
 //! Encoding a recorded picture. Everything here is `Send`, so it can run on the
 //! libuv thread pool without blocking the event loop.
 use skia_safe::{
-    images, pdf, surfaces, AlphaType, ColorSpace, ColorType, Data, EncodedImageFormat, ImageInfo,
-    Rect,
+    images, surfaces, AlphaType, ColorSpace, ColorType, Data, EncodedImageFormat, ImageInfo, Rect,
 };
 
 use super::{svg, Drawing};
@@ -14,7 +13,6 @@ pub enum Format {
     Jpeg,
     Webp,
     Raw,
-    Pdf,
     Svg,
 }
 
@@ -25,7 +23,6 @@ impl Format {
             "jpg" | "jpeg" => Self::Jpeg,
             "webp" => Self::Webp,
             "raw" => Self::Raw,
-            "pdf" => Self::Pdf,
             "svg" => Self::Svg,
             other => return Err(format!("Unknown output format {other:?}.")),
         })
@@ -41,7 +38,6 @@ pub struct Page {
 
 pub fn export(page: &Page, format: Format, quality: u32, density: f32) -> Result<Vec<u8>> {
     match format {
-        Format::Pdf => return to_pdf(std::slice::from_ref(page)),
         Format::Svg => {
             let bounds = Rect::from_wh(page.width, page.height);
             let canvas = skia_safe::svg::Canvas::new(bounds, None);
@@ -202,21 +198,6 @@ fn encode_png(pixels: &[u8], width: u32, height: u32, opaque: bool) -> Result<Ve
             writer.finish()
         })
         .map_err(|error| format!("Failed to encode png: {error}"))?;
-    Ok(out)
-}
-
-pub fn to_pdf(pages: &[Page]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut document = pdf::new_document(&mut out, None);
-    for page in pages {
-        // Skia has no pages without a size. Images are at least a pixel as well.
-        let size = (page.width.max(1.), page.height.max(1.));
-        let mut open = document.begin_page(size, None);
-        open.canvas()
-            .draw_picture(&page.drawing.picture, None, None);
-        document = open.end_page();
-    }
-    document.close();
     Ok(out)
 }
 

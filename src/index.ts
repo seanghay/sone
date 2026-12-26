@@ -14,7 +14,11 @@
  * await Font.load("Inter", "/fonts/Inter-Regular.ttf");
  * const png = await sone(Column(Text("Hello"))).png();
  */
-export type { ExportOptions, OutputFormat } from "./canvas/canvas.ts";
+export type {
+  ExportOptions,
+  OutputFormat,
+  PdfOptions,
+} from "./canvas/canvas.ts";
 export { SoneCanvas } from "./canvas/canvas.ts";
 export { SoneImage } from "./canvas/image.ts";
 export { SonePath } from "./canvas/path.ts";

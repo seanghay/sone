@@ -26,7 +26,7 @@ export class SoneImage {
     if (looksLikeSvg(bytes)) {
       // `qrcode()` returns SVG, and it is a documented input to `Photo`.
       const markup = new TextDecoder().decode(bytes);
-      return new SoneImage(engine().rasterizeSvg(markup));
+      return new SoneImage(engine().decodeSvg(markup));
     }
 
     const decoded = engine().decodeImage(bytes);

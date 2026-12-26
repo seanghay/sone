@@ -5,7 +5,7 @@
 //! returns -1 on failure, with the message in that buffer.
 use std::{cell::RefCell, rc::Rc, slice};
 
-use skia_safe::{Data, Image};
+use skia_safe::Data;
 
 use crate::{
     css::{self, length::Length},
@@ -13,7 +13,8 @@ use crate::{
     error::Result,
     paint::{
         export::{self, Format, Page},
-        images,
+        images::{self, Graphic},
+        pdf::{to_pdf, Output},
         stream::{self, Resources},
         Drawing,
     },
@@ -59,7 +60,7 @@ struct State {
     fonts: Table<Shared>,
     /// With the fonts to draw them with, which may be deleted before them.
     documents: Table<(Shared, Document)>,
-    images: Table<Image>,
+    images: Table<Graphic>,
     pictures: Table<Drawing>,
     result: Vec<u8>,
 }
@@ -247,7 +248,7 @@ pub extern "C" fn sone_layout_height(document: u32) -> f32 {
 }
 
 /// `page` is described at `document::Page::new`. An empty background is none.
-/// `svg` is 1 if the picture may be exported as one.
+/// `output` is described at `Output`.
 #[no_mangle]
 pub unsafe extern "C" fn sone_draw(
     document: u32,
@@ -255,14 +256,15 @@ pub unsafe extern "C" fn sone_draw(
     page_count: usize,
     background: *const u8,
     background_count: usize,
-    svg: u32,
+    output: u32,
 ) -> u32 {
     with(|s| {
         let outcome = (|| {
             let background = Some(text(background, background_count)?).filter(|b| !b.is_empty());
             let page = document::Page::new(view(page, page_count))?;
             let (fonts, document) = s.documents.get(document)?;
-            let picture = document.draw(&mut fonts.borrow_mut(), &page, background, svg == 1)?;
+            let output = Output::new(output)?;
+            let picture = document.draw(&mut fonts.borrow_mut(), &page, background, output)?;
             Ok(s.pictures.insert(picture))
         })();
         s.handle(outcome)
@@ -322,17 +324,17 @@ pub unsafe extern "C" fn sone_image(bytes: *const u8, count: usize) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn sone_image_width(image: u32) -> i32 {
-    with(|s| s.images.get(image).map_or(0, |i| i.width()))
+    with(|s| s.images.get(image).map_or(0, |i| i.size().0))
 }
 
 #[no_mangle]
 pub extern "C" fn sone_image_height(image: u32) -> i32 {
-    with(|s| s.images.get(image).map_or(0, |i| i.height()))
+    with(|s| s.images.get(image).map_or(0, |i| i.size().1))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn sone_svg_image(markup: *const u8, count: usize) -> u32 {
-    let image = text(markup, count).and_then(images::rasterize_svg);
+    let image = text(markup, count).and_then(images::decode_svg);
     with(|s| {
         let outcome = image.map(|i| s.images.insert(i));
         s.handle(outcome)
@@ -356,7 +358,7 @@ pub unsafe extern "C" fn sone_record(
             let resources = Resources {
                 images: first
                     .iter()
-                    .map(|h| s.images.get(*h))
+                    .map(|h| s.images.get(*h)?.pixels())
                     .collect::<Result<_>>()?,
                 pictures: second
                     .iter()
@@ -397,16 +399,23 @@ pub unsafe extern "C" fn sone_export(
     })
 }
 
-/// One page per picture; `sizes` holds width and height pairs.
+/// One page per picture; `sizes` holds width and height pairs. `options` is
+/// JSON, or empty for none.
 #[no_mangle]
-pub unsafe extern "C" fn sone_pdf(pictures: *const u32, sizes: *const f32, count: usize) -> i32 {
+pub unsafe extern "C" fn sone_pdf(
+    pictures: *const u32,
+    sizes: *const f32,
+    count: usize,
+    options: *const u8,
+    options_count: usize,
+) -> i32 {
     with(|s| {
         let outcome = view(pictures, count)
             .iter()
             .zip(view(sizes, count * 2).chunks_exact(2))
             .map(|(picture, size)| page(s, *picture, size[0], size[1]))
             .collect::<Result<Vec<_>>>()
-            .and_then(|pages| export::to_pdf(&pages));
+            .and_then(|pages| to_pdf(&pages, text(options, options_count)?));
         s.length(outcome)
     })
 }

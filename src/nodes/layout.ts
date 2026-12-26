@@ -2,6 +2,7 @@
  * Properties every node has: size, spacing, position, borders and effects.
  */
 import type { colors } from "../css/colors.ts";
+import { checkLink } from "../css/link.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
 import type { Length, LengthPercentage } from "../css/units.ts";
 import type { BackgroundValue } from "./background.ts";
@@ -188,6 +189,12 @@ export interface LayoutProps {
   opacity?: number;
   /** Where a box inside `Text` is in its line. */
   verticalAlign?: "baseline" | "middle" | "top" | "bottom";
+  /** Where a click leads, in PDF and SVG. */
+  link?: string;
+  /** The name of this place, for links to it. */
+  anchor?: string;
+  /** What it shows, for people who cannot see it. */
+  alt?: string;
   zIndex?: number;
   blendMode?: BlendMode;
   isolate?: boolean;
@@ -404,6 +411,24 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    * @default "baseline"
    */
   verticalAlign(value: NonUndefined<LayoutProps["verticalAlign"]>): T;
+  /**
+   * Make the whole node a link, in PDF and SVG
+   * @param url `http:`, `https:`, `mailto:` or `tel:`, or `#` and the name of an
+   *   `.anchor()`
+   * @example Photo("logo.svg").link("https://example.com")
+   */
+  link(url: string): T;
+  /**
+   * Name this place, so that links can lead to it
+   * @example Text("Prices").anchor("prices") // Link("See prices", "#prices")
+   */
+  anchor(name: string): T;
+  /**
+   * Say what the node shows, for people who cannot see it. In tagged PDFs, the
+   * node becomes a figure with this text, and what is in it is left out. An empty
+   * text marks decoration.
+   */
+  alt(text: string): T;
   /**
    * Draw over siblings with a lower value and under those with a higher one.
    * It is 0 unless set. A node always stays with its parent.
@@ -853,6 +878,21 @@ export function layoutPropsBuilder<T>(
     },
     verticalAlign(value): T {
       props.verticalAlign = value;
+      return this as unknown as T;
+    },
+    link(url): T {
+      props.link = checkLink(url);
+      return this as unknown as T;
+    },
+    anchor(name): T {
+      if (typeof name !== "string" || name === "") {
+        throw new TypeError("An anchor needs a name.");
+      }
+      props.anchor = name;
+      return this as unknown as T;
+    },
+    alt(text): T {
+      props.alt = text;
       return this as unknown as T;
     },
     zIndex(value: number): T {

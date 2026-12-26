@@ -3,12 +3,13 @@
  * plain C interface: objects are integer handles, and bytes, strings and arrays
  * travel through its memory.
  */
-import type {
-  NativeDocument,
-  NativeEngine,
-  NativeFonts,
-  NativeImage,
-  NativePicture,
+import {
+  type NativeDocument,
+  type NativeEngine,
+  type NativeFonts,
+  type NativeImage,
+  type NativePicture,
+  Output,
 } from "./types.ts";
 
 /** What Emscripten's generated module provides. */
@@ -188,13 +189,13 @@ function adapt(m: WasmModule): NativeEngine {
     async draw(
       page: number[],
       background = "",
-      svg = false,
+      output: Output = Output.Image,
     ): Promise<NativePicture> {
       return withInputs(
         [new Float32Array(page), background],
         (area, color) =>
           new WasmPicture(
-            handle(m._sone_draw(this.handle, ...area, ...color, svg ? 1 : 0)),
+            handle(m._sone_draw(this.handle, ...area, ...color, output)),
           ),
       );
     }
@@ -243,10 +244,15 @@ function adapt(m: WasmModule): NativeEngine {
     }
   }
 
-  const picturesToPdf = (pictures: NativePicture[], sizes: number[]) =>
+  const picturesToPdf = (
+    pictures: NativePicture[],
+    sizes: number[],
+    options = "",
+  ) =>
     withInputs(
-      [handles(pictures), new Float32Array(sizes)],
-      ([list, count], [size]) => bytes(m._sone_pdf(list, size, count)),
+      [handles(pictures), new Float32Array(sizes), options],
+      ([list, count], [size], text) =>
+        bytes(m._sone_pdf(list, size, count, ...text)),
     );
 
   /** Null instead of an error for input that is merely unrecognised. */
@@ -277,7 +283,7 @@ function adapt(m: WasmModule): NativeEngine {
         const value = m._sone_image(...input);
         return value === 0 ? null : new WasmImage(value);
       }),
-    rasterizeSvg: (markup) =>
+    decodeSvg: (markup) =>
       withInputs(
         [markup],
         (text) => new WasmImage(handle(m._sone_svg_image(...text))),
@@ -299,7 +305,7 @@ function adapt(m: WasmModule): NativeEngine {
           ),
       ),
     picturesToPdf,
-    picturesToPdfAsync: async (pictures, sizes) =>
-      picturesToPdf(pictures, sizes),
+    picturesToPdfAsync: async (pictures, sizes, options) =>
+      picturesToPdf(pictures, sizes, options),
   };
 }

@@ -233,7 +233,7 @@ impl<'a> Reader<'a> {
 
 /// Native objects a stream refers to by index.
 pub struct Resources<'a> {
-    pub images: Vec<&'a Image>,
+    pub images: Vec<Image>,
     pub pictures: Vec<&'a Drawing>,
 }
 

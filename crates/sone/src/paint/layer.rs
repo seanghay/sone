@@ -4,8 +4,9 @@ use skia_safe::{color_filters, shaders, Color4f, ISize, Matrix, Paint, Rect};
 
 use super::{
     fill,
+    pdf::Output,
     svg::{self, Brush},
-    Painter, BLACK,
+    Painter, ALL, BLACK,
 };
 use crate::{
     css::{
@@ -288,8 +289,8 @@ impl Painter<'_> {
     fn tiles(&mut self, image: &Image, place: &Place, area: Rect, origin: Rect) -> Result<()> {
         let natural = match image {
             Image::Photo(photo) => self.image(photo).map(|image| {
-                let size = image.dimensions();
-                (size.width as f32, size.height as f32)
+                let (width, height) = image.size();
+                (width as f32, height as f32)
             }),
             _ => None,
         };
@@ -340,7 +341,8 @@ impl Painter<'_> {
         let tile = Rect::from_xywh(first.left, first.top, step.0, step.1);
         let (fonts, images) = (&mut *self.fonts, self.images);
         let drawn = svg::image(tile, 4., |canvas| {
-            Painter::new(canvas, fonts, images, false).tile(image, first, false)
+            let mut painter = Painter::new(canvas, fonts, images, Output::Image, false, ALL);
+            painter.tile(image, first, false)
         })?;
         self.layered = true;
         let Some(brush) = drawn.and_then(|i| svg::tiled(&i, tile)) else {

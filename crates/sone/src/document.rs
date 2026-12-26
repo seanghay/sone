@@ -1,7 +1,7 @@
 //! A parsed and laid out document, ready to draw as often as needed.
 use std::{cell::Cell, rc::Rc};
 
-use skia_safe::{ClipOp, Image, Rect};
+use skia_safe::{ClipOp, Rect};
 
 use crate::{
     css::color,
@@ -10,13 +10,17 @@ use crate::{
     layout::pages,
     layout::{Boxed, Context, Space},
     metadata::metadata,
-    paint::{record, Drawing, Painter},
+    paint::{
+        images::Graphic,
+        pdf::{begin, Output},
+        record, Drawing, Painter, ALL,
+    },
     text::fonts::{Faces, Fonts},
 };
 
 pub struct Document {
     root: Boxed,
-    images: Vec<Image>,
+    images: Vec<Graphic>,
     /// What it was laid out with. Its glyphs only make sense in these, even if
     /// fonts have come or gone since.
     faces: Faces,
@@ -31,20 +35,28 @@ pub struct Page {
     pub y: f32,
     /// Limit drawing to this vertical band: top and height.
     pub clip: Option<(f32, f32)>,
+    /// The part that belongs to this page alone, from top to bottom. Without a
+    /// clip, the start of the next page can show below it.
+    pub band: (f32, f32),
 }
 
 impl Page {
-    /// Width, height, x, y and optionally the band's top and height.
+    /// Width, height, x, y and optionally the top and height of `clip`, and then
+    /// `band`.
     pub fn new(values: &[f32]) -> Result<Self> {
-        let (&[width, height, x, y], band) = values.split_first_chunk().ok_or("Invalid page.")?;
+        let (&[width, height, x, y], rest) = values.split_first_chunk().ok_or("Invalid page.")?;
         Ok(Self {
             width,
             height,
             x,
             y,
-            clip: match band {
-                [top, height] => Some((*top, *height)),
+            clip: match rest {
+                [top, height, ..] => Some((*top, *height)),
                 _ => None,
+            },
+            band: match rest {
+                [_, _, from, to] => (*from, *to),
+                _ => ALL,
             },
         })
     }
@@ -54,7 +66,7 @@ impl Document {
     pub fn new(
         fonts: &mut Fonts,
         json: &str,
-        images: Vec<Image>,
+        images: Vec<Graphic>,
         width: Option<f32>,
         height: Option<f32>,
     ) -> Result<Self> {
@@ -72,13 +84,13 @@ impl Document {
         (self.root.width, self.root.height)
     }
 
-    /// Record a page. With `svg`, the drawing can also be exported as one.
+    /// Record a page.
     pub fn draw(
         &self,
         fonts: &mut Fonts,
         page: &Page,
         background: Option<&str>,
-        svg: bool,
+        output: Output,
     ) -> Result<Drawing> {
         let mut original;
         let fonts = if Rc::ptr_eq(fonts.faces(), &self.faces) {
@@ -91,6 +103,7 @@ impl Document {
         let layered = Cell::new(false);
         let mut version = |svg| {
             record(area, |canvas| {
+                begin(canvas, output);
                 if let Some(color) = background {
                     canvas.draw_rect(area, &skia_safe::Paint::new(color::parse(color)?, None));
                 }
@@ -99,14 +112,15 @@ impl Document {
                     canvas.clip_rect(band, ClipOp::Intersect, true);
                 }
                 canvas.translate((page.x, page.y));
-                let mut painter = Painter::new(canvas, fonts, &self.images, svg);
+                let mut painter = Painter::new(canvas, fonts, &self.images, output, svg, page.band);
                 let result = painter.document(&self.root);
                 layered.set(painter.layered);
                 result
             })
         };
         let picture = version(false)?;
-        let svg = (svg && layered.get()).then(|| version(true)).transpose()?;
+        let svg = output == Output::Any && layered.get();
+        let svg = svg.then(|| version(true)).transpose()?;
         Ok(Drawing { picture, svg })
     }
 

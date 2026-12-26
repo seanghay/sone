@@ -5,8 +5,10 @@ import {
   combineToPdfAsync,
   type ExportOptions,
   type OutputFormat,
+  type PdfOptions,
 } from "./canvas/canvas.ts";
 import type { FontRegistry } from "./engine/fonts.ts";
+import { Output } from "./engine/types.ts";
 import type { SoneNode } from "./nodes/index.ts";
 import { Renderer, type SoneRenderConfig, shared } from "./render/render.ts";
 import { type FontSource, loadFonts, wrap } from "./render/resources.ts";
@@ -17,7 +19,8 @@ function outputs(
   config?: SoneRenderConfig,
 ) {
   const encode = async (format: OutputFormat, options?: ExportOptions) => {
-    const canvas = await renderer.render(node, config, format === "svg");
+    const output = format === "svg" ? Output.Any : Output.Image;
+    const canvas = await renderer.render(node, config, output);
     try {
       return wrap(await canvas.toBufferAsync(format, options));
     } finally {
@@ -36,18 +39,19 @@ function outputs(
     /**
      * PDF document. With `pageHeight` set in config, produces one page per
      * canvas from `pages()`; text stays selectable with subsetted fonts.
+     * @example pdf({ title: "Report", lang: "en", bookmarks: true })
      */
-    pdf: async (options?: ExportOptions) => {
-      if (config?.pageHeight) {
-        const pages = await renderer.renderPages(node, config, false);
-        if (pages.length === 0) return wrap(new Uint8Array(0));
-        try {
-          return wrap(await combineToPdfAsync(pages));
-        } finally {
-          for (const page of pages) page.delete();
-        }
+    pdf: async (options: PdfOptions = {}) => {
+      const tagged = options.tagged || options.bookmarks;
+      const output = tagged ? Output.TaggedPdf : Output.Pdf;
+      const pages = config?.pageHeight
+        ? await renderer.renderPages(node, config, output)
+        : [await renderer.render(node, config, output)];
+      try {
+        return wrap(await combineToPdfAsync(pages, options));
+      } finally {
+        for (const page of pages) page.delete();
       }
-      return encode("pdf", options);
     },
     /** WebP image. */
     webp: (options?: ExportOptions) => encode("webp", options),

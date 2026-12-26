@@ -68,12 +68,19 @@ export function TableRow(
 export interface TableCellProps extends LayoutProps {
   colspan?: number;
   rowspan?: number;
+  /** What it is a header of, if it is one. */
+  header?: "column" | "row" | "both";
 }
 
 export interface TableCellPropsBuilder<T>
   extends LayoutPropsBuilder<T, TableCellProps> {
   colspan: (value: NonUndefined<TableCellProps["colspan"]>) => T;
   rowspan: (value: NonUndefined<TableCellProps["rowspan"]>) => T;
+  /**
+   * Say in tagged PDFs that it is the header of its column, unless told
+   * otherwise. It does not change how the cell looks.
+   */
+  header: (of?: NonUndefined<TableCellProps["header"]>) => T;
 }
 
 export interface TableCellNode extends TableCellPropsBuilder<TableCellNode> {
@@ -96,6 +103,10 @@ export function TableCell(...children: SoneNode[]): TableCellNode {
     },
     rowspan(value) {
       props.rowspan = value;
+      return this;
+    },
+    header(of = "column") {
+      props.header = of;
       return this;
     },
     props,

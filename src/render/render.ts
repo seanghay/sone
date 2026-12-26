@@ -8,12 +8,17 @@ import type { SoneImage } from "../canvas/image.ts";
 import { type AbsoluteLength, lengthOf } from "../css/units.ts";
 import { FontRegistry, GENERIC_FAMILIES } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
-import type { NativeDocument, NativePicture } from "../engine/types.ts";
+import {
+  type NativeDocument,
+  type NativePicture,
+  Output,
+} from "../engine/types.ts";
 import type { ColorValue, SoneNode } from "../nodes/index.ts";
 import { type CompiledNode, compile, findFonts } from "./compile.ts";
 import { createMetadata } from "./metadata.ts";
 import { loadImage } from "./resources.ts";
 import { type SerializedDocument, serialize } from "./serialize.ts";
+import { tagsOf } from "./tags.ts";
 
 export type { FontSource } from "./resources.ts";
 
@@ -77,6 +82,9 @@ export interface SoneRenderConfig {
   lastPageHeight?: "uniform" | "content";
 }
 
+/** Further than any document reaches. */
+const FAR = 1e9;
+
 /** A configured length in pixels. */
 const pixels = (value: AbsoluteLength | undefined): number | undefined =>
   value == null ? undefined : lengthOf(value);
@@ -131,16 +139,44 @@ async function layoutNode(
   return { document, root, source };
 }
 
+/** Make sure that links to places in the document lead somewhere. */
+function checkAnchors(content: Layout, bands: Layout[] = []): void {
+  const { anchors } = content.source;
+  for (const { source } of bands) {
+    for (const name of source.anchors) {
+      throw new Error(
+        `The anchor ${JSON.stringify(name)} is in a header or footer, which is on every page.`,
+      );
+    }
+  }
+  for (const { source } of [content, ...bands]) {
+    for (const name of source.targets) {
+      if (anchors.has(name)) continue;
+      throw new Error(
+        `There is a link to "#${name}", but nothing has .anchor(${JSON.stringify(name)}).`,
+      );
+    }
+  }
+}
+
+/** The tags of a document, if the output has any. */
+function tags({ root, source }: Layout, output: Output) {
+  return output === Output.TaggedPdf ? tagsOf(root, source.parts) : undefined;
+}
+
 async function drawWhole(
-  { document, source }: Layout,
+  layout: Layout,
   background: ColorValue | undefined,
-  svg: boolean,
+  output: Output,
 ) {
+  const { document, source } = layout;
+  checkAnchors(layout);
   const { width, height } = document;
   const page = [width, height, 0, 0];
-  const picture = await document.draw(page, background || undefined, svg);
+  const picture = await document.draw(page, background || undefined, output);
   const canvas = new SoneCanvas(width, height);
   canvas.add(picture, source.missing);
+  canvas.tags = tags(layout, output);
   return canvas;
 }
 
@@ -163,15 +199,15 @@ function parseMargin(margin: SoneRenderConfig["margin"]) {
 export class Renderer {
   readonly fonts = new FontRegistry();
 
-  /** `svg` says whether the canvas may be exported as one. */
+  /** `output` says what the canvas may be exported as. */
   async render(
     node: SoneNode,
     config?: SoneRenderConfig,
-    svg = true,
+    output: Output = Output.Any,
   ): Promise<SoneCanvas> {
     const layout = await layoutNode(this.fonts, node, config);
     try {
-      return await drawWhole(layout, config?.background, svg);
+      return await drawWhole(layout, config?.background, output);
     } finally {
       layout.document.dispose();
     }
@@ -181,7 +217,7 @@ export class Renderer {
     const layout = await layoutNode(this.fonts, node, config);
     const { document, root, source } = layout;
     try {
-      const canvas = await drawWhole(layout, config?.background, true);
+      const canvas = await drawWhole(layout, config?.background, Output.Any);
       return { canvas, metadata: await createMetadata(document, root, source) };
     } finally {
       document.dispose();
@@ -191,25 +227,21 @@ export class Renderer {
   async renderPages(
     node: SoneNode,
     config?: SoneRenderConfig,
-    svg = true,
+    output: Output = Output.Any,
   ): Promise<SoneCanvas[]> {
     await ready();
     const missing: Missing = {};
     const margin = parseMargin(config?.margin);
     const configured = pixels(config?.width);
-    const documents: NativeDocument[] = [];
+    const layouts: Layout[] = [];
     const layout = async (
       target: SoneNode,
       targetConfig: SoneRenderConfig | undefined,
     ) => {
-      const { document, source } = await layoutNode(
-        this.fonts,
-        target,
-        targetConfig,
-      );
-      documents.push(document);
-      Object.assign(missing, source.missing);
-      return document;
+      const result = await layoutNode(this.fonts, target, targetConfig);
+      layouts.push(result);
+      Object.assign(missing, result.source.missing);
+      return result.document;
     };
 
     try {
@@ -254,6 +286,10 @@ export class Renderer {
         const info = { pageNumber: i + 1, totalPages: starts.length };
         bands.push([await header.page(info), await footer.page(info)]);
       }
+      const [body, ...others] = layouts;
+      checkAnchors(body, others);
+      const isTagged = output === Output.TaggedPdf;
+      const contentTags = tags(body, output);
 
       const drawPage = async (start: number, i: number) => {
         const used = (starts[i + 1] ?? content.height) - start;
@@ -269,28 +305,34 @@ export class Renderer {
             [
               ...[width, height, margin.left, top - start],
               ...(hasBands ? [top, used] : [0, height]),
+              // Whatever sticks out at either end is on no other page.
+              i === 0 ? -FAR : top,
+              isLast ? FAR : top + used,
             ],
             config?.background || undefined,
-            svg,
+            output,
           ),
         ];
         if (above != null) {
           const area = [0, 0, 0, header.height];
-          layers.push(above.draw([width, height, ...area], undefined, svg));
+          const use = isTagged ? Output.Header : output;
+          layers.push(above.draw([width, height, ...area], undefined, use));
         }
         if (below != null) {
           const area = [0, footerTop, footerTop, footer.height];
-          layers.push(below.draw([width, height, ...area], undefined, svg));
+          const use = isTagged ? Output.Footer : output;
+          layers.push(below.draw([width, height, ...area], undefined, use));
         }
         const canvas = new SoneCanvas(width, height);
         for (const layer of await Promise.all(layers)) {
           canvas.add(layer, missing);
         }
+        canvas.tags = contentTags;
         return canvas;
       };
       return await Promise.all(starts.map(drawPage));
     } finally {
-      for (const document of documents) document.dispose();
+      for (const { document } of layouts) document.dispose();
     }
   }
 }

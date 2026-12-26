@@ -7,6 +7,7 @@ import type { SoneImage } from "../canvas/image.ts";
 import type { NativeImage } from "../engine/types.ts";
 import type { SpanNode, SpanProps } from "../nodes/index.ts";
 import { type CompiledNode, DEFAULT_TEXT_PROPS } from "./compile.ts";
+import { PARTS, type TextPart } from "./tags.ts";
 
 export interface SerializedDocument {
   json: string;
@@ -18,6 +19,11 @@ export interface SerializedDocument {
   spans: Map<SpanNode, number>;
   /** What some formats have no equivalent for. */
   missing: Missing;
+  /** Places in the document, and those that links lead to. */
+  anchors: Set<string>;
+  targets: Set<string>;
+  /** For text nodes with links, what each child is part of. */
+  parts: Map<CompiledNode, Array<TextPart | undefined>>;
 }
 
 /** Props that are written separately or that the engine has no use for. */
@@ -81,12 +87,54 @@ export function serialize(root: CompiledNode): SerializedDocument {
     return index;
   };
 
-  const child = (item: CompiledNode | SpanNode | string): string => {
-    if (typeof item === "string") return JSON.stringify(item);
+  const anchors = new Set<string>();
+  const targets = new Set<string>();
+  const parts: SerializedDocument["parts"] = new Map();
+  let partId = PARTS;
+
+  /** Number the links in a text node, so they can be told apart. */
+  const partsOf = (node: CompiledNode) => {
+    const isLink = (child: CompiledNode["children"][number]) =>
+      typeof child === "object" &&
+      child.type === "span" &&
+      child.props.link != null;
+    if (node.type !== "text" || !node.children.some(isLink)) return;
+    const isHeading = node.props.heading != null;
+    let plain: TextPart | undefined;
+    const list = node.children.map((child): TextPart | undefined => {
+      if (isLink(child)) {
+        plain = undefined;
+        return { id: partId++, link: true };
+      }
+      if (typeof child === "object" && child.type !== "span") {
+        plain = undefined;
+        return undefined;
+      }
+      // Skia puts the text of a bookmark before that of the links in it, unless
+      // the text has a tag of its own as well.
+      if (isHeading) plain ??= { id: partId++, link: false };
+      return plain;
+    });
+    parts.set(node, list);
+    return list;
+  };
+
+  const child = (
+    item: CompiledNode | SpanNode | string,
+    part?: TextPart,
+  ): string => {
+    const id = part == null ? "" : `,${part.id}`;
+    if (typeof item === "string") {
+      const text = JSON.stringify(item);
+      return part == null ? text : `[null,${text}${id}]`;
+    }
     if (item.type === "span") {
       const index = style(item.props);
       spans.set(item, index);
-      return `[${index},${JSON.stringify(item.children)}]`;
+      if (item.props.link?.startsWith("#")) {
+        targets.add(item.props.link.slice(1));
+      }
+      return `[${index},${JSON.stringify(item.children)}${id}]`;
     }
     return node(item as CompiledNode);
   };
@@ -104,8 +152,16 @@ export function serialize(root: CompiledNode): SerializedDocument {
   };
 
   const missing: Missing = {};
-  const node = ({ id, type, props, children }: CompiledNode): string => {
-    const { image, background, clipImage, mask } = props;
+  const node = (compiled: CompiledNode): string => {
+    const { id, type, props, children } = compiled;
+    const { image, background, clipImage, mask, anchor, link } = props;
+    if (link?.startsWith("#")) targets.add(link.slice(1));
+    if (anchor != null) {
+      if (anchors.has(anchor)) {
+        throw new Error(`Two nodes have .anchor(${JSON.stringify(anchor)}).`);
+      }
+      anchors.add(anchor);
+    }
     if (props.backdropFilter != null) {
       missing.pdf = missing.svg = ".backdropFilter()";
     }
@@ -123,10 +179,21 @@ export function serialize(root: CompiledNode): SerializedDocument {
     if (clipImage != null) add("clipImage", node(clipImage));
     if (Array.isArray(background)) add("background", layers(background));
     if (Array.isArray(mask)) add("mask", layers(mask));
-    return `{"id":${id},"type":"${type}","props":${json},"children":[${children.map(child)}]}`;
+    const own = partsOf(compiled);
+    const list = children.map((item, index) => child(item, own?.[index]));
+    return `{"id":${id},"type":"${type}","props":${json},"children":[${list}]}`;
   };
 
   const tree = node(root);
   const json = `{"styles":[${[...styleIndexes.keys()]}],"root":${tree}}`;
-  return { json: replaceLoneSurrogates(json), images, styles, spans, missing };
+  return {
+    json: replaceLoneSurrogates(json),
+    images,
+    styles,
+    spans,
+    missing,
+    anchors,
+    targets,
+    parts,
+  };
 }

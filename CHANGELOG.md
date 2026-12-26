@@ -26,6 +26,10 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.underlineStyle()`, `.overlineStyle()` and `.lineThroughStyle()` for `double`, `dotted`, `dashed` and `wavy` lines, and `.underlineOffset()`.
 - `.fontFeature("ss01")` turns on OpenType features, with `.tabularNums()`, `.smallCaps()` and `.fractions()` for the usual ones.
 - `.textTransform()` for uppercase, lowercase and capitalized text, and `.superscript()` and `.subscript()`.
+- `.pdf()` takes a `title`, `author`, `subject`, `keywords`, `lang` and dates, `quality` to store photos as JPEG, and `density` for shadows and blurs, which PDF needs as pixels. This works with one page or several.
+- Links in PDF and SVG: `Text("Read ", Link("the docs", "https://example.com"))`, and `.link()` on any node. They lead to web pages, mail addresses, telephone numbers, or `"#name"` for a node with `.anchor("name")`.
+- `.pdf({ tagged: true })` says what is a heading, paragraph, list, table or image, for screen readers. Texts with `.heading(1)` to `.heading(6)` are headings, table cells with `.header()` are headers, and `.alt("…")` describes images and drawings. `.pdf({ bookmarks: true })` also lists the headings as bookmarks.
+- `.pdf({ pdfA: true })` writes PDF/A-2b, for archives.
 - `Path().trim()`, `.roundCorners()` and `.roughen()`.
 - `transform` in metadata, for nodes that are drawn through one.
 - `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.
@@ -50,6 +54,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** filters are applied before transforms, as in CSS, so `.scale()` also scales a blur or a shadow.
 - **Breaking:** `toYoloDataset()` and `toCocoDataset()` give the boxes that nodes have after `.rotate()`, `.scale()` and other transforms.
 - **Breaking:** `.underline(2)`, `.overline(2)` and `.lineThrough(2)` are 2 pixels thick. The number used to be ignored. Without one, the line still depends on the font size.
+- **Breaking:** an SVG in a `Photo` or a background is drawn as shapes, so it is sharp at any size, in PDFs too. Very complex ones, those with `.imageRendering("pixelated")`, and all in `.svg()` files are still pixels.
 - Layout, drawing and encoding run off the main thread in Node.js, so rendering a long document no longer holds up a server.
 - PNG images with up to 256 colors are written with a palette, and opaque ones without an alpha channel. The pixels are the same, and the files are often much smaller.
 
@@ -65,10 +70,13 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.pdf()` of something without a width or a height no longer ends the process.
 - Highlights no longer cover the underline of the text next to them.
 - Spaces between right-to-left spans are where they belong, instead of on the wrong side of a word.
+- Text copied from a PDF is complete. Ligatures such as "ffi", many Khmer and Arabic letters, small caps and the spaces between lines used to be missing.
 - Condensed text and custom font axes show in SVG files, as outlines.
 - SVG files show opacity, filters, shadows and photos in the shape of text. They used to leave them out.
 - `toYoloDataset()` and `toCocoDataset()` no longer count every `Span` as a class of its own, which shifted the class numbers.
 
 ### Security
 
-- The size of a rasterized SVG is capped at 8192 pixels a side, so that a small file cannot use up all memory.
+- The size of an SVG is capped at 8192 pixels a side, so that a small file cannot use up all memory.
+- SVGs that are nested deeper than 200 levels, or whose elements refer to each other so often that a small file would draw millions of shapes, are refused. They could end the process or keep it busy for minutes.
+- The WebAssembly engine has a larger stack, and running out of it is an error instead of damaging other data.

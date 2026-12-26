@@ -31,7 +31,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 - **Layout you already know:** flexbox, CSS grid, tables and lists
 - **Rich text:** mixed styles, justification, balanced wrapping, tab stops, rotation, gradients and shadows
 - **Every script:** right-to-left text, and line breaking for languages without spaces, such as Khmer
-- **Multi-page PDF:** automatic page breaks, repeating headers and footers, selectable text
+- **Multi-page PDF:** automatic page breaks, repeating headers and footers, selectable text, links, bookmarks, tags for screen readers, and PDF/A
 - **Graphics:** photos, SVG paths, clipping, filters, smooth corners, QR codes
 - **Syntax highlighting** with [Shiki](https://shiki.style), through `sone/shiki`
 - **Layout metadata:** the position of every node and word, with YOLO and COCO dataset export
@@ -101,6 +101,19 @@ await sone(report, {
   pageHeight: 1056,
   footer: ({ pageNumber, totalPages }) => Text(`${pageNumber} / ${totalPages}`),
 }).pdf();
+```
+
+**PDF.** Links work in PDF and SVG. Headings can become bookmarks, and tags tell screen readers what each part is.
+
+```javascript
+const report = Column(
+  Text("Annual report").heading(1),
+  Text("See ", Link("the prices", "#prices"), " or ", Link("our site", "https://example.com")),
+  Photo("chart.png").alt("Sales doubled in 2026"),
+  Text("Prices").heading(2).anchor("prices"),
+);
+
+await sone(report).pdf({ title: "Annual report", lang: "en", bookmarks: true });
 ```
 
 **Metadata.** `canvasWithMetadata()` also tells you where every node and piece of text ended up. It is plain JSON, kept small by using lists. `toYoloDataset()` and `toCocoDataset()` turn it into training data.

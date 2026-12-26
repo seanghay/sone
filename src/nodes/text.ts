@@ -2,6 +2,7 @@
  * Text, spans and inherited text properties.
  */
 import type { GradientNode } from "../css/gradient.ts";
+import { checkLink } from "../css/link.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
 import type { Length, LengthPercentage } from "../css/units.ts";
 import type { SoneNode } from "./index.ts";
@@ -90,6 +91,9 @@ export interface SpanProps {
 
   /** background highlight */
   highlightColor?: ColorValue | null;
+
+  /** Where a click leads, in PDF and SVG. */
+  link?: string;
 }
 
 /**
@@ -151,6 +155,9 @@ export interface TextProps extends SpanProps, LayoutProps {
 
   /** image to display through text letterforms (clip-image effect) */
   clipImage?: PhotoNode;
+
+  /** Level of a heading, 1 being the title. */
+  heading?: 1 | 2 | 3 | 4 | 5 | 6;
 }
 
 export type RequiredNonNullValues<T> = {
@@ -168,6 +175,8 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "fontVariations"
     | "fontFeatures"
     | "underlineOffset"
+    | "link"
+    | "heading"
   >
 > &
   Pick<
@@ -179,6 +188,8 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "fontVariations"
     | "fontFeatures"
     | "underlineOffset"
+    | "link"
+    | "heading"
   >;
 
 export interface SpanPropsBuilder<T> {
@@ -247,6 +258,12 @@ export interface SpanNode extends SpanPropsBuilder<SpanNode> {
   type: "span";
   /** the text content */
   children: string;
+  /**
+   * Make it a link, in PDF and SVG
+   * @param url `http:`, `https:`, `mailto:` or `tel:`, or `#` and the name of an
+   *   `.anchor()`
+   */
+  link(url: string): SpanNode;
 }
 
 export interface TextPropsBuilder<T>
@@ -285,6 +302,12 @@ export interface TextPropsBuilder<T>
   clipImage(value: PhotoNode): T;
   baseDir(value: NonUndefined<TextProps["baseDir"]>): T;
   textWrap(value: NonUndefined<TextProps["textWrap"]>): T;
+  /**
+   * Make it a heading in tagged PDFs and their bookmarks. It does not change how
+   * the text looks.
+   * @param level 1 for the title, up to 6
+   */
+  heading(level: NonUndefined<TextProps["heading"]>): T;
 }
 
 /** A box among text, placed as if it were a letter. */
@@ -557,6 +580,13 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
       props.textWrap = value;
       return this as unknown as T;
     },
+    heading(level): T {
+      if (![1, 2, 3, 4, 5, 6].includes(level)) {
+        throw new RangeError(`Headings have a level of 1 to 6, not ${level}.`);
+      }
+      props.heading = level;
+      return this as unknown as T;
+    },
     props,
   };
 }
@@ -567,11 +597,27 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
  * @example Span("Hello").color("red").size(16)
  */
 export function Span(children: string): SpanNode {
+  const props: SpanProps = {};
   return {
     type: "span",
     children,
-    ...spanPropsBuilder(),
+    ...spanPropsBuilder<SpanNode>(props),
+    link(url) {
+      props.link = checkLink(url);
+      return this;
+    },
   };
+}
+
+/**
+ * Text that leads somewhere, in PDF and SVG. It looks like the text around it.
+ * @param text - what to click on
+ * @param url - `http:`, `https:`, `mailto:` or `tel:`, or `#` and the name of an
+ *   `.anchor()`
+ * @example Text("Read ", Link("the docs", "https://example.com").underline())
+ */
+export function Link(text: string, url: string): SpanNode {
+  return Span(text).link(url);
 }
 
 function textDefaultPropsBuilder<T>(

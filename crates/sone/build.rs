@@ -48,6 +48,10 @@ fn main() {
         "-sENVIRONMENT=web,worker",
         "-sALLOW_MEMORY_GROWTH=1",
         "-sMAXIMUM_MEMORY=4GB",
+        // The default of 64 KB is not much for a tree of nodes. It comes first in
+        // memory, as running out of it then stops instead of overwriting data.
+        "-sSTACK_SIZE=1MB",
+        "-Wl,--stack-first",
         "-sFILESYSTEM=0",
         "-sINVOKE_RUN=0",
         "-sEXPORT_NAME=createSone",
