@@ -44,6 +44,13 @@ impl<T> Table<T> {
             .ok_or_else(|| "This object has been deleted.".into())
     }
 
+    fn get_mut(&mut self, handle: u32) -> Result<&mut T> {
+        (handle as usize)
+            .checked_sub(1)
+            .and_then(|index| self.0.get_mut(index)?.as_mut())
+            .ok_or_else(|| "This object has been deleted.".into())
+    }
+
     fn remove(&mut self, handle: u32) {
         if let Some(slot) = (handle as usize)
             .checked_sub(1)
@@ -271,14 +278,13 @@ pub unsafe extern "C" fn sone_draw(
     })
 }
 
-/// Where each page after the first begins, and where the last one ends.
+/// Divide a document into pages: where each one after the first begins, and where
+/// the last one ends.
 #[no_mangle]
 pub extern "C" fn sone_breaks(document: u32, page_height: f32) -> i32 {
     with(|s| {
-        let breaks = s
-            .documents
-            .get(document)
-            .map(|(_, d)| d.breaks(page_height));
+        let document = s.documents.get_mut(document);
+        let breaks = document.and_then(|(fonts, d)| d.breaks(&mut fonts.borrow_mut(), page_height));
         s.length(breaks.map(|b| floats(&b)))
     })
 }

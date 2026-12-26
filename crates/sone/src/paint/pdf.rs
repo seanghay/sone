@@ -162,11 +162,13 @@ impl Painter<'_> {
         }
     }
 
-    /// Draw a node with what links and tags it needs.
+    /// Draw a node with what links and tags it needs. In columns, `area` can be
+    /// only a part of the `whole` box.
     pub fn annotated(
         &mut self,
         node: &Node,
         area: Rect,
+        whole: Rect,
         draw: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<()> {
         if self.output == Output::Image {
@@ -177,12 +179,13 @@ impl Painter<'_> {
             self.canvas.save();
             let transform = node.effects.as_ref().and_then(|e| e.transform.as_ref());
             if let Some(transform) = transform {
-                self.canvas.concat(&transform.matrix(area));
+                self.canvas.concat(&transform.matrix(whole));
             }
             self.link(area, link, LINK + tag_of(node));
             self.canvas.restore();
         }
-        let Some(name) = &node.anchor else {
+        // There is only one place to go to, which is where it begins.
+        let Some(name) = node.anchor.as_ref().filter(|_| area.top <= whole.top) else {
             return self.tagged(node, area, draw);
         };
         if self.svg {

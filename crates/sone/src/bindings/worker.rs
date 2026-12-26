@@ -33,8 +33,8 @@ impl Studio {
     }
 
     /// A document, and the fonts to draw it with.
-    pub fn open(&mut self, id: u32) -> Result<(&Document, &mut Fonts)> {
-        let document = self.documents.get(&id);
+    pub fn open(&mut self, id: u32) -> Result<(&mut Document, &mut Fonts)> {
+        let document = self.documents.get_mut(&id);
         let document = document.ok_or("This object has been deleted.")?;
         Ok((document, &mut self.fonts))
     }

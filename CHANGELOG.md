@@ -33,7 +33,8 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - Grids have the tracks of CSS: `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `min-content`, `max-content`, `fit-content()` and percentages, as in `.columns("repeat(auto-fill, minmax(120px, 1fr))")`.
 - `.areas("head head", "side main")` names the cells of a grid, and `.gridArea("main")` puts a node there. `.autoFlow()` fills columns first, or goes back to fill gaps with `dense`.
 - `.justifyItems()`, `.justifySelf()`, `.alignItems()` and `.alignSelf()` align nodes in their cells, `.justifyContent()` and `.alignContent()` the grid itself. `start` and `end` work wherever `flex-start` and `flex-end` do.
-- Pages break between the rows of a grid, not through them.
+- Pages break between the rows of a grid or a table, not through them.
+- `Column(…).columnCount(2)` sets its content in columns, as in a newspaper. Text and boxes go on in the next column, and each page is filled before the next. `.columnFill("auto")` fills columns to the end instead of making them about as high as each other.
 - `Path().trim()`, `.roundCorners()` and `.roughen()`.
 - `transform` in metadata, for nodes that are drawn through one.
 - `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.

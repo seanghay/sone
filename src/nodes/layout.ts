@@ -146,7 +146,7 @@ export interface LayoutProps {
   minHeight?: LengthPercentage;
   minWidth?: LengthPercentage;
   overflow?: "visible" | "hidden" | "scroll";
-  /** Page breaking hint — only meaningful when pageHeight is set in render config */
+  /** Page breaking hint — only meaningful with a pageHeight or in columns */
   pageBreak?: "before" | "after" | "avoid";
   padding?: LengthPercentage;
   paddingBottom?: LengthPercentage;
@@ -388,9 +388,11 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   inset(value: NonUndefined<LayoutProps["inset"]>): T;
   overflow(value: NonUndefined<LayoutProps["overflow"]>): T;
   /**
-   * Start a page `before` or `after` this, or `avoid` splitting it over two.
-   * Lines, photos, boxes without children and rows of a grid are never split,
-   * unless they are higher than a page.
+   * Start a page `before` or `after` this, or `avoid` splitting it over two. In
+   * a box with `.columnCount()`, this is about columns instead.
+   *
+   * Lines, photos, boxes without children and rows of a grid or a table are
+   * never split, unless they are higher than a page.
    */
   pageBreak(value: NonUndefined<LayoutProps["pageBreak"]>): T;
 

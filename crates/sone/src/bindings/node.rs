@@ -216,11 +216,15 @@ impl NativeDocument {
         })
     }
 
-    /// Where each page after the first begins, and where the last one ends.
+    /// Divide it into pages: where each one after the first begins, and where the
+    /// last one ends.
     #[napi(ts_return_type = "Promise<number[]>")]
     pub fn breaks<'env>(&self, env: &'env Env, page_height: f64) -> Result<Object<'env>> {
         let id = self.id;
-        let job = move |studio: &mut Studio| Ok(studio.open(id)?.0.breaks(page_height as f32));
+        let job = move |studio: &mut Studio| {
+            let (document, fonts) = studio.open(id)?;
+            document.breaks(fonts, page_height as f32)
+        };
         promise(env, &self.worker, job, |breaks| {
             breaks.into_iter().map(f64::from).collect::<Vec<_>>()
         })

@@ -50,10 +50,34 @@ export interface RowNode extends LayoutPropsBuilder<RowNode> {
   children: SoneNode[];
 }
 
+export interface ColumnProps extends LayoutProps {
+  columnCount?: number;
+  columnFill?: "balance" | "auto";
+}
+
+export interface ColumnPropsBuilder<T>
+  extends LayoutPropsBuilder<T, ColumnProps> {
+  /**
+   * Divide the content over columns of equal width, as in a newspaper. Text and
+   * boxes can go on in the next column, and on the next page.
+   *
+   * `.columnGap()` is the space between columns, and `.rowGap()` that between
+   * the children in one. `.pageBreak("before")` and `"after"` start a new column
+   * here, and `"avoid"` keeps a child in one column.
+   * @example Column(Text(article)).columnCount(2).columnGap(24)
+   */
+  columnCount(value: number): T;
+  /**
+   * `"balance"`, the default, makes the columns about as high as each other.
+   * `"auto"` fills one after the other, which takes a height or pages to do.
+   */
+  columnFill(value: NonUndefined<ColumnProps["columnFill"]>): T;
+}
+
 /**
  * Vertical layout container (flexDirection: column)
  */
-export interface ColumnNode extends LayoutPropsBuilder<ColumnNode> {
+export interface ColumnNode extends ColumnPropsBuilder<ColumnNode> {
   id: number;
   type: "column";
   children: SoneNode[];
@@ -109,11 +133,25 @@ export interface GridNode extends GridPropsBuilder<GridNode> {
  * @example Column(Text("Top"), Text("Bottom")).gap(10)
  */
 export function Column(...children: SoneNode[]): ColumnNode {
+  const props: ColumnProps = {};
   return {
     id: -1,
     type: "column",
     children,
-    ...layoutPropsBuilder(),
+    ...layoutPropsBuilder(props),
+    columnCount(value) {
+      if (!Number.isInteger(value) || value < 1 || value > 1000) {
+        throw new Error(
+          `.columnCount() takes a whole number from 1 to 1000, not ${value}.`,
+        );
+      }
+      props.columnCount = value;
+      return this;
+    },
+    columnFill(value) {
+      props.columnFill = value;
+      return this;
+    },
   };
 }
 

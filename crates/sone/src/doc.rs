@@ -665,6 +665,66 @@ pub struct Text {
     pub clip_image: Option<Box<Node>>,
 }
 
+/// Columns that the children fill one after the other.
+pub struct Columns {
+    pub count: usize,
+    /// Whether they are all about as high, rather than full.
+    pub balanced: bool,
+    /// A column with the children in it.
+    pub strip: Rc<Node>,
+}
+
+impl Columns {
+    fn new(props: &Props, children: &mut Vec<Rc<Node>>) -> Result<Option<Self>> {
+        let Some(count) = props.get("columnCount") else {
+            return Ok(None);
+        };
+        let count = number(count).filter(|n| (1f32..=1000.).contains(n) && n.fract() == 0.);
+        let count = count.ok_or("Invalid columnCount.")? as usize;
+        let balanced = match props.str("columnFill") {
+            None | Some("balance") => true,
+            Some("auto") => false,
+            Some(text) => return Err(format!("Invalid columnFill {text:?}.")),
+        };
+        if count == 1 || props.str("display") == Some("contents") {
+            return Ok(None);
+        }
+        // Those with a place of their own are not part of the columns.
+        let absolute = |node: &Rc<Node>| node.props.str("position") == Some("absolute");
+        let (absolute, flow) = std::mem::take(children).into_iter().partition(absolute);
+        *children = absolute;
+        let mut own = Map::new();
+        for key in ["alignItems", "gap", "rowGap"] {
+            if let Some(value) = props.get(key) {
+                own.insert(key.into(), value.clone());
+            }
+        }
+        let strip = Node {
+            id: 0,
+            kind: Kind::Column,
+            props: Props(own),
+            children: flow,
+            text: None,
+            columns: None,
+            background: Vec::new(),
+            shadows: Vec::new(),
+            border: Look::new(&Props(Map::new()))?,
+            clip: None,
+            effects: None,
+            z_index: 0.,
+            blends: false,
+            link: None,
+            anchor: None,
+            alt: None,
+        };
+        Ok(Some(Self {
+            count,
+            balanced,
+            strip: Rc::new(strip),
+        }))
+    }
+}
+
 pub struct Node {
     /// Lets `src/render/render.ts` match metadata to its own nodes.
     pub id: u32,
@@ -672,6 +732,7 @@ pub struct Node {
     pub props: Props,
     pub children: Vec<Rc<Node>>,
     pub text: Option<Text>,
+    pub columns: Option<Columns>,
     /// From the bottom one to the top one.
     pub background: Vec<Layer>,
     pub shadows: Vec<Shadow>,
@@ -759,6 +820,7 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
         None
     };
 
+    let columns = Columns::new(&props, &mut nodes)?;
     Ok(Node {
         id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
         kind,
@@ -771,6 +833,7 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
         props,
         children: nodes,
         text,
+        columns,
         background,
         clip,
         effects,

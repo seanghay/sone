@@ -30,7 +30,7 @@ use crate::{
     doc::{Kind, Node, Props},
     error::Result,
     layout::table::Table,
-    layout::Boxed,
+    layout::{Boxed, Slice},
     paint::{
         border::{Border, Line, Look},
         gradient::Gradient,
@@ -192,8 +192,54 @@ impl Painter<'_> {
 
     fn node(&mut self, item: &Boxed, x: f32, y: f32) -> Result<()> {
         let area = Rect::from_xywh(x, y, item.width, item.height);
-        self.annotated(&item.node, area, |p| {
-            p.group(&item.node, area, |p| p.content(item, area))
+        let whole = item.slice.as_ref().map_or(area, |slice| slice.area(area));
+        self.annotated(&item.node, area, whole, |p| {
+            p.group(&item.node, whole, |p| match &item.slice {
+                Some(slice) => p.part(item, slice, area, whole),
+                None => p.content(item, area),
+            })
+        })
+    }
+
+    /// Draw part of a box that goes on in another column. Its background and
+    /// border are those of the whole box, but end where it was cut.
+    fn part(&mut self, item: &Boxed, slice: &Slice, area: Rect, whole: Rect) -> Result<()> {
+        const FAR: f32 = 1e5;
+        // Shadows reach out of the box where it was not cut.
+        let above = if slice.before > 0. { 0. } else { FAR };
+        let below = if slice.goes_on { 0. } else { FAR };
+        let band = Rect::new(
+            whole.left - FAR,
+            area.top - above,
+            whole.right + FAR,
+            area.bottom + below,
+        );
+        let cut = |p: &mut Self, draw: &mut dyn FnMut(&mut Self) -> Result<()>| {
+            p.scoped(|p| {
+                p.canvas.clip_rect(band, ClipOp::Intersect, true);
+                draw(p)
+            })
+        };
+        let (node, all) = (&*item.node, &*slice.whole);
+        if all.text.is_some() || (node.kind.is_leaf() && node.text.is_none()) {
+            return cut(self, &mut |p| p.content(all, whole));
+        }
+        cut(self, &mut |p| p.decorate(all, whole))?;
+        if let (Some(text), Some(layout)) = (&node.text, &item.text) {
+            self.text(item, text, layout, area)?;
+        }
+        self.scoped(|p| {
+            if let (Kind::ClipGroup, Some(clip)) = (node.kind, &node.clip) {
+                p.clip(&clip.path((all.width, all.height)), whole, true);
+            }
+            p.children(item, area)
+        })?;
+        cut(self, &mut |p| {
+            if let Some(table) = &all.table {
+                p.separators(node, table, whole);
+            }
+            p.outline(node, whole);
+            Ok(())
         })
     }
 
@@ -229,6 +275,11 @@ impl Painter<'_> {
                 })?;
             }
         }
+        self.outline(node, area);
+        Ok(())
+    }
+
+    fn outline(&self, node: &Node, area: Rect) {
         let outline = node.effects.as_ref().and_then(|e| e.outline.as_ref());
         if let Some(outline) = outline {
             Border {
@@ -241,7 +292,6 @@ impl Painter<'_> {
             }
             .draw(self.canvas);
         }
-        Ok(())
     }
 
     /// Draw what is in the root, whose own background fills the page, as in CSS.
@@ -675,6 +725,14 @@ impl Painter<'_> {
             return;
         }
         self.canvas.draw_path(&path, &paint);
+    }
+}
+
+impl Slice {
+    /// The area of the whole box, of which a part is in `area`.
+    fn area(&self, area: Rect) -> Rect {
+        let top = area.top - self.before;
+        Rect::from_xywh(area.left, top, self.whole.width, self.whole.height)
     }
 }
 

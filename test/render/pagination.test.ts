@@ -201,14 +201,9 @@ test("a break after the last thing does not add an empty page", async () => {
   expect(await heights(solid(40).pageBreak("after"))).toEqual([40]);
 });
 
-test("table rows break between lines, or as a whole with avoid", async () => {
-  const table = (rule?: "avoid") =>
-    Table(
-      ...[1, 2, 3].map((count) => {
-        const row = TableRow(TableCell(lines(count)));
-        return rule ? row.pageBreak(rule) : row;
-      }),
-    );
-  expect(await heights(solid(20), table())).toEqual([100, 40]);
-  expect(await heights(solid(20), table("avoid"))).toEqual([100, 60]);
+test("table rows stay whole, unless they are higher than a page", async () => {
+  const table = (...counts: number[]) =>
+    Table(...counts.map((count) => TableRow(TableCell(lines(count)))));
+  expect(await heights(solid(20), table(1, 2, 3))).toEqual([100, 60]);
+  expect(await heights(solid(20), table(7))).toEqual([100, 60]);
 });

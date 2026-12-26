@@ -1,4 +1,5 @@
 //! Box layout: Taffy for flexbox and grids, with Sone's own table sizing.
+pub mod columns;
 pub mod grid;
 pub mod pages;
 pub mod style;
@@ -17,14 +18,16 @@ use taffy::{
 
 use crate::{
     css::length as calc,
-    doc::{Kind, Node, Style as TextStyle, Text},
+    doc::{Columns, Kind, Node, Style as TextStyle, Text},
     error::Result,
     text::{self, fonts::Fonts, Inline, Paragraph},
 };
+use columns::{arrange, Room, Set};
 use style::style;
 use table::Table;
 
 /// A laid out node. Positions are relative to the parent.
+#[derive(Clone)]
 pub struct Boxed {
     pub node: Rc<Node>,
     pub x: f32,
@@ -38,11 +41,25 @@ pub struct Boxed {
     pub margin: Rect<f32>,
     pub children: Vec<Boxed>,
     pub text: Option<TextLayout>,
-    pub table: Option<Table>,
+    pub table: Option<Rc<Table>>,
     /// Where the rows of a grid start and end.
     pub rows: Vec<(f32, f32)>,
+    /// For part of a box that goes on in another column.
+    pub slice: Option<Slice>,
 }
 
+/// Which part of a box another one is.
+#[derive(Clone)]
+pub struct Slice {
+    /// How much of the box is above this part.
+    pub before: f32,
+    /// The box, without what is in it unless that cannot be divided.
+    pub whole: Rc<Boxed>,
+    /// Whether there is another part after this one.
+    pub goes_on: bool,
+}
+
+#[derive(Clone)]
 pub struct TextLayout {
     pub style: Rc<TextStyle>,
     pub paragraphs: Vec<Paragraph>,
@@ -61,6 +78,8 @@ pub struct Context<'a> {
     pub fonts: &'a mut Fonts,
     /// Boxes among text, by the width there is for them.
     inline: HashMap<(*const Node, Option<u32>), Rc<Boxed>>,
+    /// Boxes with columns that go on over several pages.
+    pub rooms: HashMap<*const Node, Room>,
 }
 
 impl<'a> Context<'a> {
@@ -68,6 +87,7 @@ impl<'a> Context<'a> {
         Self {
             fonts,
             inline: HashMap::new(),
+            rooms: HashMap::new(),
         }
     }
 
@@ -101,11 +121,87 @@ impl<'a> Context<'a> {
 
     /// Lay out `node`, stretched to `space` where it has no size of its own.
     pub fn layout(&mut self, node: &Rc<Node>, space: Space) -> Result<Boxed> {
+        self.directed(node, space, Direction::Ltr)
+    }
+
+    fn directed(&mut self, node: &Rc<Node>, space: Space, direction: Direction) -> Result<Boxed> {
         let mut tree = Tree::new(self);
-        let root = tree.add(node, Direction::Ltr)?;
+        let root = tree.add(node, direction)?;
         tree.solve(root, space)?;
         tree.finish(root)
     }
+
+    /// What is in columns, below each other.
+    fn strip(
+        &mut self,
+        columns: &Columns,
+        width: Option<f32>,
+        direction: Direction,
+    ) -> Result<Rc<Boxed>> {
+        let key = (Rc::as_ptr(&columns.strip), width.map(f32::to_bits));
+        if let Some(boxed) = self.inline.get(&key) {
+            return Ok(boxed.clone());
+        }
+        let space = Space {
+            width,
+            height: None,
+        };
+        let boxed = Rc::new(self.directed(&columns.strip, space, direction)?);
+        self.inline.insert(key, boxed.clone());
+        Ok(boxed)
+    }
+
+    /// Divide what is in columns over them, and say how wide each one is.
+    fn columns(
+        &mut self,
+        node: &Rc<Node>,
+        columns: &Columns,
+        style: &Style,
+        width: f32,
+        room: Room,
+    ) -> Result<(Rc<Boxed>, Vec<Set>, f32)> {
+        let gap = style.gap.map(|gap| spacing(gap, width));
+        let count = columns.count as f32;
+        let each = ((width - gap.width * (count - 1.)) / count).max(1.);
+        let strip = self.strip(columns, Some(each), style.direction)?;
+        let room = self.rooms.get(&Rc::as_ptr(node)).copied().unwrap_or(room);
+        let sets = arrange(&strip, columns.count, columns.balanced, room, gap.height);
+        Ok((strip, sets, each + gap.width))
+    }
+
+    /// The size of a box with columns that has no size of its own.
+    fn columns_size(
+        &mut self,
+        node: &Rc<Node>,
+        columns: &Columns,
+        style: &Style,
+        available: Size<AvailableSpace>,
+        height: Option<f32>,
+    ) -> Result<(f32, f32)> {
+        let count = columns.count as f32;
+        let gap = |width: Option<f32>| spacing(style.gap.width, width.unwrap_or(0.)) * (count - 1.);
+        let width = match available.width {
+            AvailableSpace::MinContent => {
+                let mut tree = Tree::new(self);
+                let root = tree.add(&columns.strip, style.direction)?;
+                tree.narrowest(root)? * count + gap(None)
+            }
+            available => {
+                let limit = available.into_option();
+                let natural = self.strip(columns, None, style.direction)?.width;
+                let natural = natural * count + gap(limit);
+                limit.map_or(natural, |limit| natural.min(limit))
+            }
+        };
+        let room = height.map_or(Room::Free, Room::Fixed);
+        let (_, sets, _) = self.columns(node, columns, style, width, room)?;
+        Ok((width, columns::height(&sets)))
+    }
+}
+
+fn spacing(gap: taffy::LengthPercentage, basis: f32) -> f32 {
+    let gap = LengthPercentageAuto::from(gap);
+    gap.resolve_to_option(basis, calc::resolve).unwrap_or(0.)
 }
 
 struct Entry {
@@ -119,7 +215,7 @@ struct Entry {
     /// Margins temporarily added to the maximum width; see `capped_row`.
     raised: f32,
     layout: Layout,
-    table: Option<Table>,
+    table: Option<Rc<Table>>,
     grid: DetailedLayoutInfo<String>,
     /// The width of a grid that was sized by its contents.
     natural: Option<f32>,
@@ -201,7 +297,7 @@ impl<'c, 'f> Tree<'c, 'f> {
         entry.items = items;
         if node.kind == Kind::Table {
             let table = table::layout(self, id)?;
-            self.entry_mut(id).table = Some(table);
+            self.entry_mut(id).table = Some(Rc::new(table));
         }
         Ok(id)
     }
@@ -298,6 +394,19 @@ impl<'c, 'f> Tree<'c, 'f> {
         Ok((extent(0., width, text), extent(0., height, text)))
     }
 
+    /// The width of a node that wraps wherever it can.
+    fn narrowest(&mut self, root: NodeId) -> Result<f32> {
+        let available = Size {
+            width: AvailableSpace::MinContent,
+            height: AvailableSpace::MaxContent,
+        };
+        compute_root_layout(self, root, available);
+        match self.error.take() {
+            Some(error) => Err(error),
+            None => Ok(self.entry(root).layout.size.width.ceil()),
+        }
+    }
+
     /// Turn the solved tree into positioned boxes.
     fn finish(&mut self, root: NodeId) -> Result<Boxed> {
         let origin = (0., 0.);
@@ -388,8 +497,27 @@ impl<'c, 'f> Tree<'c, 'f> {
             text: None,
             table,
             rows,
+            slice: None,
             node: node.clone(),
         };
+        if let (Some(columns), false) = (&node.columns, hidden) {
+            let style = self.entry(id).style.clone();
+            let (width, height) = (content.width.unwrap_or(0.), content.height);
+            let room = height.map_or(Room::Free, Room::Fixed);
+            let placed = self.context.columns(&node, columns, &style, width, room)?;
+            let (strip, sets, step) = placed;
+            let left = layout.border.left + layout.padding.left;
+            let top = (layout.border.top + layout.padding.top).round();
+            for (index, mut child) in columns::place((*strip).clone(), &sets) {
+                let index = match style.direction {
+                    Direction::Rtl => columns.count - 1 - index,
+                    Direction::Ltr => index,
+                };
+                child.x += (left + index as f32 * step).round();
+                child.y += top;
+                boxed.children.push(child);
+            }
+        }
         match &node.text {
             _ if hidden => {}
             Some(text) => boxed.text = Some(fit(self.context, text, content, true, false)?),
@@ -421,6 +549,15 @@ impl<'c, 'f> Tree<'c, 'f> {
         } = self;
         let Entry { node, style, .. } = &nodes[usize::from(id)];
         compute_leaf_layout(inputs, style, calc::resolve, |known, available| {
+            if let Some(columns) = &node.columns {
+                let fixed = known.height.and(available.height.into_option());
+                let size = context.columns_size(node, columns, style, available, fixed);
+                let (width, height) = size.unwrap_or_else(|message| {
+                    error.get_or_insert(message);
+                    (0., 0.)
+                });
+                return Size { width, height };
+            }
             // Known dimensions include padding and border. The available
             // space already reflects them, as content size.
             let space = Space {
@@ -770,8 +907,21 @@ impl LayoutPartialTree for Tree<'_, '_> {
             if entry.style.display == Display::None {
                 return compute_hidden_layout(tree, id);
             }
-            let mut output = if entry.items.is_empty() && entry.node.kind != Kind::Grid {
-                tree.leaf(id, inputs)
+            let divided = entry.node.columns.is_some();
+            let empty = entry.items.is_empty() && entry.node.kind != Kind::Grid;
+            let mut output = if empty || divided {
+                let output = tree.leaf(id, inputs);
+                if divided && !empty && inputs.run_mode == RunMode::PerformLayout {
+                    // Only what is placed apart from the columns is left.
+                    let known_dimensions = output.size.map(Some);
+                    let inputs = LayoutInput {
+                        known_dimensions,
+                        ..inputs
+                    };
+                    compute_flexbox_layout(tree, id, inputs)
+                } else {
+                    output
+                }
             } else {
                 tree.container(id, inputs)
             };

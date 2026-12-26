@@ -5,9 +5,12 @@ use skia_safe::{ClipOp, Rect};
 
 use crate::{
     css::color,
-    doc,
+    doc::{self, Node},
     error::Result,
-    layout::pages,
+    layout::{
+        columns::{self, Room},
+        pages,
+    },
     layout::{Boxed, Context, Space},
     metadata::metadata,
     paint::{
@@ -20,6 +23,7 @@ use crate::{
 
 pub struct Document {
     root: Boxed,
+    space: Space,
     images: Vec<Graphic>,
     /// What it was laid out with. Its glyphs only make sense in these, even if
     /// fonts have come or gone since.
@@ -62,6 +66,18 @@ impl Page {
     }
 }
 
+/// `fonts`, or those a document was laid out with if they are others.
+fn same_fonts<'a>(
+    fonts: &'a mut Fonts,
+    faces: &Faces,
+    original: &'a mut Option<Fonts>,
+) -> &'a mut Fonts {
+    if Rc::ptr_eq(fonts.faces(), faces) {
+        return fonts;
+    }
+    original.insert(Fonts::with(faces.clone()))
+}
+
 impl Document {
     pub fn new(
         fonts: &mut Fonts,
@@ -71,10 +87,12 @@ impl Document {
         height: Option<f32>,
     ) -> Result<Self> {
         let node = doc::parse(json)?;
-        let root = Context::new(fonts).layout(&node, Space { width, height })?;
+        let space = Space { width, height };
+        let root = Context::new(fonts).layout(&node, space)?;
         let faces = fonts.faces().clone();
         Ok(Self {
             root,
+            space,
             images,
             faces,
         })
@@ -92,13 +110,8 @@ impl Document {
         background: Option<&str>,
         output: Output,
     ) -> Result<Drawing> {
-        let mut original;
-        let fonts = if Rc::ptr_eq(fonts.faces(), &self.faces) {
-            fonts
-        } else {
-            original = Fonts::with(self.faces.clone());
-            &mut original
-        };
+        let mut original = None;
+        let fonts = same_fonts(fonts, &self.faces, &mut original);
         let area = Rect::from_wh(page.width, page.height);
         let end = page.band.1;
         let cut = (end < page.height)
@@ -127,8 +140,28 @@ impl Document {
         Ok(Drawing { picture, svg })
     }
 
-    pub fn breaks(&self, page_height: f32) -> Vec<f32> {
-        pages::breaks(&self.root, page_height)
+    /// Where each page after the first begins, and where the last one ends.
+    /// Columns that go on over several pages are laid out again for that.
+    pub fn breaks(&mut self, fonts: &mut Fonts, page_height: f32) -> Result<Vec<f32>> {
+        let mut original = None;
+        let mut context = Context::new(same_fonts(fonts, &self.faces, &mut original));
+        let mut done: Vec<Rc<Node>> = Vec::new();
+        loop {
+            // Dividing one moves those below it.
+            let mut left = columns::divisible(&self.root).into_iter();
+            let next = left.find(|(_, _, node)| !done.iter().any(|n| Rc::ptr_eq(n, node)));
+            let Some((top, bottom, node)) = next else {
+                return Ok(pages::breaks(&self.root, page_height));
+            };
+            let page = pages::page_of(&self.root, page_height, &node, top);
+            let end = (page + page_height).floor();
+            if bottom > end {
+                let room = Room::Pages((end - top).max(0.), page_height.floor());
+                context.rooms.insert(Rc::as_ptr(&node), room);
+                self.root = context.layout(&self.root.node.clone(), self.space)?;
+            }
+            done.push(node);
+        }
     }
 
     pub fn metadata(&self) -> String {

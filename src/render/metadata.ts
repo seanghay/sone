@@ -8,6 +8,7 @@
 
 import type { NativeDocument } from "../engine/types.ts";
 import type {
+  ColumnProps,
   GridProps,
   LayoutProps,
   PathProps,
@@ -85,6 +86,9 @@ export type SoneMetadataParagraph = [
   direction?: "rtl",
 ];
 
+/**
+ * A box that is divided over columns or their pages is there once for each part.
+ */
 export interface SoneMetadataNode {
   type: CompiledNode["type"];
   tag?: string;
@@ -108,6 +112,7 @@ export interface SoneMetadataNode {
    */
   props?:
     | LayoutProps
+    | ColumnProps
     | GridProps
     | PhotoProps
     | TextProps

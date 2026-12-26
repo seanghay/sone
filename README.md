@@ -104,7 +104,15 @@ Grid(menu.gridArea("menu"), article.gridArea("main"))
   .columns("200px 1fr");
 ```
 
-**Pages.** Set `pageHeight` to split a long document. Pages end between lines, photos, boxes and grid rows, and `.pageBreak("avoid")` keeps anything else together. Headers and footers can be functions.
+**Columns.** `.columnCount()` sets text in columns, as in a newspaper. They are balanced, and go on from page to page.
+
+```javascript
+Column(Text(article), Photo("lake.jpg").width("100%"), Text(more))
+  .columnCount(2)
+  .columnGap(24);
+```
+
+**Pages.** Set `pageHeight` to split a long document. Pages end between lines, photos, boxes and rows of grids and tables, and `.pageBreak("avoid")` keeps anything else together. Headers and footers can be functions.
 
 ```javascript
 await sone(report, {

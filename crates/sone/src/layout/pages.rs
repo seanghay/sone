@@ -1,9 +1,14 @@
 //! Choosing page breaks for a laid out document. A page ends at the lowest
 //! place that cuts through nothing that should stay whole.
-use crate::layout::Boxed;
+use std::rc::Rc;
+
+use crate::{
+    doc::{Kind, Node},
+    layout::Boxed,
+};
 
 /// Less than anyone can see. Adding up heights is not exact.
-const TOUCH: f32 = 0.1;
+pub const TOUCH: f32 = 0.1;
 /// A page with less than this on it is not worth it.
 const SLIVER: f32 = 20.;
 
@@ -12,7 +17,7 @@ const SLIVER: f32 = 20.;
 enum Need {
     /// The edge of a box and the line next to it.
     Edge,
-    /// The rows of a grid.
+    /// The rows of a grid or a table.
     Low,
     /// `pageBreak("avoid")`
     Medium,
@@ -32,8 +37,13 @@ impl Part {
     }
 }
 
-struct Pages {
-    height: f32,
+/// What there is to cut into pages, or into columns.
+pub struct Pages {
+    /// The most that fits on one.
+    pub height: f32,
+    /// Whether these are columns. Only pages are cut at whole pixels, and the
+    /// padding of boxes that cannot be seen only matters in columns.
+    columns: bool,
     parts: Vec<Part>,
     /// What is taller than a page and has to be cut.
     tall: Vec<Part>,
@@ -43,6 +53,9 @@ struct Pages {
     edges: Vec<(f32, f32)>,
     /// From `pageBreak("before")` and `"after"`.
     forced: Vec<f32>,
+    /// Columns that are yet to be divided over pages. What matters until then is
+    /// whether the first thing in them fits on the page.
+    undecided: Option<Rc<Node>>,
 }
 
 /// Whether a box shows something even without children.
@@ -82,15 +95,30 @@ fn extend(ends: &mut Option<Ends>, other: Ends) {
     }
 }
 
+/// The end of a page.
+pub enum Step {
+    /// All the rest fits on it.
+    Last,
+    Cut {
+        at: f32,
+        /// Where the one after it begins.
+        next: f32,
+        /// Whether nothing is cut that should stay whole.
+        whole: bool,
+    },
+}
+
 impl Pages {
     fn new(height: f32) -> Self {
         Self {
             height,
+            columns: false,
             parts: Vec::new(),
             tall: Vec::new(),
             tops: Vec::new(),
             edges: Vec::new(),
             forced: Vec::new(),
+            undecided: None,
         }
     }
 
@@ -131,16 +159,23 @@ impl Pages {
         if avoid && child.height <= self.height + TOUCH {
             return self.whole(top, bottom, Need::Medium);
         }
+        let undecided = self.undecided.as_ref();
+        if undecided.is_some_and(|node| Rc::ptr_eq(node, &child.node)) {
+            self.tops.push(top);
+            let first = Self::new(self.height).walk(child, top)?.first;
+            return self.whole(top, first.1, Need::High);
+        }
         let ends = self.inside(child, top, bottom);
         if child.children.is_empty() && child.text.is_none() {
             return ends;
         }
         self.tops.push(top);
-        if !is_visible(child) {
+        if !is_visible(child) && !self.columns {
             return ends;
         }
         // Plain padding at the end of a page is not worth another.
-        let end = match has_end(child) {
+        let has_end = has_end(child) || (self.columns && child.padding.bottom > 0.);
+        let end = match has_end {
             true => bottom,
             false => bottom - child.padding.bottom,
         };
@@ -150,7 +185,7 @@ impl Pages {
         if first.1 - top <= self.height + TOUCH {
             self.add(top, first.1, Need::Edge);
         }
-        if has_end(child) {
+        if has_end {
             if bottom - last.0 <= self.height + TOUCH {
                 self.add(last.0, bottom, Need::Edge);
             }
@@ -185,7 +220,10 @@ impl Pages {
                 return shows.then(|| self.whole(top, bottom, Need::High))?;
             }
             None => {
-                for (start, end) in &child.rows {
+                let is_table = child.node.kind == Kind::Table;
+                let rows = child.children.iter().filter(|_| is_table);
+                let rows = rows.map(|row| (row.y, row.y + row.height));
+                for (start, end) in rows.chain(child.rows.iter().copied()) {
                     if end - start <= self.height + TOUCH {
                         self.add(top + start, top + end, Need::Low);
                     }
@@ -196,9 +234,31 @@ impl Pages {
         ends
     }
 
-    /// The lowest place on a page to end it at.
-    fn cut(&self, start: f32) -> f32 {
-        let limit = start + self.height;
+    /// What is in a box, for pages of at most `height`.
+    pub fn of(root: &Boxed, height: f32, columns: bool) -> Self {
+        let mut pages = Self::new(height);
+        pages.columns = columns;
+        pages.inside(root, 0., root.height);
+        pages.sort();
+        pages
+    }
+
+    fn sort(&mut self) {
+        self.parts.sort_by(|a, b| a.top.total_cmp(&b.top));
+        self.forced.sort_by(f32::total_cmp);
+    }
+
+    /// The bottom of everything that can be seen.
+    pub fn end(&self) -> f32 {
+        let bottoms = self.parts.iter().chain(&self.tall).map(|p| p.bottom);
+        let bottoms = bottoms.chain(self.edges.iter().map(|edge| edge.1));
+        bottoms.fold(0f32, f32::max)
+    }
+
+    /// The lowest place to end a page at that has `room` and starts at `start`,
+    /// and whether that cuts nothing but grid rows and the edges of boxes.
+    fn cut(&self, start: f32, room: f32) -> (f32, bool) {
+        let limit = start + room;
         // Everything in `parts` is at most a page high.
         let from = self
             .parts
@@ -211,9 +271,17 @@ impl Pages {
                 let cuts = near.iter().filter(|p| p.need >= least && p.covers(at));
                 let top = cuts.map(|part| part.top).fold(f32::INFINITY, f32::min);
                 if top == f32::INFINITY {
+                    if self.columns {
+                        // Exactly where the next thing starts, so that it is at
+                        // the very top of its column.
+                        let close = near.iter().map(|part| part.top);
+                        let mut close = close.filter(|top| (top - at).abs() <= TOUCH);
+                        at = close.next().unwrap_or(at);
+                    }
+                    let whole = least <= Need::Medium;
                     // Whole pixels, for pages that are as high as their content.
-                    let whole = at.floor();
-                    return if whole > start { whole } else { at };
+                    let pixel = if self.columns { at } else { at.floor() };
+                    return (if pixel > start { pixel } else { at }, whole);
                 }
                 if top <= start + TOUCH {
                     break;
@@ -221,7 +289,7 @@ impl Pages {
                 at = top;
             }
         }
-        limit
+        (limit, false)
     }
 
     /// Where the page after a cut begins: without what is left of a gap.
@@ -244,28 +312,43 @@ impl Pages {
         if next == f32::INFINITY || edge.fold(f32::INFINITY, f32::min) < next {
             return cut;
         }
-        next.floor().max(cut)
+        let next = if self.columns { next } else { next.floor() };
+        next.max(cut)
+    }
+
+    /// End a page that starts at `start`. `end` is that of the whole document.
+    pub fn step(&self, start: f32, room: f32, end: f32) -> Step {
+        let limit = start + room + TOUCH;
+        // Just below another break, one would leave next to nothing on a page.
+        let sliver = match self.columns {
+            true => TOUCH,
+            false => SLIVER.min(self.height / 2.),
+        };
+        let from = start + if start > 0. { sliver } else { 0. };
+        let mut forced = self.forced.iter().copied().skip_while(|at| *at <= from);
+        match forced.next().filter(|at| *at < end - TOUCH) {
+            Some(at) if at <= limit => Step::Cut {
+                at,
+                next: at,
+                whole: true,
+            },
+            _ if end <= limit => Step::Last,
+            _ => {
+                let (at, whole) = self.cut(start, room);
+                let next = self.next(at);
+                Step::Cut { at, next, whole }
+            }
+        }
     }
 
     /// Where each page after the first begins, and where the last one ends.
-    fn split(mut self, root_height: f32) -> Vec<f32> {
-        self.parts.sort_by(|a, b| a.top.total_cmp(&b.top));
-        self.forced.sort_by(f32::total_cmp);
-        let bottoms = self.parts.iter().chain(&self.tall).map(|p| p.bottom);
-        let bottoms = bottoms.chain(self.edges.iter().map(|edge| edge.1));
-        let end = bottoms.fold(0f32, f32::max);
-
-        let sliver = SLIVER.min(self.height / 2.);
+    fn split(&self, root_height: f32) -> Vec<f32> {
+        let end = self.end();
         let (mut out, mut start) = (Vec::new(), 0f32);
         loop {
-            let limit = start + self.height + TOUCH;
-            // Just below another break, one would leave next to nothing on a page.
-            let from = start + if start > 0. { sliver } else { 0. };
-            let mut forced = self.forced.iter().copied().skip_while(|at| *at <= from);
-            let next = match forced.next().filter(|at| *at < end - TOUCH) {
-                Some(at) if at <= limit => at,
-                _ if end <= limit => start,
-                _ => self.next(self.cut(start)),
+            let next = match self.step(start, self.height, end) {
+                Step::Last => start,
+                Step::Cut { next, .. } => next,
             };
             if next <= start {
                 // What sticks out of the root only counts if it has a page anyway.
@@ -279,11 +362,21 @@ impl Pages {
     }
 }
 
+/// Where the page begins that columns are on, at `top`, however far they go on.
+pub fn page_of(root: &Boxed, height: f32, columns: &Rc<Node>, top: f32) -> f32 {
+    let mut pages = Pages::new(height);
+    pages.undecided = Some(columns.clone());
+    pages.walk(root, 0.);
+    pages.sort();
+    let starts = pages.split(root.height);
+    let (_, starts) = starts.split_last().unwrap_or((&0., &[]));
+    let start = starts.iter().rfind(|start| **start <= top + TOUCH);
+    start.copied().unwrap_or(0.)
+}
+
 /// Where each page after the first begins, and where the last one ends.
 pub fn breaks(root: &Boxed, height: f32) -> Vec<f32> {
-    let mut pages = Pages::new(height);
-    pages.inside(root, 0., root.height);
-    pages.split(root.height)
+    Pages::of(root, height, false).split(root.height)
 }
 
 #[cfg(test)]
@@ -308,7 +401,8 @@ mod tests {
     }
 
     /// The pages as (top, bottom), without the end of the last one.
-    fn split(pages: Pages) -> Vec<(f32, f32)> {
+    fn split(mut pages: Pages) -> Vec<(f32, f32)> {
+        pages.sort();
         let (height, mut starts) = (pages.height, vec![0.]);
         starts.extend(pages.split(0.));
         starts.pop();
@@ -387,8 +481,8 @@ mod tests {
             for (top, bottom, need) in parts {
                 pages.add(*top, *bottom, *need);
             }
-            pages.parts.sort_by(|a, b| a.top.total_cmp(&b.top));
-            pages.cut(0.)
+            pages.sort();
+            pages.cut(0., 100.).0
         };
         let line = (90., 110., Need::High);
         assert_eq!(cut(&[line, (60., 130., Need::Low)]), 60.);

@@ -71,7 +71,10 @@ export interface NativeDocument {
     background?: string,
     output?: Output,
   ): Promise<NativePicture>;
-  /** Where each page after the first begins, and where the last one ends. */
+  /**
+   * Divide it into pages: where each one after the first begins, and where the
+   * last one ends.
+   */
   breaks(pageHeight: number): Promise<number[]>;
   /** Geometry of every node, as JSON. */
   metadata(): Promise<string>;

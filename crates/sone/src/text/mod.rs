@@ -130,7 +130,7 @@ fn baseline(boxed: &Boxed) -> Option<f32> {
     children.find_map(|child| Some(child.y + baseline(child)?))
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Line {
     pub baseline: f32,
     pub width: f32,
@@ -142,6 +142,7 @@ pub struct Line {
     pub segments: Vec<Segment>,
 }
 
+#[derive(Clone)]
 pub struct Paragraph {
     pub width: f32,
     pub height: f32,
@@ -150,6 +151,8 @@ pub struct Paragraph {
     pub space_before: f32,
     /// Whether text was left out to stay within a line limit or width.
     pub truncated: bool,
+    /// How many lines of it are in the columns before.
+    pub first: usize,
 }
 
 /// Width and height of paragraphs with the space between them.
@@ -779,6 +782,7 @@ fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
         rtl,
         space_before: 0.,
         truncated: false,
+        first: 0,
     }
 }
 
@@ -897,7 +901,9 @@ pub fn place<'a>(
             let mut cursor = match (paragraph.rtl, options.align) {
                 (false, TextAlign::Center) => spare / 2.,
                 (false, TextAlign::Right) => spare,
-                (false, TextAlign::Left | TextAlign::Justify) => options.line_indent(index),
+                (false, TextAlign::Left | TextAlign::Justify) => {
+                    options.line_indent(paragraph.first + index)
+                }
                 (false, TextAlign::Unset) => 0.,
                 (true, TextAlign::Center) => (width + line.width) / 2.,
                 (true, TextAlign::Left) => line.width,
