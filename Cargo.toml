@@ -1,0 +1,11 @@
+[workspace]
+members = ["crates/*"]
+# Without it, features meant for one platform would be on for all of them.
+resolver = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+# Stripped in scripts/build-engine.mjs: rustc's own strip step can leave a Mach-O that macOS
+# refuses to load.
+strip = false

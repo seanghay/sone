@@ -2,11 +2,11 @@
  * Prepare the native addons for npm, where each platform's addon is a package
  * of its own and npm installs only the matching one. Used by CI.
  *
- *   node native/package.mjs platform <file> <platform> <arch> [libc]
- *     writes the package for one addon to `native/npm/<name>`
- *   node native/package.mjs link
- *     makes `sone` depend on every package in `native/npm`
- *   node native/package.mjs check
+ *   node scripts/release.mjs platform <file> <platform> <arch> [libc]
+ *     writes the package for one addon to `prebuilt/npm/<name>`
+ *   node scripts/release.mjs link
+ *     makes `sone` depend on every package in `prebuilt/npm`
+ *   node scripts/release.mjs check
  *     fails if `sone` is not ready to publish
  */
 import {
@@ -20,9 +20,10 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const manifest = join(here, "..", "package.json");
-const packages = join(here, "npm");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const manifest = join(root, "package.json");
+const prebuilt = join(root, "prebuilt");
+const packages = join(prebuilt, "npm");
 const sone = JSON.parse(readFileSync(manifest, "utf8"));
 const write = (path, value) =>
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -69,8 +70,8 @@ if (command === "platform") {
 } else if (command === "check") {
   const problems = [];
   for (const output of ["sone.mjs", "sone.wasm"]) {
-    if (!existsSync(join(here, "wasm", output))) {
-      problems.push(`native/wasm/${output} is missing (npm run build:wasm)`);
+    if (!existsSync(join(prebuilt, output))) {
+      problems.push(`prebuilt/${output} is missing (npm run build:wasm)`);
     }
   }
   for (const name of PLATFORMS) {

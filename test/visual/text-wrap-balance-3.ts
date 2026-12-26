@@ -29,7 +29,7 @@ function PullQuote(quote: string, balanced: boolean) {
       .lineHeight(1.4)
       .color("#1a1a2e")
       .maxWidth(W)
-      .apply(balanced ? { textWrap: "balance" } : {}),
+      .textWrap(balanced ? "balance" : "wrap"),
   )
     .gap(12)
     .bg("white")
@@ -47,7 +47,7 @@ function Stat(value: string, label: string, balanced: boolean) {
       .lineHeight(1.4)
       .color("#6b7280")
       .maxWidth(140)
-      .apply(balanced ? { textWrap: "balance" } : {}),
+      .textWrap(balanced ? "balance" : "wrap"),
   )
     .gap(6)
     .alignItems("center")

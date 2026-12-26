@@ -2,13 +2,33 @@ name: Tests
 
 on:
   push:
-  pull_request:
-    types: [opened, reopened]
     branches: [main]
-  release:
-    types: [published]
+  pull_request:
+  workflow_dispatch:
+  # Used by release.yaml.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # See the note in run-tests.
+      - run: npm install -g npm@11
+      - run: npm install
+      - run: npm run lint
+
   # Skia is compiled from source where there is no prebuilt binary with the
   # features Sone uses. The cache makes that a one-time cost.
   addon:
@@ -21,7 +41,8 @@ jobs:
         include:
           - { os: macos-latest, platform: darwin, arch: arm64 }
           - { os: macos-15-intel, platform: darwin, arch: x64 }
-          - { os: windows-latest, platform: win32, arch: x64 }
+          # Newer Visual Studio headers need a newer Clang than the image has.
+          - { os: windows-2022, platform: win32, arch: x64 }
           # An older glibc than Ubuntu's, so that the addon also loads on
           # Amazon Linux 2023 (AWS Lambda) and Debian 12.
           - os: ubuntu-latest
@@ -54,19 +75,17 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native
       - run: npm run build:native
       - name: Check that only basic system libraries are needed (Linux)
         if: matrix.container
         run: |
-          readelf -d native/sone.node | grep NEEDED
-          ! readelf -d native/sone.node | grep -E "fontconfig|freetype"
-      - run: node native/package.mjs platform native/sone.node ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.libc }}
+          readelf -d prebuilt/sone.node | grep NEEDED
+          ! readelf -d prebuilt/sone.node | grep -E "fontconfig|freetype"
+      - run: node scripts/release.mjs platform prebuilt/sone.node ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.libc }}
       - uses: actions/upload-artifact@v4
         with:
           name: addon-${{ matrix.platform }}-${{ matrix.arch }}
-          path: native/npm/
+          path: prebuilt/npm/
           if-no-files-found: error
 
   wasm:
@@ -82,9 +101,7 @@ jobs:
         with:
           targets: wasm32-unknown-emscripten
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native
-      # The version native/build.mjs asks for.
+      # The version scripts/build-engine.mjs asks for.
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: 4.0.23
@@ -93,8 +110,8 @@ jobs:
         with:
           name: wasm
           path: |
-            native/wasm/sone.mjs
-            native/wasm/sone.wasm
+            prebuilt/sone.mjs
+            prebuilt/sone.wasm
           if-no-files-found: error
 
   rust-tests:
@@ -107,12 +124,8 @@ jobs:
         with:
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native
       - run: cargo fmt --check
-        working-directory: native
       - run: PATH="/usr/bin:$PATH" cargo test --release
-        working-directory: native
 
   run-tests:
     name: Test
@@ -145,12 +158,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: addon-${{ matrix.addon }}
-          path: native/npm
+          path: prebuilt/npm
       - uses: actions/download-artifact@v4
         with:
           name: wasm
-          path: native/wasm
-      - run: cp native/npm/*/sone.node native/sone.node
+          path: prebuilt
+      - run: cp prebuilt/npm/*/sone.node prebuilt/sone.node
         shell: bash
 
       # npm 10 (bundled with Node 20/22) crashes resolving tsdown's optional
@@ -165,42 +178,3 @@ jobs:
           SONE_ENGINE: native
       - run: npm run test:wasm
       - run: npm run build
-
-  publish:
-    runs-on: ubuntu-latest
-    needs: [run-tests, rust-tests]
-    if: github.event_name == 'release'
-    permissions:
-      id-token: write
-      contents: read
-
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-
-      # See the note in run-tests: npm 10 crashes on tsdown's optional peer.
-      - run: npm install -g npm@11
-      - run: npm install
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: addon-*
-          path: native/npm
-          merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: wasm
-          path: native/wasm
-
-      # The addons first: `sone` refers to them by exact version.
-      - run: |
-          for package in native/npm/*/; do
-            npm publish "./$package" --provenance --access public
-          done
-          node native/package.mjs link
-          npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

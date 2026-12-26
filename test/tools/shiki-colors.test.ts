@@ -35,7 +35,13 @@ describe("sone/shiki", () => {
   test("colors code exactly as Shiki does", async () => {
     const samples: [BundledLanguage, string][] = [
       ["typescript", (await source("src/css/gradient.ts")).slice(0, 8000)],
-      ["rust", (await source("native/src/engine/css/mod.rs")).slice(0, 8000)],
+      [
+        "rust",
+        (await source("crates/sone-engine/src/engine/css/mod.rs")).slice(
+          0,
+          8000,
+        ),
+      ],
       ["json", await source("package.json")],
       ["yaml", await source(".github/workflows/tests.yaml")],
       ["markdown", (await source("README.md")).slice(0, 8000)],

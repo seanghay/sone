@@ -34,14 +34,14 @@ function Card({
       .lineHeight(1.3)
       .color("#111")
       .maxWidth(260)
-      .apply(balanced ? { textWrap: "balance" } : {}),
+      .textWrap(balanced ? "balance" : "wrap"),
     Text(excerpt)
       .font("sans-serif")
       .size(13)
       .lineHeight(1.6)
       .color("#666")
       .maxWidth(260)
-      .apply(balanced ? { textWrap: "balance" } : {}),
+      .textWrap(balanced ? "balance" : "wrap"),
     Row(
       Text("Read more →")
         .font("sans-serif")

@@ -2,7 +2,12 @@
   "name": "sone",
   "description": "A declarative Canvas layout engine for JavaScript with advanced rich text support.",
   "version": "2.0.0",
-  "repository": "seanghay/sone",
+  "homepage": "https://sone.seanghay.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seanghay/sone.git"
+  },
+  "bugs": "https://github.com/seanghay/sone/issues",
   "license": "Apache-2.0",
   "type": "module",
   "author": {
@@ -22,13 +27,18 @@
     "2d",
     "text-rendering"
   ],
+  "engines": {
+    "node": ">=18"
+  },
   "sideEffects": false,
   "main": "dist/index.mjs",
   "module": "dist/index.mjs",
   "types": "dist/index.d.mts",
   "files": [
     "dist",
-    "native/wasm"
+    "prebuilt/sone.d.mts",
+    "prebuilt/sone.mjs",
+    "prebuilt/sone.wasm"
   ],
   "exports": {
     ".": {
@@ -51,20 +61,20 @@
         "default": "./dist/shiki.cjs"
       }
     },
-    "./sone.wasm": "./native/wasm/sone.wasm"
+    "./sone.wasm": "./prebuilt/sone.wasm"
   },
   "scripts": {
     "build": "tsdown",
-    "build:native": "node native/build.mjs",
-    "build:wasm": "node native/build.mjs wasm",
+    "build:native": "node scripts/build-engine.mjs",
+    "build:wasm": "node scripts/build-engine.mjs wasm",
     "test": "vitest --run",
     "test:wasm": "node scripts/test-wasm.mjs",
     "test:visual": "tsx scripts/visual.ts",
     "test:dev": "vitest",
-    "lint": "tsc --noEmit",
+    "lint": "biome ci && tsc --noEmit",
     "bench": "tsx scripts/benchmark.ts",
-    "format": "biome format --write src/ test/ scripts/",
-    "prepublishOnly": "node native/package.mjs check",
+    "format": "biome check --write && cargo fmt",
+    "prepublishOnly": "node scripts/release.mjs check",
     "prepack": "npm run build"
   },
   "devDependencies": {
@@ -92,8 +102,8 @@
     ]
   },
   "imports": {
-    "#native": "./native/sone.node",
-    "#wasm": "./native/wasm/sone.mjs",
-    "#sone.wasm": "./native/wasm/sone.wasm"
+    "#native": "./prebuilt/sone.node",
+    "#wasm": "./prebuilt/sone.mjs",
+    "#sone.wasm": "./prebuilt/sone.wasm"
   }
 }

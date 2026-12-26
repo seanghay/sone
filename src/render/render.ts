@@ -282,7 +282,7 @@ const CONTAINERS = new Set<CompiledNode["type"]>([
   "table-cell",
 ]);
 
-/** What `Document::metadata` in `native/src/document.rs` produces. */
+/** What `Document::metadata` in `engine/document.rs` produces. */
 interface Geometry {
   id: number;
   x: number;
