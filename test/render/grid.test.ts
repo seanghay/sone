@@ -1,10 +1,9 @@
 import { expect, test } from "vitest";
-import { renderWithMetadata } from "../../src/index.ts";
 import type { LayoutProps } from "../../src/nodes/index.ts";
 import { Column, Grid, Text } from "../../src/nodes/index.ts";
-import type { SoneMetadata } from "../../src/render/metadata.ts";
+import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
 
-function findByTag(node: SoneMetadata, tag: string): SoneMetadata {
+function findByTag(node: Metadata, tag: string): Metadata {
   if (node.props.tag === tag) return node;
   if (!Array.isArray(node.children)) {
     throw new Error(`Tag ${tag} not found`);
@@ -12,7 +11,7 @@ function findByTag(node: SoneMetadata, tag: string): SoneMetadata {
 
   for (const child of node.children) {
     if (typeof child === "string") continue;
-    const metadata = child as SoneMetadata;
+    const metadata = child as Metadata;
     try {
       return findByTag(metadata, tag);
     } catch {

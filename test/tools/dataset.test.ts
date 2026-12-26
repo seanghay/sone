@@ -306,12 +306,24 @@ test("toJSON() is JSON-serialisable", async () => {
 
 // ── imageWidth / imageHeight ──────────────────────────────────────────────────
 
+test("spans do not add classes of their own", async () => {
+  const meta = await buildMeta(
+    Column(Text("a ", Span("b"), Span("c")).tag("body")).tag("page"),
+  );
+  for (const granularity of ["node", "block", "line", "segment"] as const) {
+    const { classes } = toYoloDataset(meta, { granularity });
+    expect([...classes]).toEqual([
+      ["body", 0],
+      ["page", 1],
+    ]);
+  }
+});
+
 test("imageWidth and imageHeight match root metadata dimensions", async () => {
   const meta = await buildMeta(Column(Text("Hi")).width(320));
 
   const ds = toYoloDataset(meta);
-  expect(ds.imageWidth).toBe(meta.width);
-  expect(ds.imageHeight).toBe(meta.height);
+  expect([ds.imageWidth, ds.imageHeight]).toEqual(meta.box.slice(2));
 });
 
 // ── COCO ──────────────────────────────────────────────────────────────────────
@@ -397,8 +409,8 @@ test("toCocoDataset: images entry uses imageId and fileName options", async () =
   expect(ds.images).toHaveLength(1);
   expect(ds.images[0].id).toBe(42);
   expect(ds.images[0].file_name).toBe("doc-042.jpg");
-  expect(ds.images[0].width).toBe(meta.width);
-  expect(ds.images[0].height).toBe(meta.height);
+  const { width, height } = ds.images[0];
+  expect([width, height]).toEqual(meta.box.slice(2));
 });
 
 test("toCocoDataset: supercategory option is applied to all categories", async () => {

@@ -3,7 +3,6 @@
  */
 import type { GradientNode } from "../css/gradient.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
-import type { SoneParagraphBlock } from "../render/metadata.ts";
 import type { SoneNode } from "./index.ts";
 import {
   type ColorValue,
@@ -137,9 +136,6 @@ export interface TextProps extends SpanProps, LayoutProps {
 
   /** image to display through text letterforms (clip-image effect) */
   clipImage?: PhotoNode;
-
-  /** resolved paragraph (internal) */
-  blocks?: SoneParagraphBlock[];
 }
 
 export type RequiredNonNullValues<T> = {

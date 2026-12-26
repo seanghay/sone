@@ -4,8 +4,6 @@ pub mod fonts;
 
 use std::rc::Rc;
 
-use serde_json::{json, Value};
-
 use crate::{
     doc::{Direction, Style, Text, TextAlign, TextOptions},
     error::Result,
@@ -29,8 +27,6 @@ pub struct Segment {
     pub tab: bool,
     /// Text repeated across a tab gap, such as dots.
     pub leader: Option<String>,
-    /// Width before merging with its neighbours, reported in metadata.
-    measured: f32,
     /// The glyphs of the text, as a range of a shaped run.
     pub shape: Option<(Rc<Shape>, usize, usize)>,
     /// Where the text came from: piece, start and end.
@@ -259,7 +255,6 @@ impl Breaker<'_> {
             descent: source.descent,
             tab: false,
             leader: None,
-            measured: width,
             shape: Some((source.shape.clone(), start, end)),
             source: Some((piece, start, end)),
         }
@@ -508,7 +503,6 @@ impl Breaker<'_> {
         let shape = self.fonts.shape(&ellipsis.style.font, ELLIPSIS)?;
         ellipsis.text = ELLIPSIS.into();
         ellipsis.width = shape.width(0, ELLIPSIS.len());
-        ellipsis.measured = ellipsis.width;
         ellipsis.shape = Some((shape, 0, ELLIPSIS.len()));
         ellipsis.source = None;
 
@@ -640,7 +634,7 @@ pub struct Frame {
 
 impl Frame {
     /// Unwrapped text can be wider than its box, and then overflows it.
-    fn width(&self, paragraph: &Paragraph) -> f32 {
+    pub fn width(&self, paragraph: &Paragraph) -> f32 {
         self.extent.max(paragraph.width) - self.inset
     }
 }
@@ -698,55 +692,4 @@ pub fn place<'a>(
         out.push(lines);
     }
     out
-}
-
-/// The `blocks` prop reported in metadata. `s` is the style's index, or -1 for
-/// the text node's own; `src/render.ts` swaps it for the props.
-pub fn describe(paragraphs: &[Paragraph], placed: &[Vec<Vec<Placed>>], frame: Frame) -> Value {
-    let paragraphs = paragraphs.iter().zip(placed).map(|(paragraph, lines)| {
-        let lines = paragraph.lines.iter().zip(lines).map(|(line, segments)| {
-            let segments = segments.iter().map(|placed| {
-                let s = placed.segment;
-                let mut out = json!({
-                    "s": s.style.id,
-                    "text": s.text,
-                    "width": s.width,
-                    "height": s.height(),
-                    "metrics": {
-                        "width": s.measured,
-                        "fontBoundingBoxAscent": s.ascent,
-                        "fontBoundingBoxDescent": s.descent,
-                    },
-                    "run": {
-                        "x": placed.x,
-                        "y": placed.top(),
-                        "width": placed.width,
-                        "height": s.height(),
-                    },
-                });
-                if s.tab {
-                    out["isTab"] = true.into();
-                }
-                if let Some(leader) = &s.leader {
-                    out["tabLeader"] = leader.as_str().into();
-                }
-                out
-            });
-            json!({
-                "baseline": line.baseline,
-                "width": line.width,
-                "height": line.height,
-                "spacesCount": line.spaces,
-                "segments": segments.collect::<Vec<_>>(),
-            })
-        });
-        json!({ "paragraph": {
-            "width": frame.width(paragraph),
-            "height": paragraph.height,
-            "offsetY": 0,
-            "baseDir": if paragraph.rtl { "rtl" } else { "ltr" },
-            "lines": lines.collect::<Vec<_>>(),
-        }})
-    });
-    paragraphs.collect::<Vec<_>>().into()
 }

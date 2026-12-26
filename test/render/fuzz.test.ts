@@ -727,9 +727,8 @@ test("rendering: many random Text nodes do not crash and produce finite layout",
       return Text(content).size(rng.pick(sizes));
     });
     const meta = await buildMeta(Column(...children).width(rng.int(150, 500)));
-    expect(Number.isFinite(meta.width)).toBe(true);
-    expect(Number.isFinite(meta.height)).toBe(true);
-    expect(meta.height).toBeGreaterThan(0);
+    expect(meta.box.every(Number.isFinite)).toBe(true);
+    expect(meta.box[3]).toBeGreaterThan(0);
   }
 });
 
@@ -844,8 +843,7 @@ test("YOLO: toJSON() is JSON-serializable with correct shape", async () => {
 test("YOLO: imageWidth and imageHeight match root metadata", async () => {
   const meta = await buildMeta(Column(Text("Size check")).width(350));
   const ds = toYoloDataset(meta);
-  expect(ds.imageWidth).toBe(meta.width);
-  expect(ds.imageHeight).toBe(meta.height);
+  expect([ds.imageWidth, ds.imageHeight]).toEqual(meta.box.slice(2));
 });
 
 test("YOLO: empty tree yields 0 boxes", async () => {

@@ -11,5 +11,6 @@ mod error;
 #[cfg(not(test))]
 mod highlight;
 mod layout;
+mod metadata;
 mod paint;
 mod text;

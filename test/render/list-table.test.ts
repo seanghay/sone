@@ -3,7 +3,6 @@ import {
   Column,
   List,
   ListItem,
-  renderWithMetadata,
   Span,
   Table,
   TableCell,
@@ -12,8 +11,8 @@ import {
   TextDefault,
 } from "../../src/index.ts";
 import { type CompiledNode, compile } from "../../src/render/compile.ts";
-import type { SoneMetadata } from "../../src/render/metadata.ts";
 import { loadImage } from "../../src/render/resources.ts";
+import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
 
 /** The node at a path of child indexes. */
 function at(node: CompiledNode | undefined, ...path: number[]): CompiledNode {
@@ -22,7 +21,7 @@ function at(node: CompiledNode | undefined, ...path: number[]): CompiledNode {
   return found!;
 }
 
-function findByTag(node: SoneMetadata, tag: string): SoneMetadata {
+function findByTag(node: Metadata, tag: string): Metadata {
   if (node.props.tag === tag) return node;
   if (!Array.isArray(node.children)) {
     throw new Error(`Tag ${tag} not found`);
@@ -31,7 +30,7 @@ function findByTag(node: SoneMetadata, tag: string): SoneMetadata {
   for (const child of node.children) {
     if (typeof child === "string") continue;
     try {
-      return findByTag(child as SoneMetadata, tag);
+      return findByTag(child as Metadata, tag);
     } catch {
       //
     }

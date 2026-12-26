@@ -22,6 +22,16 @@ export { fontBuilder } from "./css/font.ts";
 export { configureSkia, getSkia } from "./engine/load.ts";
 export * from "./nodes/index.ts";
 export type {
+  SoneMetadata,
+  SoneMetadataBox,
+  SoneMetadataLine,
+  SoneMetadataNode,
+  SoneMetadataParagraph,
+  SoneMetadataSegment,
+  SoneMetadataSides,
+} from "./render/metadata.ts";
+export { TEXT_DEFAULTS } from "./render/metadata.ts";
+export type {
   FontSource,
   SoneHeaderFooter,
   SonePageInfo,

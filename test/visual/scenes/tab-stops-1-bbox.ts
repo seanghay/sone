@@ -1,13 +1,12 @@
 import {
   Column,
   Row,
+  type SoneMetadataNode,
   Span,
   sone,
   Text,
   toYoloDataset,
 } from "../../../src/index.ts";
-import type { TextProps } from "../../../src/nodes/index.ts";
-import type { SoneMetadata } from "../../../src/render/metadata.ts";
 
 import { createOverlay, save } from "../utils.ts";
 
@@ -286,56 +285,23 @@ function drawLabel(text: string, x: number, y: number, color: string) {
   ctx.fillText(text, x + pad, y - 1, "white", LABEL_FONT_SIZE);
 }
 
-function overlayBboxes(node: SoneMetadata) {
-  if (node.type === "text") {
-    const props = node.props as TextProps;
-    const blocks = props.blocks;
-    if (!blocks?.length) return;
+function overlayBboxes(node: SoneMetadataNode) {
+  const { tag, children = [], paragraphs = [] } = node;
+  for (const [segments] of paragraphs.flatMap(([lines]) => lines)) {
+    for (const [text, x, y, width, height, , style = -1] of segments) {
+      if (width === 0 || text.trim() === "") continue;
 
-    const nodeTag = node.tag;
-    const nodeColors =
-      (nodeTag ? PALETTE[nodeTag] : undefined) ?? DEFAULT_COLOR;
+      // The span's tag if it has one, or else the node's
+      const label = metadata.styles?.[style]?.tag ?? tag;
+      const { stroke, fill } =
+        PALETTE[label ?? ""] ?? PALETTE[tag ?? ""] ?? DEFAULT_COLOR;
 
-    for (const { paragraph } of blocks) {
-      for (const line of paragraph.lines) {
-        for (const segment of line.segments) {
-          const r = segment.run;
-          if (r == null || r.width === 0) continue;
-          if (segment.isTab || segment.text.trim() === "") continue;
-
-          // Determine color: prefer span tag, fall back to node tag
-          const spanTag = segment.props?.tag;
-          const { stroke, fill } =
-            (spanTag ? PALETTE[spanTag] : undefined) ?? nodeColors;
-
-          ctx.fillRect(r.x, r.y, r.width, r.height, fill);
-          ctx.strokeRect(
-            r.x + 0.5,
-            r.y + 0.5,
-            r.width - 1,
-            r.height - 1,
-            stroke,
-          );
-
-          // Draw label for tagged segments or tagged text nodes
-          const label = spanTag ?? nodeTag;
-          if (label) {
-            drawLabel(label, r.x, r.y, stroke);
-          }
-        }
-      }
-    }
-
-    return;
-  }
-
-  if (Array.isArray(node.children)) {
-    for (const child of node.children) {
-      if (child != null && typeof child === "object" && "type" in child) {
-        overlayBboxes(child as SoneMetadata);
-      }
+      ctx.fillRect(x, y, width, height, fill);
+      ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1, stroke);
+      if (label) drawLabel(label, x, y, stroke);
     }
   }
+  children.forEach(overlayBboxes);
 }
 
 overlayBboxes(metadata);

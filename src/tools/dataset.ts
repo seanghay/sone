@@ -1,10 +1,8 @@
-import type { TextProps } from "../nodes/index.ts";
 import type {
   SoneMetadata,
-  SoneParagraphBlock,
-  SoneParagraphLine,
-  SoneParagraphLineRun,
-  SoneParagraphLineSegment,
+  SoneMetadataBox,
+  SoneMetadataLine,
+  SoneMetadataNode,
 } from "../render/metadata.ts";
 
 // ── Public types ──────────────────────────────────────────────────────────────
@@ -114,19 +112,22 @@ function nodeKind(type: string): YoloNodeType {
   return "layout";
 }
 
-function unionRun(runs: SoneParagraphLineRun[]): SoneParagraphLineRun | null {
-  if (!runs.length) return null;
+/** The box around all visible text of some lines. */
+function union(lines: SoneMetadataLine[]): SoneMetadataBox | null {
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
-  for (const r of runs) {
-    if (r.x < minX) minX = r.x;
-    if (r.y < minY) minY = r.y;
-    if (r.x + r.width > maxX) maxX = r.x + r.width;
-    if (r.y + r.height > maxY) maxY = r.y + r.height;
+  for (const [segments] of lines) {
+    for (const [, x, y, width, height] of segments) {
+      if (width <= 0 || height <= 0) continue;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x + width);
+      maxY = Math.max(maxY, y + height);
+    }
   }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  return maxX < minX ? null : [minX, minY, maxX - minX, maxY - minY];
 }
 
 function clamp01(v: number): number {
@@ -136,10 +137,7 @@ function clamp01(v: number): number {
 function makeBox(
   className: string,
   classId: number,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
+  [x, y, width, height]: SoneMetadataBox,
   iw: number,
   ih: number,
 ): YoloBox {
@@ -157,190 +155,58 @@ function makeBox(
   };
 }
 
-// ── Class collection (pass 1) ─────────────────────────────────────────────────
-
-function collectClasses(
-  node: SoneMetadata,
-  opts: ResolvedOptions,
-  out: Set<string>,
-): void {
-  const kind = nodeKind(node.type);
-  const included = opts.include.includes(kind);
-
-  if (included) {
-    if (kind === "text" && opts.granularity === "segment") {
-      // Collect both node-level and per-segment span tags
-      const props = node.props as TextProps;
-      if (props.blocks?.length) {
-        for (const { paragraph } of props.blocks) {
-          for (const line of paragraph.lines) {
-            for (const seg of line.segments) {
-              if (seg.isTab) continue;
-              const tag = seg.props?.tag ?? node.tag;
-              if (tag) out.add(tag);
-              else if (opts.catchAllClass != null) out.add(opts.catchAllClass);
-            }
-          }
-        }
-      } else {
-        // No blocks yet — still register node tag
-        if (node.tag) out.add(node.tag);
-        else if (opts.catchAllClass != null) out.add(opts.catchAllClass);
-      }
-    } else {
-      if (node.tag) out.add(node.tag);
-      else if (opts.catchAllClass != null) out.add(opts.catchAllClass);
-    }
-  }
-
-  if (Array.isArray(node.children)) {
-    for (const child of node.children) {
-      if (child != null && typeof child === "object" && "type" in child) {
-        collectClasses(child as SoneMetadata, opts, out);
-      }
-    }
-  }
+/** Every node, parents before their children. */
+function* walk(node: SoneMetadataNode): Generator<SoneMetadataNode> {
+  yield node;
+  for (const child of node.children ?? []) yield* walk(child);
 }
 
-// ── Bbox emission (pass 2) ────────────────────────────────────────────────────
+/** A tag, and the box it applies to. Without a box it only names a class. */
+type Item = [tag: string | undefined, box: SoneMetadataBox | null];
 
-function runsFromLine(line: SoneParagraphLine): SoneParagraphLineRun[] {
-  const runs: SoneParagraphLineRun[] = [];
-  for (const seg of line.segments) {
-    if (seg.run && seg.run.width > 0 && seg.run.height > 0) {
-      runs.push(seg.run);
+function textItems(
+  { tag, paragraphs = [] }: SoneMetadataNode,
+  granularity: YoloGranularity,
+  styles: SoneMetadata["styles"],
+): Item[] {
+  if (granularity === "block") {
+    return paragraphs.map(([lines]) => [tag, union(lines)]);
+  }
+  const lines = paragraphs.flatMap(([lines]) => lines);
+  if (granularity === "line") {
+    return lines.map((line) => [tag, union([line])]);
+  }
+  const items: Item[] = [];
+  for (const [segments] of lines) {
+    for (const [text, x, y, width, height, , style = -1] of segments) {
+      if (text === "") continue; // the gap of a tab
+      items.push([
+        styles?.[style]?.tag ?? tag,
+        text.trim() === "" ? null : [x, y, width, height],
+      ]);
     }
   }
-  return runs;
+  return items;
 }
 
-function emitTextBoxes(
-  node: SoneMetadata,
-  blocks: SoneParagraphBlock[],
-  opts: ResolvedOptions,
-  classMap: Map<string, number>,
-  iw: number,
-  ih: number,
-  out: YoloBox[],
-): void {
-  const nodeTag = node.tag;
-
-  for (const { paragraph } of blocks) {
-    if (opts.granularity === "block") {
-      const allRuns: SoneParagraphLineRun[] = [];
-      for (const line of paragraph.lines) allRuns.push(...runsFromLine(line));
-      const rect = unionRun(allRuns);
-      if (!rect) continue;
-      const className = nodeTag ?? opts.catchAllClass;
-      if (className == null) continue;
-      const classId = classMap.get(className);
-      if (classId == null) continue;
-      out.push(
-        makeBox(
-          className,
-          classId,
-          rect.x,
-          rect.y,
-          rect.width,
-          rect.height,
-          iw,
-          ih,
-        ),
-      );
+function collectItems(
+  metadata: SoneMetadata,
+  { granularity, include }: ResolvedOptions,
+): Item[] {
+  const items: Item[] = [];
+  for (const node of walk(metadata)) {
+    const kind = nodeKind(node.type);
+    if (!include.includes(kind)) continue;
+    if (kind !== "text" || granularity === "node") {
+      items.push([node.tag, node.box]);
       continue;
     }
-
-    for (const line of paragraph.lines) {
-      if (opts.granularity === "line") {
-        const rect = unionRun(runsFromLine(line));
-        if (!rect) continue;
-        const className = nodeTag ?? opts.catchAllClass;
-        if (className == null) continue;
-        const classId = classMap.get(className);
-        if (classId == null) continue;
-        out.push(
-          makeBox(
-            className,
-            classId,
-            rect.x,
-            rect.y,
-            rect.width,
-            rect.height,
-            iw,
-            ih,
-          ),
-        );
-        continue;
-      }
-
-      // "segment" granularity
-      for (const seg of line.segments) {
-        if (seg.isTab) continue;
-        const r = seg.run;
-        if (!r || r.width === 0 || r.height === 0) continue;
-        if ((seg as SoneParagraphLineSegment).text.trim() === "") continue;
-        const className = seg.props?.tag ?? nodeTag ?? opts.catchAllClass;
-        if (className == null) continue;
-        const classId = classMap.get(className);
-        if (classId == null) continue;
-        out.push(
-          makeBox(className, classId, r.x, r.y, r.width, r.height, iw, ih),
-        );
-      }
+    if (granularity !== "segment" || !node.paragraphs?.length) {
+      items.push([node.tag, null]);
     }
+    items.push(...textItems(node, granularity, metadata.styles));
   }
-}
-
-function emitBoxes(
-  node: SoneMetadata,
-  opts: ResolvedOptions,
-  classMap: Map<string, number>,
-  iw: number,
-  ih: number,
-  out: YoloBox[],
-): void {
-  const kind = nodeKind(node.type);
-  const included = opts.include.includes(kind);
-
-  if (included) {
-    const isText = kind === "text";
-    const useSubNodeGranularity = isText && opts.granularity !== "node";
-
-    if (useSubNodeGranularity) {
-      const blocks = (node.props as TextProps).blocks;
-      if (blocks?.length) {
-        emitTextBoxes(node, blocks, opts, classMap, iw, ih, out);
-      }
-    } else {
-      // Node-level bbox for all node types (and text when granularity="node")
-      const className = node.tag ?? opts.catchAllClass;
-      if (className != null && node.width > 0 && node.height > 0) {
-        const classId = classMap.get(className);
-        if (classId != null) {
-          out.push(
-            makeBox(
-              className,
-              classId,
-              node.x,
-              node.y,
-              node.width,
-              node.height,
-              iw,
-              ih,
-            ),
-          );
-        }
-      }
-    }
-  }
-
-  if (Array.isArray(node.children)) {
-    for (const child of node.children) {
-      if (child != null && typeof child === "object" && "type" in child) {
-        emitBoxes(child as SoneMetadata, opts, classMap, iw, ih, out);
-      }
-    }
-  }
+  return items;
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -386,21 +252,23 @@ export function toYoloDataset(
         : "__unlabeled__",
   };
 
-  // Pass 1 — collect all class names that will appear in the output
-  const classNames = new Set<string>();
-  collectClasses(metadata, opts, classNames);
+  const items = collectItems(metadata, opts);
+  const nameOf = (tag: string | undefined) => tag || opts.catchAllClass;
 
   // Assign IDs alphabetically for determinism
+  const names = new Set(items.map(([tag]) => nameOf(tag)));
   const classes = new Map<string, number>();
-  for (const [i, name] of [...classNames].sort().entries()) {
-    classes.set(name, i);
+  for (const name of [...names].filter((name) => name != null).sort()) {
+    classes.set(name, classes.size);
   }
 
-  // Pass 2 — emit bounding boxes
-  const iw = metadata.width;
-  const ih = metadata.height;
+  const [, , iw, ih] = metadata.box;
   const boxes: YoloBox[] = [];
-  emitBoxes(metadata, opts, classes, iw, ih, boxes);
+  for (const [tag, box] of items) {
+    const name = nameOf(tag);
+    if (name == null || box == null || box[2] <= 0 || box[3] <= 0) continue;
+    boxes.push(makeBox(name, classes.get(name) as number, box, iw, ih));
+  }
 
   return {
     classes,

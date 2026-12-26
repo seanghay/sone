@@ -2,13 +2,12 @@ import {
   Column,
   Photo,
   Row,
+  type SoneMetadataNode,
   Span,
   sone,
   Text,
   TextDefault,
 } from "../../../src/index.ts";
-import type { TextProps } from "../../../src/nodes/index.ts";
-import type { SoneMetadata } from "../../../src/render/metadata.ts";
 
 import { createOverlay, relative, save } from "../utils.ts";
 
@@ -182,37 +181,18 @@ let paletteIdx = 0;
  * bounding box around each of its text segment runs (as computed by the
  * metadata API via createTextRuns).
  */
-function overlayBboxes(node: SoneMetadata) {
-  if (node.type === "text") {
-    const props = node.props as TextProps;
-    const blocks = props.blocks;
-    if (!blocks?.length) return;
-
+function overlayBboxes({ children = [], paragraphs = [] }: SoneMetadataNode) {
+  if (paragraphs.length > 0) {
     const { stroke, fill } = PALETTE[paletteIdx++ % PALETTE.length];
-
-    for (const { paragraph } of blocks) {
-      for (const line of paragraph.lines) {
-        for (const segment of line.segments) {
-          const r = segment.run;
-          if (r == null || r.width === 0) continue;
-          if (segment.isTab || segment.text.trim() === "") continue;
-
-          ctx.fillRect(r.x, r.y, r.width, r.height, fill);
-          ctx.strokeRect(r.x, r.y, r.width, r.height, stroke, 1.5);
-        }
-      }
-    }
-
-    return; // don't descend into text children
-  }
-
-  if (Array.isArray(node.children)) {
-    for (const child of node.children) {
-      if (child != null && typeof child === "object" && "type" in child) {
-        overlayBboxes(child as SoneMetadata);
+    for (const [segments] of paragraphs.flatMap(([lines]) => lines)) {
+      for (const [text, x, y, width, height] of segments) {
+        if (width === 0 || text.trim() === "") continue;
+        ctx.fillRect(x, y, width, height, fill);
+        ctx.strokeRect(x, y, width, height, stroke, 1.5);
       }
     }
   }
+  children.forEach(overlayBboxes);
 }
 
 overlayBboxes(metadata);

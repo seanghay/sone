@@ -5,6 +5,7 @@ mod doc;
 mod document;
 mod error;
 mod layout;
+mod metadata;
 mod paint;
 mod text;
 

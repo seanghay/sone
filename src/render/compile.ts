@@ -47,7 +47,6 @@ export const DEFAULT_TEXT_PROPS: DefaultTextProps = {
   strokeColor: "black",
   strokeWidth: 0,
   wordSpacing: 0,
-  blocks: [],
   offsetY: 0,
   underline: 0,
   underlineColor: null,

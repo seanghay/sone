@@ -8,15 +8,11 @@ import type { SoneImage } from "../canvas/image.ts";
 import { FontRegistry, GENERIC_FAMILIES } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
 import type { NativeDocument, NativePicture } from "../engine/types.ts";
-import type { ColorValue, SoneNode, SpanProps } from "../nodes/index.ts";
+import type { ColorValue, SoneNode } from "../nodes/index.ts";
 import { type CompiledNode, compile, findFonts } from "./compile.ts";
-import type {
-  SoneMetadata,
-  SoneMetadataPosition,
-  SoneParagraphBlock,
-} from "./metadata.ts";
+import { createMetadata } from "./metadata.ts";
 import { loadImage } from "./resources.ts";
-import { serialize } from "./serialize.ts";
+import { type SerializedDocument, serialize } from "./serialize.ts";
 
 export type { FontSource } from "./resources.ts";
 
@@ -78,7 +74,7 @@ export interface SoneRenderConfig {
 interface Layout {
   document: NativeDocument;
   root: CompiledNode;
-  styles: SpanProps[];
+  source: SerializedDocument;
 }
 
 /** Resolve and lay out a node. The caller disposes of the document. */
@@ -113,11 +109,11 @@ async function layoutNode(
 
   const root = await compile(node, load);
   if (root == null) throw new Error("Unable to create canvas!");
-  const { json, images, styles } = serialize(root);
+  const source = serialize(root);
   const document = await fonts
     .engine()
-    .layout(json, images, config?.width, config?.height);
-  return { document, root, styles };
+    .layout(source.json, source.images, config?.width, config?.height);
+  return { document, root, source };
 }
 
 async function drawWhole(document: NativeDocument, background?: ColorValue) {
@@ -157,12 +153,16 @@ export class Renderer {
   }
 
   async renderWithMetadata(node: SoneNode, config?: SoneRenderConfig) {
-    const layout = await layoutNode(this.fonts, node, config);
+    const { document, root, source } = await layoutNode(
+      this.fonts,
+      node,
+      config,
+    );
     try {
-      const canvas = await drawWhole(layout.document, config?.background);
-      return { canvas, metadata: await createMetadata(layout) };
+      const canvas = await drawWhole(document, config?.background);
+      return { canvas, metadata: await createMetadata(document, root, source) };
     } finally {
-      layout.document.dispose();
+      document.dispose();
     }
   }
 
@@ -293,76 +293,4 @@ export async function renderPages(
   config?: SoneRenderConfig,
 ): Promise<SoneCanvas[]> {
   return shared.renderPages(node, config);
-}
-
-/** Node types whose children are part of the metadata. */
-const CONTAINERS = new Set<CompiledNode["type"]>([
-  "column",
-  "grid",
-  "row",
-  "table",
-  "table-row",
-  "table-cell",
-]);
-
-/** What `Document::metadata` in `engine/document.rs` produces. */
-interface Geometry {
-  id: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  position: SoneMetadataPosition;
-  padding: SoneMetadataPosition;
-  margin: SoneMetadataPosition;
-  children: Geometry[];
-  size?: number;
-  textScale?: number;
-  blocks?: SoneParagraphBlock[];
-}
-
-async function createMetadata({
-  document,
-  root,
-  styles,
-}: Layout): Promise<SoneMetadata> {
-  const nodes = new Map<number, CompiledNode>();
-  const collect = (node: CompiledNode) => {
-    nodes.set(node.id, node);
-    if (node.type === "text") return;
-    for (const child of node.children) collect(child as CompiledNode);
-  };
-  collect(root);
-
-  const describe = (geometry: Geometry): SoneMetadata => {
-    const { id, children, blocks, size, textScale, ...box } = geometry;
-    const node = nodes.get(id) as CompiledNode;
-    const { type } = node;
-    let { props } = node;
-    if (blocks != null) {
-      props = { ...props, size, textScale, blocks };
-      for (const { paragraph } of blocks) {
-        for (const line of paragraph.lines) {
-          for (const segment of line.segments) {
-            const { s: style } = segment as unknown as { s?: number };
-            delete (segment as { s?: number }).s;
-            segment.props = styles[style ?? -1] ?? props;
-          }
-        }
-      }
-    }
-    return {
-      tag: props.tag,
-      type,
-      props,
-      children:
-        type === "text"
-          ? (node.children as SoneMetadata["children"])
-          : CONTAINERS.has(type)
-            ? children.map(describe)
-            : [],
-      ...box,
-    };
-  };
-  return describe(JSON.parse(await document.metadata()));
 }

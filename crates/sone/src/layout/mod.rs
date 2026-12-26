@@ -29,7 +29,8 @@ pub struct Boxed {
     pub y: f32,
     pub width: f32,
     pub height: f32,
-    pub position: Rect<f32>,
+    /// The right and bottom position, for metadata: see `trailing`.
+    pub end: [f32; 2],
     pub border: Rect<f32>,
     pub padding: Rect<f32>,
     pub margin: Rect<f32>,
@@ -336,12 +337,7 @@ impl<'c, 'f> Tree<'c, 'f> {
             y: snap(top, false, text),
             width: extent(at.0, size.width, text),
             height: extent(at.1, size.height, text),
-            position: Rect {
-                left: snap(left, false, text),
-                top: snap(top, false, text),
-                right: snap(trailing.0, false, false),
-                bottom: snap(trailing.1, false, false),
-            },
+            end: [trailing.0, trailing.1].map(|value| snap(value, false, false)),
             border: layout.border,
             padding: layout.padding,
             margin,

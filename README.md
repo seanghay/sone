@@ -103,6 +103,24 @@ await sone(report, {
 }).pdf();
 ```
 
+**Metadata.** `canvasWithMetadata()` also tells you where every node and piece of text ended up. It is plain JSON, kept small by using lists. `toYoloDataset()` and `toCocoDataset()` turn it into training data.
+
+```javascript
+const { metadata } = await sone(Column(Text("Hello ", Span("world").tag("name"))))
+  .canvasWithMetadata();
+
+const [text] = metadata.children;
+const [x, y, width, height] = text.box;
+
+for (const [lines] of text.paragraphs) {
+  for (const [segments] of lines) {
+    for (const [word, x, y, width, height, ascent, style] of segments) {
+      console.log(word, x, y, metadata.styles?.[style]?.tag);
+    }
+  }
+}
+```
+
 New documentation for 2.0 is being written. Until it is ready, the [old reference](https://github.com/seanghay/sone/blob/872af8e5/docs/reference.md) covers every method, and [sone.seanghay.com](https://sone.seanghay.com) describes 1.4. The [visual tests](test/visual/scenes) are over 60 small scenes to copy from, with [what they draw](test/visual/expected).
 
 <details>

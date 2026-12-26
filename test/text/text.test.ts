@@ -1,13 +1,7 @@
 import { expect, test } from "vitest";
-import {
-  renderWithMetadata,
-  Span,
-  sone,
-  Text,
-  type TextNode,
-} from "../../src/index.ts";
+import { Span, sone, Text, type TextNode } from "../../src/index.ts";
 import type { TextProps } from "../../src/nodes/index.ts";
-import type { SoneMetadata } from "../../src/render/metadata.ts";
+import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
 import { layoutNode, layoutText, measureText } from "../fixtures/paragraph.ts";
 
 function textProps(overrides: Partial<TextProps> = {}): TextProps {
@@ -23,12 +17,12 @@ function textProps(overrides: Partial<TextProps> = {}): TextProps {
   };
 }
 
-function getTextParagraphs(metadata: SoneMetadata) {
+function getTextParagraphs(metadata: Metadata) {
   if (metadata.type !== "text") {
     throw new Error(`Expected text metadata, got ${metadata.type}`);
   }
 
-  const props = metadata.props as TextProps;
+  const { props } = metadata;
   if (props.blocks == null) {
     throw new Error("Expected compiled paragraph blocks");
   }
@@ -618,9 +612,9 @@ test("nowrap + autofit shrinks font to fit within width", async () => {
       .autofit(),
   );
 
-  const blocks = getTextParagraphs(metadata as SoneMetadata);
+  const blocks = getTextParagraphs(metadata as Metadata);
   const paragraph = blocks[0].paragraph;
-  const resolvedSize = (metadata as SoneMetadata).props as TextProps;
+  const resolvedSize = (metadata as Metadata).props as TextProps;
 
   expect(paragraph.lines).toHaveLength(1);
   expect(paragraph.width).toBeLessThanOrEqual(containerWidth);
@@ -638,9 +632,9 @@ test("nowrap + autofit grows font to fill a wide container", async () => {
       .autofit(),
   );
 
-  const blocks = getTextParagraphs(metadata as SoneMetadata);
+  const blocks = getTextParagraphs(metadata as Metadata);
   const paragraph = blocks[0].paragraph;
-  const resolvedSize = (metadata as SoneMetadata).props as TextProps;
+  const resolvedSize = (metadata as Metadata).props as TextProps;
 
   expect(paragraph.lines).toHaveLength(1);
   expect(paragraph.width).toBeLessThanOrEqual(containerWidth);
@@ -658,7 +652,7 @@ test("nowrap + autofit always produces a single line", async () => {
       .autofit(),
   );
 
-  const blocks = getTextParagraphs(metadata as SoneMetadata);
+  const blocks = getTextParagraphs(metadata as Metadata);
   expect(blocks[0].paragraph.lines).toHaveLength(1);
   expect(blocks[0].paragraph.width).toBeLessThanOrEqual(containerWidth);
 });
@@ -786,7 +780,7 @@ test("renderWithMetadata distributes justify spacing on non-final lines only", a
       .align("justify"),
   );
 
-  const paragraph = getTextParagraphs(metadata as SoneMetadata)[0].paragraph;
+  const paragraph = getTextParagraphs(metadata as Metadata)[0].paragraph;
   const firstLine = paragraph.lines[0];
   const lastLine = paragraph.lines[paragraph.lines.length - 1];
 
@@ -817,7 +811,7 @@ test("renderWithMetadata keeps truncated final line out of justify expansion", a
       .textOverflow("ellipsis"),
   );
 
-  const paragraph = getTextParagraphs(metadata as SoneMetadata)[0].paragraph;
+  const paragraph = getTextParagraphs(metadata as Metadata)[0].paragraph;
   const lastLine = paragraph.lines[paragraph.lines.length - 1];
   const lastRunWidth = lastLine.segments.reduce(
     (width, segment) => width + (segment.run?.width ?? 0),
@@ -839,7 +833,7 @@ test("renderWithMetadata applies first-line and hanging indents to text runs", a
       .hangingIndent(36),
   );
 
-  const paragraph = getTextParagraphs(metadata as SoneMetadata)[0].paragraph;
+  const paragraph = getTextParagraphs(metadata as Metadata)[0].paragraph;
 
   expect(paragraph.lines.length).toBeGreaterThan(1);
   expect(paragraph.lines[0].segments[0].run?.x).toBe(18);
@@ -854,12 +848,12 @@ test("renderWithMetadata swaps text footprint for 270 degree orientation", async
     Text("rotate me").font("GeistMono").size(20).orientation(270),
   );
 
-  expect((rotated as SoneMetadata).width).toBeCloseTo(
-    (horizontal as SoneMetadata).height,
+  expect((rotated as Metadata).width).toBeCloseTo(
+    (horizontal as Metadata).height,
     3,
   );
-  expect((rotated as SoneMetadata).height).toBeCloseTo(
-    (horizontal as SoneMetadata).width,
+  expect((rotated as Metadata).height).toBeCloseTo(
+    (horizontal as Metadata).width,
     3,
   );
 });
@@ -915,11 +909,11 @@ test("text orientation swaps the layout footprint at 90 degrees", async () => {
     Text("Rotate me").size(24).orientation(90),
   );
 
-  expect(Math.round((rotated.metadata as SoneMetadata).width)).toBe(
-    Math.round((normal.metadata as SoneMetadata).height),
+  expect(Math.round((rotated.metadata as Metadata).width)).toBe(
+    Math.round((normal.metadata as Metadata).height),
   );
-  expect(Math.round((rotated.metadata as SoneMetadata).height)).toBe(
-    Math.round((normal.metadata as SoneMetadata).width),
+  expect(Math.round((rotated.metadata as Metadata).height)).toBe(
+    Math.round((normal.metadata as Metadata).width),
   );
 });
 
@@ -928,7 +922,7 @@ test("justified text distributes extra width across every space", async () => {
     Text("Alpha  Beta   Gamma Delta").size(20).align("justify").width(140),
   );
 
-  const blocks = getTextParagraphs(metadata as SoneMetadata);
+  const blocks = getTextParagraphs(metadata as Metadata);
   const line = blocks[0].paragraph.lines[0];
   const runWidth = line.segments.reduce(
     (sum: number, segment) => sum + (segment.run?.width ?? 0),
@@ -945,7 +939,7 @@ test("justified wrapped lines trim trailing whitespace before layout", async () 
     Text("Alpha Beta Gamma Delta").size(20).align("justify").width(120),
   );
 
-  const firstLine = getTextParagraphs(metadata as SoneMetadata)[0].paragraph
+  const firstLine = getTextParagraphs(metadata as Metadata)[0].paragraph
     .lines[0];
   const tail = firstLine.segments[firstLine.segments.length - 1];
 
@@ -960,8 +954,8 @@ test("renderWithMetadata keeps Knuth-Plass output in compiled text props", async
     Text(text).font("GeistMono").size(20).width(300).lineBreak("knuth-plass"),
   );
 
-  const paragraph = getTextParagraphs(metadata as SoneMetadata)[0].paragraph;
-  expect(((metadata as SoneMetadata).props as TextProps).lineBreak).toBe(
+  const paragraph = getTextParagraphs(metadata as Metadata)[0].paragraph;
+  expect(((metadata as Metadata).props as TextProps).lineBreak).toBe(
     "knuth-plass",
   );
   expect(getLineTexts(paragraph)).toEqual([

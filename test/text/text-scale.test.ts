@@ -1,20 +1,19 @@
 import { expect, test } from "vitest";
 import {
-  renderWithMetadata,
   Span,
   sone,
   Text,
   TextDefault,
   type TextNode,
 } from "../../src/index.ts";
-import type { TextProps } from "../../src/nodes/index.ts";
+import { renderWithMetadata } from "../fixtures/metadata.ts";
 
 const LONG = "The quick brown fox jumps over the lazy dog again and again";
 const KHMER = "ភាសាខ្មែរមានអក្សរស្អាត";
 
 async function render(node: TextNode) {
   const { metadata } = await renderWithMetadata(node);
-  const { size, textScale, blocks } = metadata.props as Required<TextProps>;
+  const { size, textScale, blocks = [] } = metadata.props;
   const lines = blocks.flatMap(({ paragraph }) => paragraph.lines);
   const segments = lines.map((line) => line.segments);
   return {
@@ -130,7 +129,7 @@ test("font variations add up through defaults, text and spans", async () => {
   const { metadata } = await renderWithMetadata(
     TextDefault(text.font("NotoSansKhmer")).fontVariation("wdth", 62.5),
   );
-  const { blocks } = metadata.props as Required<TextProps>;
+  const { blocks = [] } = metadata.props;
   const both = khmer().fontVariation("wdth", 62.5).fontVariation("wght", 900);
   expect(blocks[0].paragraph.lines[0].width).toBe((await render(both)).width);
 });

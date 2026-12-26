@@ -1,7 +1,6 @@
 //! A parsed and laid out document, ready to draw as often as needed.
 use std::rc::Rc;
 
-use serde_json::{json, Value};
 use skia_safe::{ClipOp, Image, Picture, PictureRecorder, Rect};
 
 use crate::{
@@ -10,9 +9,9 @@ use crate::{
     error::Result,
     layout::pages,
     layout::{Boxed, Context, Space},
-    paint::{frame, Painter},
+    metadata::metadata,
+    paint::Painter,
     text::fonts::{Faces, Fonts},
-    text::{describe, place},
 };
 
 pub struct Document {
@@ -113,35 +112,6 @@ impl Document {
     }
 
     pub fn metadata(&self) -> String {
-        metadata(&self.root, 0., 0.).to_string()
+        metadata(&self.root)
     }
-}
-
-fn sides(rect: taffy::Rect<f32>) -> Value {
-    json!({ "top": rect.top, "left": rect.left, "right": rect.right, "bottom": rect.bottom })
-}
-
-fn metadata(item: &Boxed, x: f32, y: f32) -> Value {
-    let children = item.children.iter();
-    let children = children.map(|child| metadata(child, x + child.x, y + child.y));
-    let mut out = json!({
-        "id": item.node.id,
-        "x": x,
-        "y": y,
-        "width": item.width,
-        "height": item.height,
-        "position": sides(item.position),
-        "padding": sides(item.padding),
-        "margin": sides(item.margin),
-        "children": children.collect::<Vec<_>>(),
-    });
-    if let (Some(layout), Some(text)) = (&item.text, &item.node.text) {
-        // Positions are reported as if the text was not turned.
-        let frame = frame(item, text, 0, (x, y));
-        let placed = place(&layout.paragraphs, &text.options, frame);
-        out["blocks"] = describe(&layout.paragraphs, &placed, frame);
-        out["size"] = layout.style.font.size.into();
-        out["textScale"] = layout.style.font.scale.into();
-    }
-    out
 }

@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
-import { renderWithMetadata, Text, type TextNode } from "../../src/index.ts";
-import type { TextProps } from "../../src/nodes/index.ts";
+import { Text, type TextNode } from "../../src/index.ts";
+import { renderWithMetadata } from "../fixtures/metadata.ts";
 
 const LONG = "The quick brown fox jumps over the lazy dog again and again";
 
 async function render(node: TextNode) {
   const { metadata } = await renderWithMetadata(node.font("GeistMono"));
-  const { size, blocks } = metadata.props as Required<TextProps>;
+  const { size, blocks = [] } = metadata.props;
   const lines = blocks.flatMap(({ paragraph }) =>
     paragraph.lines.map((line) => line.segments.map((s) => s.text).join("")),
   );

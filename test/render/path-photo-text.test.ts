@@ -1,19 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import {
-  Column,
-  Path,
-  Photo,
-  renderWithMetadata,
-  Text,
-} from "../../src/index.ts";
-import type { SoneMetadata } from "../../src/render/metadata.ts";
+import { Column, Path, Photo, Text } from "../../src/index.ts";
+import { type Metadata, renderWithMetadata } from "../fixtures/metadata.ts";
 
 const testImage = fileURLToPath(
   new URL("../fixtures/images/kouprey.jpg", import.meta.url),
 );
 
-function findByTag(node: SoneMetadata, tag: string): SoneMetadata {
+function findByTag(node: Metadata, tag: string): Metadata {
   if (node.props.tag === tag) return node;
   if (!Array.isArray(node.children)) {
     throw new Error(`Tag ${tag} not found`);
@@ -21,7 +15,7 @@ function findByTag(node: SoneMetadata, tag: string): SoneMetadata {
   for (const child of node.children) {
     if (typeof child === "string") continue;
     try {
-      return findByTag(child as SoneMetadata, tag);
+      return findByTag(child as Metadata, tag);
     } catch {
       //
     }

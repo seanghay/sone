@@ -13,6 +13,8 @@ export interface SerializedDocument {
   images: NativeImage[];
   /** What text segments refer to by index. */
   styles: SpanProps[];
+  /** The index of each span's style. */
+  spans: Map<SpanNode, number>;
 }
 
 /** Props that are written separately or that the engine has no use for. */
@@ -22,7 +24,6 @@ const ELSEWHERE = new Set([
   "background",
   "clipImage",
   "listStyle",
-  "blocks",
 ]);
 
 /** Text defaults that the engine shares, so they need not be sent. */
@@ -60,6 +61,7 @@ function replaceLoneSurrogates(json: string): string {
 export function serialize(root: CompiledNode): SerializedDocument {
   const images: NativeImage[] = [];
   const styles: SpanProps[] = [];
+  const spans = new Map<SpanNode, number>();
   // Many spans are styled alike, as in highlighted code.
   const styleIndexes = new Map<string, number>();
 
@@ -78,7 +80,9 @@ export function serialize(root: CompiledNode): SerializedDocument {
   const child = (item: CompiledNode | SpanNode | string): string => {
     if (typeof item === "string") return JSON.stringify(item);
     if (item.type === "span") {
-      return `[${style(item.props)},${JSON.stringify(item.children)}]`;
+      const index = style(item.props);
+      spans.set(item, index);
+      return `[${index},${JSON.stringify(item.children)}]`;
     }
     return node(item as CompiledNode);
   };
@@ -105,5 +109,5 @@ export function serialize(root: CompiledNode): SerializedDocument {
 
   const tree = node(root);
   const json = `{"styles":[${[...styleIndexes.keys()]}],"root":${tree}}`;
-  return { json: replaceLoneSurrogates(json), images, styles };
+  return { json: replaceLoneSurrogates(json), images, styles, spans };
 }

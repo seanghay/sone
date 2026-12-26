@@ -2,19 +2,18 @@ import { expect, test } from "vitest";
 import {
   Column,
   renderPages,
-  renderWithMetadata,
   type SoneNode,
   Text,
   TextDefault,
 } from "../../src/index.ts";
-import type { TextProps } from "../../src/nodes/index.ts";
+import { renderWithMetadata } from "../fixtures/metadata.ts";
 
 const text = (content: string) =>
   Text(content).font("GeistMono").size(20).lineHeight(1);
 
 async function layout(node: SoneNode) {
   const { metadata } = await renderWithMetadata(node);
-  const { blocks } = metadata.props as Required<TextProps>;
+  const { blocks = [] } = metadata.props;
   const tops = blocks.flatMap(({ paragraph }) =>
     paragraph.lines.flatMap((line) => line.segments.map((s) => s.run!.y)),
   );
@@ -72,7 +71,7 @@ test("is part of the height autofit fills", async () => {
         .paragraphSpacing(spacing)
         .autofit(),
     );
-    return (metadata.props as TextProps).size;
+    return metadata.props.size;
   };
   expect(await size(0)).toBe(50);
   expect(await size(40)).toBe(30);

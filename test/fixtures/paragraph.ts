@@ -1,16 +1,13 @@
 /** Laying out text through the public API and reading back its lines. */
 
-import { Column, renderWithMetadata, Text } from "../../src/index.ts";
+import { Column, Text } from "../../src/index.ts";
 import type { SpanNode, TextNode, TextProps } from "../../src/nodes/index.ts";
-import type {
-  SoneMetadata,
-  SoneParagraphBlock,
-} from "../../src/render/metadata.ts";
+import { type Block, type Metadata, renderWithMetadata } from "./metadata.ts";
 
 type Content = Array<string | SpanNode>;
 
-const blocksOf = (metadata: SoneMetadata): SoneParagraphBlock[] => {
-  const { blocks } = metadata.props as TextProps;
+const blocksOf = (metadata: Metadata): Block[] => {
+  const { blocks } = metadata.props;
   if (blocks == null) throw new Error("Expected paragraph blocks");
   return blocks;
 };
@@ -20,24 +17,24 @@ export async function layoutText(
   children: Content,
   width: number,
   props: Partial<TextProps> = {},
-): Promise<SoneParagraphBlock[]> {
+): Promise<Block[]> {
   const text = Text(...children);
   Object.assign(text.props, props);
   if (!Number.isFinite(width)) {
     const { metadata } = await renderWithMetadata(text);
-    return blocksOf(metadata as SoneMetadata);
+    return blocksOf(metadata);
   }
   const { metadata } = await renderWithMetadata(Column(text).width(width));
-  return blocksOf((metadata as SoneMetadata).children[0] as SoneMetadata);
+  return blocksOf(metadata.children[0]);
 }
 
 /** Paragraphs of a text node that is itself `width` wide. */
 export async function layoutNode(
   node: TextNode,
   width: number,
-): Promise<SoneParagraphBlock[]> {
+): Promise<Block[]> {
   const { metadata } = await renderWithMetadata(node.width(width));
-  return blocksOf(metadata as SoneMetadata);
+  return blocksOf(metadata);
 }
 
 /** Width of unwrapped text, trailing spaces included. */
