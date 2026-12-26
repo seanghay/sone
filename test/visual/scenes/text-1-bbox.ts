@@ -12,7 +12,7 @@ import type { SoneMetadata } from "../../../src/render/metadata.ts";
 
 import { createOverlay, relative, save } from "../utils.ts";
 
-const imageUrl = relative("../image/kouprey.jpg");
+const imageUrl = relative("../fixtures/images/kouprey.jpg");
 
 // Same root as text-1.ts
 const root = Column(

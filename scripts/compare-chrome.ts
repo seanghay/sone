@@ -29,15 +29,15 @@ const CHROME_PATH =
 
 // Embed fonts as base64 so the browser page can load them without a server.
 const geistMonoBase64 = (
-  await fs.readFile(relative("../test/font/GeistMono-Regular.woff2"))
+  await fs.readFile(relative("../test/fixtures/fonts/GeistMono-Regular.woff2"))
 ).toString("base64");
 
 const notoSansKhmerBase64 = (
-  await fs.readFile(relative("../test/font/NotoSansKhmer.ttf"))
+  await fs.readFile(relative("../test/fixtures/fonts/NotoSansKhmer.ttf"))
 ).toString("base64");
 
 const moulBase64 = (
-  await fs.readFile(relative("../test/font/Moul-Regular.ttf"))
+  await fs.readFile(relative("../test/fixtures/fonts/Moul-Regular.ttf"))
 ).toString("base64");
 
 // ─── font registry ─────────────────────────────────────────────────────────────

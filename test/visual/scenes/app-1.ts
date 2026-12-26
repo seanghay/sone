@@ -29,7 +29,11 @@ function Selector(icon: string, text: string, check?: boolean) {
   return Row(
     Photo(icon).preserveAspectRatio().width(64),
     Text(text).font("Inter Khmer").size(40).weight(500).flex(1),
-    Photo(check ? "./test/image/check-orange.svg" : "./test/image/check.svg")
+    Photo(
+      check
+        ? "./test/fixtures/images/check-orange.svg"
+        : "./test/fixtures/images/check.svg",
+    )
       .preserveAspectRatio()
       .width(44)
       .fill("blue"),
@@ -50,7 +54,7 @@ function Selector(icon: string, text: string, check?: boolean) {
 
 const root = Column(
   Column().flex(1),
-  Photo("./test/image/kouprey.jpg")
+  Photo("./test/fixtures/images/kouprey.jpg")
     .size(200)
     .scaleType("cover")
     .borderColor("orange")
@@ -76,8 +80,8 @@ const root = Column(
     .font("Inter Khmer"),
 
   Column(
-    Selector("./test/image/cambodia.svg", "ភាសាខ្មែរ"),
-    Selector("./test/image/english.svg", "English", true),
+    Selector("./test/fixtures/images/cambodia.svg", "ភាសាខ្មែរ"),
+    Selector("./test/fixtures/images/english.svg", "English", true),
   )
     .marginTop(44)
     .gap(22),

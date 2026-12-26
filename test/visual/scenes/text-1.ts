@@ -8,7 +8,7 @@ import {
 } from "../../../src/index.ts";
 import { relative, writeCanvasToFile } from "../utils.ts";
 
-const imageUrl = relative("../image/kouprey.jpg");
+const imageUrl = relative("../fixtures/images/kouprey.jpg");
 
 const root = Column(
   //

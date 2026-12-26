@@ -17,7 +17,7 @@ import {
 import { loadImage } from "../../src/render/resources.ts";
 
 const sampleImageFile = fileURLToPath(
-  new URL("../image/kouprey.jpg", import.meta.url),
+  new URL("../fixtures/images/kouprey.jpg", import.meta.url),
 );
 
 test("compile get ids", async () => {

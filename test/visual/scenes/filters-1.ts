@@ -1,7 +1,7 @@
 import { Column, Grid, Photo, Text } from "../../../src/index.ts";
 import { relative, writeCanvasToFile } from "../utils.ts";
 
-const photo = relative("../image/kouprey.jpg");
+const photo = relative("../fixtures/images/kouprey.jpg");
 
 const SIZE = 200;
 

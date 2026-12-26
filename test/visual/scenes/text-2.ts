@@ -2,7 +2,7 @@ import { Column, Photo, Span, Text, TextDefault } from "../../../src/index.ts";
 import { relative, writeCanvasToFile } from "../utils.ts";
 
 const root = Column(
-  Photo(relative("../image/sone.svg")).size(220).tag("logo"),
+  Photo(relative("../fixtures/images/sone.svg")).size(220).tag("logo"),
   //
   TextDefault(
     Text("ក្រុមសង្កេតការណ៍អន្តរកាល ៧ប្រទេសចុះពិនិត្យបទឈប់បាញ់នៅព្រំដែនកម្ពុជា-ថៃ")

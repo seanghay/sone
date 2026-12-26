@@ -5,7 +5,7 @@ import { writeCanvasToFile } from "../utils.ts";
 function ResumeHeader() {
   return Column(
     // Profile photo
-    Photo("./test/image/kouprey.jpg")
+    Photo("./test/fixtures/images/kouprey.jpg")
       .size(120)
       .scaleType("cover")
       .rounded(60)

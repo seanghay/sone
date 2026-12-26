@@ -2,7 +2,7 @@ import { Font } from "../../../src/index.ts";
 import { Column, Span, Text, TextDefault } from "../../../src/nodes/index.ts";
 import { writeCanvasToFile } from "../utils.ts";
 
-await Font.load("NotoSansArabic", "./test/font/NotoSansArabic.ttf");
+await Font.load("NotoSansArabic", "./test/fixtures/fonts/NotoSansArabic.ttf");
 
 const root = Column(
   // Title

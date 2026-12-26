@@ -10,7 +10,7 @@ import {
 import type { SoneMetadata } from "../../src/render/metadata.ts";
 
 const testImage = fileURLToPath(
-  new URL("../image/kouprey.jpg", import.meta.url),
+  new URL("../fixtures/images/kouprey.jpg", import.meta.url),
 );
 
 function findByTag(node: SoneMetadata, tag: string): SoneMetadata {

@@ -21,7 +21,9 @@ import { layoutText, measureText } from "../fixtures/paragraph.ts";
 
 const font = async (name: string) =>
   new Uint8Array(
-    await readFile(fileURLToPath(new URL(`../font/${name}`, import.meta.url))),
+    await readFile(
+      fileURLToPath(new URL(`../fixtures/fonts/${name}`, import.meta.url)),
+    ),
   );
 
 let skia: SkiaKit;

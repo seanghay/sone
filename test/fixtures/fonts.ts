@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { Font } from "../../src/index.ts";
 
 const fontPath = (name: string) =>
-  fileURLToPath(new URL(`../font/${name}`, import.meta.url));
+  fileURLToPath(new URL(`./fonts/${name}`, import.meta.url));
 
 /** family -> file, in registration order. A family can have several files. */
 export const TEST_FONTS: Array<[string, string]> = [

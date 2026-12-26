@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="test/image/sone.svg" width="72" alt="">
+<img src="test/fixtures/images/sone.svg" width="72" alt="">
 
 # Sone
 

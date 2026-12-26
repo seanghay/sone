@@ -1,8 +1,8 @@
 import { Column, Photo, qrcode, Row } from "../../../src/index.ts";
 import { relative, writeCanvasToFile } from "../utils.ts";
 
-const imageUrl = relative("../image/kouprey.jpg");
-const svgUrl = relative("../image/tiger.svg");
+const imageUrl = relative("../fixtures/images/kouprey.jpg");
+const svgUrl = relative("../fixtures/images/tiger.svg");
 
 console.time("render to file");
 

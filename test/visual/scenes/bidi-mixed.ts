@@ -2,8 +2,8 @@ import { Font } from "../../../src/index.ts";
 import { Column, Row, Text } from "../../../src/nodes/index.ts";
 import { writeCanvasToFile } from "../utils.ts";
 
-await Font.load("NotoSansArabic", "./test/font/NotoSansArabic.ttf");
-await Font.load("NotoSansHebrew", "./test/font/NotoSansHebrew.ttf");
+await Font.load("NotoSansArabic", "./test/fixtures/fonts/NotoSansArabic.ttf");
+await Font.load("NotoSansHebrew", "./test/fixtures/fonts/NotoSansHebrew.ttf");
 
 const root = Column(
   Text("Mixed Bidi Text Rendering")

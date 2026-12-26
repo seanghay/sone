@@ -12,7 +12,7 @@ import {
 } from "../../src/index.ts";
 
 const relative = (p: string) => fileURLToPath(new URL(p, import.meta.url));
-const imageUrl = relative("../image/kouprey.jpg");
+const imageUrl = relative("../fixtures/images/kouprey.jpg");
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

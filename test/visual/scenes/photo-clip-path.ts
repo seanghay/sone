@@ -1,7 +1,7 @@
 import { Column, Photo, Row } from "../../../src/index.ts";
 import { relative, writeCanvasToFile } from "../utils.ts";
 
-const img = relative("../image/kouprey.jpg");
+const img = relative("../fixtures/images/kouprey.jpg");
 
 // Triangle clip path
 const trianglePath = "M 75 0 L 150 150 L 0 150 Z";

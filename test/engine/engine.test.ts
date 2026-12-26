@@ -17,7 +17,7 @@ import {
 import { registerTestFonts } from "../fixtures/fonts.ts";
 
 const fontPath = (name: string) =>
-  fileURLToPath(new URL(`../font/${name}`, import.meta.url));
+  fileURLToPath(new URL(`../fixtures/fonts/${name}`, import.meta.url));
 
 const document = () =>
   Column(
@@ -80,7 +80,7 @@ describe("engine", () => {
 
   test("an SVG image cannot read local files", async () => {
     const target = fileURLToPath(
-      new URL("../image/kouprey.jpg", import.meta.url),
+      new URL("../fixtures/images/kouprey.jpg", import.meta.url),
     );
     const svg = (href: string) =>
       Buffer.from(

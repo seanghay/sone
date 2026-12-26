@@ -61,7 +61,7 @@ const cover = Column(
   Column(
     label("FEATURE SHOWCASE"),
     Row(
-      Photo(relative("../../test/image/sone.svg"))
+      Photo(relative("../../test/fixtures/images/sone.svg"))
         .width(60)
         .height(70)
         .shrink(0),
@@ -804,7 +804,10 @@ const summarySection = Column(
 // ── Header ─────────────────────────────────────────────────────────────────────
 const pageHeader = Row(
   Row(
-    Photo(relative("../../test/image/sone.svg")).width(18).height(21).shrink(0),
+    Photo(relative("../../test/fixtures/images/sone.svg"))
+      .width(18)
+      .height(21)
+      .shrink(0),
     Text("Sone").size(10).weight("bold").color(INK),
   )
     .gap(8)
