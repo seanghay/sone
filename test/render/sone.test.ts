@@ -15,7 +15,7 @@ test("generate a simple jpeg buffer", async () => {
 
   // save as buffer
   if (!Font.has("NotoSansKhmer")) {
-    await Font.load("NotoSansKhmer", "test/font/NotoSansKhmer.ttf");
+    await Font.load("NotoSansKhmer", "test/fixtures/fonts/NotoSansKhmer.ttf");
   }
   const buffer = await sone(Document()).jpg();
   expect(buffer).toBeDefined();

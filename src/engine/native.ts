@@ -1,5 +1,5 @@
 /**
- * Finding the native addon built from `crates/sone-engine`.
+ * Finding the native addon built from `crates/sone`.
  */
 import type { NativeEngine } from "./types.ts";
 

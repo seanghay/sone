@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { Column, Photo, Row, render, Span, Text } from "../../src/index.ts";
 
 const sampleImageFile = fileURLToPath(
-  new URL("../image/kouprey.jpg", import.meta.url),
+  new URL("../fixtures/images/kouprey.jpg", import.meta.url),
 );
 
 test("render complex layout with mixed components", async () => {

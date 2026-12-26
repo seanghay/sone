@@ -7,8 +7,9 @@
  */
 
 import { Column, Row, Span, sone, Text } from "../src/index.ts";
-// Side-effect import: registers fonts (Sone uses no system fonts).
-import "../test/visual/load-test-fonts.ts";
+import { registerTestFonts } from "../test/fixtures/fonts.ts";
+
+await registerTestFonts();
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 const args = Object.fromEntries(

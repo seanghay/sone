@@ -1,5 +1,5 @@
 /**
- * Encoder for the drawing command stream read by `crates/sone-engine/src/engine/paint/stream.rs`.
+ * Encoder for the drawing command stream read by `crates/sone/src/paint/stream.rs`.
  *
  * A whole canvas is recorded into one `Float32Array` and crosses into Rust in a
  * single call. The two files must agree on opcodes and field order.

@@ -5,5 +5,4 @@
 *.ttf binary
 *.woff2 binary
 Cargo.lock linguist-generated
-docs/** linguist-documentation
-examples/** linguist-documentation
+package-lock.json linguist-generated

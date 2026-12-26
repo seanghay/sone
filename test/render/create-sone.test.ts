@@ -13,7 +13,7 @@ import {
 import { registerTestFonts } from "../fixtures/fonts.ts";
 
 const path = (file: string) =>
-  fileURLToPath(new URL(`../font/${file}`, import.meta.url));
+  fileURLToPath(new URL(`../fixtures/fonts/${file}`, import.meta.url));
 const MONO = path("GeistMono-Regular.ttf");
 const KHMER = path("NotoSansKhmer.ttf");
 

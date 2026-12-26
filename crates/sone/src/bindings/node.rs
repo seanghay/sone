@@ -1,0 +1,440 @@
+//! Node.js binding.
+use std::cell::RefCell;
+
+use napi::bindgen_prelude::*;
+use napi_derive::napi;
+use skia_safe::{Data, Image, Picture};
+
+use crate::{
+    bindings::worker::{Stop, Studio, Worker},
+    css,
+    document::{self, Document},
+    error,
+    highlight::Highlighter,
+    paint::{
+        export::{self, Format, Page},
+        images,
+        stream::{self, Resources},
+    },
+};
+
+fn fail(message: impl Into<String>) -> Error {
+    Error::from_reason(message.into())
+}
+
+fn deleted() -> Error {
+    fail("This object has been deleted.")
+}
+
+/// Grammars and themes for syntax highlighting.
+#[napi]
+pub struct NativeHighlighter(Highlighter);
+
+#[napi]
+impl NativeHighlighter {
+    #[napi(constructor)]
+    pub fn new(source: String) -> Result<Self> {
+        Highlighter::new(&source).map(Self).map_err(fail)
+    }
+
+    /// Styled tokens of each line, as JSON.
+    #[napi]
+    pub fn tokens(&mut self, code: String, language: String, theme: u32) -> Result<String> {
+        let tokens = self.0.tokens(&code, &language, theme as usize);
+        tokens.map_err(fail)
+    }
+}
+
+type Settle<T> = Box<dyn FnOnce(Env) -> Result<T>>;
+
+/// Run `job` on the worker, giving JavaScript a promise for what `wrap` makes of
+/// its result.
+fn promise<'env, T, J: ToNapiValue + 'static>(
+    env: &'env Env,
+    worker: &Worker,
+    job: impl FnOnce(&mut Studio) -> error::Result<T> + Send + 'static,
+    wrap: impl FnOnce(T) -> J + Send + 'static,
+) -> Result<Object<'env>>
+where
+    T: Send + 'static,
+{
+    let (deferred, promise) = env.create_deferred::<J, Settle<J>>()?;
+    worker.run(job, move |outcome| match outcome {
+        Ok(value) => deferred.resolve(Box::new(move |_| Ok(wrap(value)))),
+        Err(message) => deferred.reject(fail(message)),
+    });
+    Ok(promise)
+}
+
+thread_local! {
+    /// The workers of this JavaScript thread.
+    static STOPS: RefCell<Vec<Stop>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Stop the workers of this JavaScript thread. For when it is about to end:
+/// Node.js runs cleanup hooks for its own workers, but not in `process.exit()`.
+#[napi]
+pub fn shutdown() {
+    for stop in STOPS.take() {
+        stop.stop();
+    }
+}
+
+/// Registered fonts and their caches, with a thread of their own to lay out and
+/// draw on. Calls take effect in the order they are made.
+#[napi]
+pub struct NativeFonts(Option<Worker>);
+
+#[napi]
+impl NativeFonts {
+    #[napi(constructor)]
+    pub fn new(env: Env) -> Result<Self> {
+        let (worker, stop) = Worker::start().map_err(|error| fail(error.to_string()))?;
+        STOPS.with_borrow_mut(|stops| {
+            if stops.is_empty() {
+                env.add_env_cleanup_hook((), |_| shutdown())?;
+            }
+            stops.retain(|stop| !stop.is_finished());
+            stops.push(stop);
+            Ok::<_, Error>(())
+        })?;
+        Ok(Self(Some(worker)))
+    }
+
+    fn worker(&self) -> Result<&Worker> {
+        self.0.as_ref().ok_or_else(deleted)
+    }
+
+    /// False when the data is not a font.
+    #[napi(ts_return_type = "Promise<boolean>")]
+    pub fn register<'env>(
+        &self,
+        env: &'env Env,
+        family: String,
+        bytes: &[u8],
+    ) -> Result<Object<'env>> {
+        let data = Data::new_copy(bytes);
+        let job = move |studio: &mut Studio| Ok(studio.fonts.register(&family, data));
+        promise(env, self.worker()?, job, |known| known)
+    }
+
+    #[napi]
+    pub fn unregister(&self, family: String) -> Result<()> {
+        let job = move |studio: &mut Studio| {
+            studio.fonts.unregister(&family);
+            Ok(())
+        };
+        self.worker()?.run(job, |_| ());
+        Ok(())
+    }
+
+    #[napi]
+    pub fn reset(&self) -> Result<()> {
+        let job = |studio: &mut Studio| {
+            studio.fonts.reset();
+            Ok(())
+        };
+        self.worker()?.run(job, |_| ());
+        Ok(())
+    }
+
+    /// Lay out a resolved node tree. Photos refer to `images` by index.
+    #[napi(ts_return_type = "Promise<NativeDocument>")]
+    pub fn layout<'env>(
+        &self,
+        env: &'env Env,
+        json: String,
+        images: Vec<ClassInstance<'_, NativeImage>>,
+        width: Option<f64>,
+        height: Option<f64>,
+    ) -> Result<Object<'env>> {
+        let images = images
+            .iter()
+            .map(|i| i.image.clone().ok_or_else(deleted))
+            .collect::<Result<Vec<_>>>()?;
+        let single = |n: Option<f64>| n.map(|n| n as f32);
+        let (width, height) = (single(width), single(height));
+        let worker = self.worker()?.clone();
+        let job = move |studio: &mut Studio| {
+            let document = Document::new(&mut studio.fonts, &json, images, width, height)?;
+            let (width, height) = document.size();
+            Ok(NativeDocument {
+                id: studio.keep(document),
+                worker,
+                width: width as f64,
+                height: height as f64,
+            })
+        };
+        promise(env, self.worker()?, job, |document| document)
+    }
+
+    /// Let go of the fonts and the thread, once the work already asked for and
+    /// the documents still in use are done.
+    #[napi]
+    pub fn dispose(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// A document on the worker.
+#[napi]
+pub struct NativeDocument {
+    id: u32,
+    worker: Worker,
+    #[napi(readonly)]
+    pub width: f64,
+    #[napi(readonly)]
+    pub height: f64,
+}
+
+#[napi]
+impl NativeDocument {
+    /// Record the document, or the page of it that `page` describes: width,
+    /// height, x, y and optionally the top and height of a band to clip to.
+    #[napi(ts_return_type = "Promise<NativePicture>")]
+    pub fn draw<'env>(
+        &self,
+        env: &'env Env,
+        page: Vec<f64>,
+        background: Option<String>,
+    ) -> Result<Object<'env>> {
+        let page: Vec<f32> = page.into_iter().map(|n| n as f32).collect();
+        let page = document::Page::new(&page).map_err(fail)?;
+        let id = self.id;
+        let job = move |studio: &mut Studio| {
+            let (document, fonts) = studio.open(id)?;
+            document.draw(fonts, &page, background.as_deref())
+        };
+        promise(env, &self.worker, job, |picture| {
+            NativePicture(Some(picture))
+        })
+    }
+
+    /// Offsets at which each page after the first begins.
+    #[napi(ts_return_type = "Promise<number[]>")]
+    pub fn breaks<'env>(&self, env: &'env Env, page_height: f64) -> Result<Object<'env>> {
+        let id = self.id;
+        let job = move |studio: &mut Studio| Ok(studio.open(id)?.0.breaks(page_height as f32));
+        promise(env, &self.worker, job, |breaks| {
+            breaks.into_iter().map(f64::from).collect::<Vec<_>>()
+        })
+    }
+
+    /// Geometry of every node, as JSON.
+    #[napi(ts_return_type = "Promise<string>")]
+    pub fn metadata<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let id = self.id;
+        let job = move |studio: &mut Studio| Ok(studio.open(id)?.0.metadata());
+        promise(env, &self.worker, job, |json| json)
+    }
+
+    /// Free the layout now rather than when the wrapper is collected.
+    #[napi]
+    pub fn dispose(&self) {
+        let id = self.id;
+        let job = move |studio: &mut Studio| {
+            studio.discard(id);
+            Ok(())
+        };
+        self.worker.run(job, |_| ());
+    }
+}
+
+impl Drop for NativeDocument {
+    fn drop(&mut self) {
+        self.dispose();
+    }
+}
+
+/// Parse CSS gradients into a JSON tree.
+#[napi]
+pub fn parse_gradients(source: String) -> Result<String> {
+    css::gradients(&source).map(|v| v.to_string()).map_err(fail)
+}
+
+/// Left, top, right and bottom of SVG path data.
+#[napi]
+pub fn path_bounds(source: String) -> Result<Vec<f64>> {
+    css::path_bounds(&source).map(Into::into).map_err(fail)
+}
+
+/// Returns null when the path data is invalid.
+#[napi]
+pub fn parse_svg_path(source: String) -> Option<Float32Array> {
+    stream::svg_path(&source).map(Into::into)
+}
+
+#[napi]
+pub struct NativeImage {
+    image: Option<Image>,
+    #[napi(readonly)]
+    pub width: i32,
+    #[napi(readonly)]
+    pub height: i32,
+}
+
+#[napi]
+impl NativeImage {
+    fn wrap(image: Image) -> Self {
+        Self {
+            width: image.width(),
+            height: image.height(),
+            image: Some(image),
+        }
+    }
+
+    /// Free the pixels now rather than when the wrapper is collected.
+    #[napi]
+    pub fn dispose(&mut self) {
+        self.image = None;
+    }
+}
+
+/// Returns null when the format is not recognised.
+#[napi]
+pub fn decode_image(bytes: &[u8]) -> Option<NativeImage> {
+    images::decode(bytes).map(NativeImage::wrap)
+}
+
+#[napi]
+pub fn rasterize_svg(markup: String) -> Result<NativeImage> {
+    images::rasterize_svg(&markup)
+        .map(NativeImage::wrap)
+        .map_err(fail)
+}
+
+#[napi]
+pub struct NativePicture(Option<Picture>);
+
+#[napi]
+impl NativePicture {
+    #[napi]
+    pub fn dispose(&mut self) {
+        self.0 = None;
+    }
+
+    fn page(&self, width: f64, height: f64) -> Result<Page> {
+        Ok(Page {
+            picture: self.0.clone().ok_or_else(deleted)?,
+            width: width as f32,
+            height: height as f32,
+        })
+    }
+
+    #[napi]
+    pub fn export(
+        &self,
+        width: f64,
+        height: f64,
+        format: String,
+        quality: u32,
+        density: f64,
+    ) -> Result<Uint8Array> {
+        let format = Format::parse(&format).map_err(fail)?;
+        export::export(&self.page(width, height)?, format, quality, density as f32)
+            .map(Into::into)
+            .map_err(fail)
+    }
+
+    #[napi(ts_return_type = "Promise<Uint8Array>")]
+    pub fn export_async(
+        &self,
+        width: f64,
+        height: f64,
+        format: String,
+        quality: u32,
+        density: f64,
+    ) -> Result<AsyncTask<ExportTask>> {
+        Ok(AsyncTask::new(ExportTask {
+            pages: vec![self.page(width, height)?],
+            single: Some((
+                Format::parse(&format).map_err(fail)?,
+                quality,
+                density as f32,
+            )),
+        }))
+    }
+}
+
+pub struct ExportTask {
+    pages: Vec<Page>,
+    /// Format, quality and density, or `None` to combine the pages into a PDF.
+    single: Option<(Format, u32, f32)>,
+}
+
+impl Task for ExportTask {
+    type Output = Vec<u8>;
+    type JsValue = Uint8Array;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        match self.single {
+            Some((format, quality, density)) => {
+                export::export(&self.pages[0], format, quality, density)
+            }
+            None => export::to_pdf(&self.pages),
+        }
+        .map_err(fail)
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
+        Ok(output.into())
+    }
+}
+
+fn collect_pages(
+    pictures: Vec<ClassInstance<'_, NativePicture>>,
+    sizes: &[f64],
+) -> Result<Vec<Page>> {
+    if sizes.len() != pictures.len() * 2 {
+        return Err(fail("Each PDF page needs a width and a height."));
+    }
+    pictures
+        .iter()
+        .zip(sizes.chunks_exact(2))
+        .map(|(picture, size)| picture.page(size[0], size[1]))
+        .collect()
+}
+
+/// One page per picture. `sizes` holds width and height pairs.
+#[napi]
+pub fn pictures_to_pdf(
+    pictures: Vec<ClassInstance<'_, NativePicture>>,
+    sizes: Vec<f64>,
+) -> Result<Uint8Array> {
+    export::to_pdf(&collect_pages(pictures, &sizes)?)
+        .map(Into::into)
+        .map_err(fail)
+}
+
+#[napi(ts_return_type = "Promise<Uint8Array>")]
+pub fn pictures_to_pdf_async(
+    pictures: Vec<ClassInstance<'_, NativePicture>>,
+    sizes: Vec<f64>,
+) -> Result<AsyncTask<ExportTask>> {
+    Ok(AsyncTask::new(ExportTask {
+        pages: collect_pages(pictures, &sizes)?,
+        single: None,
+    }))
+}
+
+#[napi]
+pub fn record(
+    commands: &[f32],
+    bounds: &[f32],
+    images: Vec<ClassInstance<'_, NativeImage>>,
+    pictures: Vec<ClassInstance<'_, NativePicture>>,
+) -> Result<NativePicture> {
+    let resources = Resources {
+        images: images
+            .iter()
+            .map(|i| i.image.as_ref().ok_or_else(deleted))
+            .collect::<Result<_>>()?,
+        pictures: pictures
+            .iter()
+            .map(|p| p.0.as_ref().ok_or_else(deleted))
+            .collect::<Result<_>>()?,
+    };
+    stream::record(commands, bounds, &resources)
+        .map(|picture| NativePicture(Some(picture)))
+        .map_err(fail)
+}

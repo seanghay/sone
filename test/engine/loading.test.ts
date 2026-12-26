@@ -20,10 +20,13 @@ describe.skipIf(!existsSync(file("prebuilt/sone.wasm")))("sone.wasm", () => {
 });
 
 test("WOFF2 fonts render like the TTF they were made from", async () => {
-  await Font.load("Ttf", await readFile(file("test/font/GeistMono-Bold.ttf")));
+  await Font.load(
+    "Ttf",
+    await readFile(file("test/fixtures/fonts/GeistMono-Bold.ttf")),
+  );
   await Font.load(
     "Woff2",
-    await readFile(file("test/font/GeistMono-Bold-subset.woff2")),
+    await readFile(file("test/fixtures/fonts/GeistMono-Bold-subset.woff2")),
   );
   const draw = (family: string) =>
     sone(Column(Text("Sone").font(family).size(24)).bg("white")).png();

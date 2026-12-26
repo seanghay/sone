@@ -61,13 +61,13 @@ function buildAddon() {
   if (process.platform === "darwin") env.PATH = `/usr/bin:${env.PATH}`;
   cargo("--lib");
   const library = {
-    darwin: "libsone_engine.dylib",
-    win32: "sone_engine.dll",
+    darwin: "libsone.dylib",
+    win32: "sone.dll",
   }[process.platform];
   const addon = join(output, "sone.node");
   // Replace by rename: overwriting a loaded library in place crashes macOS.
   copyFileSync(
-    join(target, "release", library ?? "libsone_engine.so"),
+    join(target, "release", library ?? "libsone.so"),
     `${addon}.tmp`,
   );
   if (process.platform !== "win32") {

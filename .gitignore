@@ -167,12 +167,10 @@ editor/
 CLAUDE.md
 AGENTS.md
 
-# Docs site (Fumadocs / React Router / Vite)
-docs/.react-router/
-docs/build/
-docs/.source/
-
 # Rust engine
 target/
 /prebuilt/*
 !/prebuilt/sone.d.mts
+
+# What scripts/visual.ts draws
+/test/visual/actual/
