@@ -11,7 +11,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 [![Tests](https://github.com/seanghay/sone/actions/workflows/tests.yaml/badge.svg?branch=main)](https://github.com/seanghay/sone/actions/workflows/tests.yaml)
 [![License](https://img.shields.io/npm/l/sone)](LICENSE)
 
-[Documentation](https://sone.seanghay.com) · [Reference](docs/reference.md) · [Examples](examples) · [Changelog](CHANGELOG.md)
+[Documentation](https://sone.seanghay.com) · [API](#api-at-a-glance) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -21,7 +21,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
     <td><img src="test/visual/expected/certificate-1.jpg" alt="Certificate" width="340"></td>
   </tr>
   <tr>
-    <td><img src="examples/business-documents/output/invoice.jpg" alt="Invoice in Khmer and English" width="340"></td>
+    <td><img src="test/visual/expected/invoice-1.jpg" alt="Invoice in Khmer and English" width="340"></td>
     <td><img src="test/visual/expected/app-1.jpg" alt="App interface" width="340"></td>
   </tr>
 </table>
@@ -69,17 +69,41 @@ await writeFile("card.png", await sone(card).png());
 await writeFile("card.pdf", await sone(card).pdf());
 ```
 
-## Learn more
+## API at a glance
 
 | | |
 |---|---|
-| [Fonts](docs/reference.md#font-registration) | Registering fonts and fallbacks |
-| [API](docs/reference.md#api) | Every node and its methods |
-| [Guides](docs/reference.md#guides) | Multi-page PDFs, tab stops, lists, syntax highlighting, right-to-left text |
-| [Datasets](docs/reference.md#datasets-and-metadata) | Layout metadata, YOLO and COCO export |
-| [FAQ](docs/reference.md#faq) | Next.js, edge runtimes, supported environments |
-| [Examples](examples) | Business documents, a live editor, a dataset generator |
-| [Visual tests](test/visual) | Over 60 small scenes with their output |
+| `Column`, `Row` | Flexbox containers |
+| `Grid` | CSS grid |
+| `Text`, `Span`, `TextDefault` | Rich text, styled parts of it, and styles for everything inside |
+| `List`, `ListItem` | Bulleted and numbered lists |
+| `Table`, `TableRow`, `TableCell` | Tables, with cells that span rows and columns |
+| `Photo` | PNG, JPG, WebP and SVG images |
+| `Path`, `ClipGroup` | SVG paths, and clipping to one |
+| `PageBreak` | Starts a new page |
+| `Font`, `createSone` | Loads fonts, for everything or for one renderer |
+
+Style a node by chaining methods such as `.padding(24)`, `.bg("white")` and `.rounded(12)`. `sone(node, options)` then gives you `.pdf()`, `.png()`, `.jpg()`, `.webp()` or `.svg()`.
+
+**Fonts.** List the files of a family together, and `.weight()` and `.style()` pick between them. Any other font you load is a fallback for letters the first one lacks.
+
+```javascript
+await Font.load("Inter", ["Inter-Regular.ttf", "Inter-Bold.ttf"]);
+await Font.load("Khmer", "NotoSansKhmer.ttf");
+
+Text("Total សរុប").font("Inter").weight("bold");
+```
+
+**Pages.** Set `pageHeight` to split a long document. Headers and footers can be functions.
+
+```javascript
+await sone(report, {
+  pageHeight: 1056,
+  footer: ({ pageNumber, totalPages }) => Text(`${pageNumber} / ${totalPages}`),
+}).pdf();
+```
+
+New documentation for 2.0 is being written. Until it is ready, the [old reference](https://github.com/seanghay/sone/blob/872af8e5/docs/reference.md) covers every method, and [sone.seanghay.com](https://sone.seanghay.com) describes 1.4. The [visual tests](test/visual/scenes) are over 60 small scenes to copy from, with [what they draw](test/visual/expected).
 
 <details>
 <summary><strong>More output samples</strong></summary>

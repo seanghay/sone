@@ -6,5 +6,3 @@
 *.woff2 binary
 Cargo.lock linguist-generated
 package-lock.json linguist-generated
-docs/** linguist-documentation
-examples/** linguist-documentation

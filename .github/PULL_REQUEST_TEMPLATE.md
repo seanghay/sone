@@ -6,5 +6,5 @@
 
 - [ ] Tests cover the change
 - [ ] `npm run lint` and `npm test` pass
-- [ ] Visual output is unchanged, or the new images are included
-- [ ] `docs/reference.md` and `CHANGELOG.md` are updated if users would notice
+- [ ] `npm run test:visual` passes, or the new images are included
+- [ ] `CHANGELOG.md` is updated if users would notice

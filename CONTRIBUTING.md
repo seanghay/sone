@@ -45,8 +45,6 @@ On macOS, run the Rust tests with `PATH="/usr/bin:$PATH"`, because Skia's build 
 | `scripts/` | Build, release, benchmark and test runners |
 | `test/` | Tests, in folders that mirror `src/` |
 | `test/visual/` | Scenes, and the images and PDFs they should produce |
-| `docs/` | The documentation site, and `reference.md` |
-| `examples/` | Complete projects that use Sone |
 
 A render goes through these steps:
 
@@ -60,7 +58,7 @@ The engine has two bindings, `node.rs` and `wasm.rs` in `crates/sone/src/binding
 
 - Add a test for each bug fix or new feature.
 - If the output changes on purpose, run `npm run test:visual -- --update` and include the new images. CI fails when a scene no longer looks as expected; it attaches the images that differ.
-- Update `docs/reference.md` and `CHANGELOG.md` when users would notice the change.
+- Update `CHANGELOG.md` when users would notice the change.
 - Start commit messages with a [conventional](https://www.conventionalcommits.org) prefix such as `feat:` or `fix:`.
 
 Two rules protect users:
