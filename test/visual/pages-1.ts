@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Column, Row, sone, Text } from "../../src/index.ts";
 
-// Side-effect import: registers the visual test fonts (CanvasKit has no
+// Side-effect import: registers the visual test fonts (Sone uses no
 // system fonts, so this must run before anything renders).
 import "./load-test-fonts.ts";
 

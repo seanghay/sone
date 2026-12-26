@@ -16,7 +16,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
-import { renderer } from "../../src/backend.ts";
 import {
   Column,
   Photo,
@@ -25,6 +24,7 @@ import {
   sone,
   Text,
 } from "../../src/index.ts";
+import { loadImage } from "../../src/render/resources.ts";
 import { loadVisualTestFonts } from "./load-test-fonts.ts";
 
 const relative = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -340,8 +340,7 @@ const LABEL_FONT = "GeistMono";
 /**
  * Composite the two renders side by side.
  *
- * Built with sone itself rather than a raw 2D context — the Skia backend has no
- * Canvas2D API, and this doubles as a check that Photo/Row/Column behave.
+ * Built with sone itself rather than a raw 2D context — this doubles as a check that Photo/Row/Column behave.
  */
 async function composite(
   slug: string,
@@ -349,8 +348,8 @@ async function composite(
   sonePng: Uint8Array,
   meta: { text: string; fontSize: number; lineHeight: number | "default" },
 ): Promise<void> {
-  const bImg = await renderer.loadImage(browserPng);
-  const sImg = await renderer.loadImage(sonePng);
+  const bImg = await loadImage(browserPng);
+  const sImg = await loadImage(sonePng);
 
   const delta = Math.abs(bImg.height - sImg.height);
   const deltaColor =

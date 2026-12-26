@@ -56,4 +56,6 @@ await sone(doc).pdf();
 
 `createSoneHighlighter` is a one-time async setup that loads themes and grammars. After that, `highlight.Code(...)` is synchronous and cheap — call it as many times as you want during a single render.
 
+In Node.js, Sone tokenizes most languages in Rust, using the grammars and themes from your installed `shiki`. The colors are the same as Shiki's, and the first block renders several times sooner. The few languages that would come out differently, such as Vue, Svelte, Markdown and YAML, are left to Shiki, as is everything in the browser.
+
 For high-throughput pipelines, share one highlighter across many documents.

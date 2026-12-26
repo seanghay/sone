@@ -93,15 +93,15 @@ The shared `cache` carries decoded images across iterations.
 
 Image filters (`.blur`, `.grayscale`, `.brightness`, etc.) each add a render pass. For a one-off hero with a blurred background it's fine. For a 1000-row report where every row applies a filter, baking the desired colors into the source data is much faster.
 
-## Parallelize at the process level, not the request level
+## Render concurrently
 
-Sone is synchronous within a render but `skia` releases the event loop between async boundaries. For Node servers, prefer:
+In Node.js, images and PDFs are encoded on worker threads, so many renders can overlap and the event loop stays free:
 
-- Multiple Node processes (PM2, systemd, K8s replicas) for parallelism
-- One render at a time per process
-- Connection-level keepalive on your HTTP server
+```ts
+const files = await Promise.all(items.map((item) => sone(template(item)).png()));
+```
 
-This pattern saturates CPU more efficiently than `Promise.all` of many concurrent renders within one process.
+Layout still runs on the main thread. The number of threads is set by [`UV_THREADPOOL_SIZE`](https://nodejs.org/api/cli.html#uv_threadpool_sizesize), 4 by default. Synchronous calls such as `canvas.toBuffer("png")` do not use them.
 
 ## Measure before optimizing
 

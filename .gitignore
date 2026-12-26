@@ -171,3 +171,11 @@ AGENTS.md
 docs/.react-router/
 docs/build/
 docs/.source/
+
+# Rust engine
+native/target/
+native/*.node
+native/*.node.tmp
+native/wasm/sone.mjs
+native/wasm/sone.wasm
+native/npm/

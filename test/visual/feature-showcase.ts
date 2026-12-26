@@ -12,7 +12,7 @@ import {
   sone,
   Text,
 } from "../../src/index.ts";
-import type { SonePageInfo } from "../../src/renderer.ts";
+import type { SonePageInfo } from "../../src/render/render.ts";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const relative = (p: string) => fileURLToPath(new URL(p, import.meta.url));

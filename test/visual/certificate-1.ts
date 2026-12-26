@@ -1,4 +1,4 @@
-import { Column, Row, Span, Text } from "../../src/core";
+import { Column, Row, Span, Text } from "../../src/nodes/index";
 import { writeCanvasToFile } from "./utils.ts";
 
 // Certificate Header with ornate styling

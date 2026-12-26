@@ -1,4 +1,4 @@
-import { Column, Photo, Row, Span, Text } from "../../src/core";
+import { Column, Photo, Row, Span, Text } from "../../src/nodes/index";
 import { writeCanvasToFile } from "./utils";
 
 // Header section with name and contact info

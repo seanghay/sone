@@ -1,13 +1,12 @@
 ---
 title: Installation
-description: Install Sone and its native rendering peer dependency.
+description: Install Sone in Node.js or the browser.
 icon: Download
 ---
 
 ## Requirements
 
-- **Node.js 16+** (or Deno / Bun).
-- A platform with a [skia](https://github.com/samizdatco/skia) prebuilt binary — macOS, Linux, and Windows on common architectures are supported.
+- **Node.js 18+** (or Deno / Bun), or a modern browser.
 
 ## Install
 
@@ -15,7 +14,9 @@ icon: Download
 npm install sone
 ```
 
-`skia` is a peer dependency. On most platforms `npm install` will pick up a prebuilt native binary automatically. If installation fails, follow the [skia instructions](https://github.com/samizdatco/skia) for your platform.
+npm installs a prebuilt engine for macOS, Windows and Linux (glibc). On other systems, such as Alpine, Sone uses the WebAssembly build that comes with it, which is slower but gives the same output.
+
+Sone never uses system fonts, so [register at least one](/docs/typography/fonts) before rendering text.
 
 ## Optional dependencies
 
@@ -28,23 +29,14 @@ Sone ships with full TypeScript types. No additional `@types/*` package required
 
 ## Next.js
 
-Externalize the native module so the bundler doesn't try to inline it:
+Leave Sone out of the server bundle, so that Node.js loads the native engine:
 
 ```ts
 // next.config.ts
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: [],
-  webpack: (config, options) => {
-    if (options.isServer) {
-      config.externals = [
-        ...config.externals,
-        
-      ];
-    }
-    return config;
-  },
+  serverExternalPackages: ["sone"],
 };
 
 export default nextConfig;
@@ -52,4 +44,4 @@ export default nextConfig;
 
 ## Browser
 
-Import from the browser entry instead of the default. The browser build does **not** include PDF or SVG output — those require the Node.js backend. See [Browser usage](/docs/advanced/browser).
+Import from `sone` as usual. See [Browser usage](/docs/advanced/browser).

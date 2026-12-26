@@ -13,6 +13,7 @@
   "keywords": [
     "canvas",
     "skia",
+    "rust",
     "wasm",
     "flexbox",
     "layout",
@@ -26,7 +27,8 @@
   "module": "dist/index.mjs",
   "types": "dist/index.d.mts",
   "files": [
-    "dist"
+    "dist",
+    "native/wasm"
   ],
   "exports": {
     ".": {
@@ -48,24 +50,26 @@
         "types": "./dist/shiki.d.cts",
         "default": "./dist/shiki.cjs"
       }
-    }
+    },
+    "./sone.wasm": "./native/wasm/sone.wasm"
   },
   "scripts": {
     "build": "tsdown",
+    "build:native": "node native/build.mjs",
+    "build:wasm": "node native/build.mjs wasm",
     "test": "vitest --run",
+    "test:wasm": "node scripts/test-wasm.mjs",
+    "test:visual": "tsx scripts/visual.ts",
     "test:dev": "vitest",
     "lint": "tsc --noEmit",
-    "bench": "tsx test/benchmark.ts",
-    "format": "biome format --write src/ test/",
-    "prepublishOnly": "npm run build",
+    "bench": "tsx scripts/benchmark.ts",
+    "format": "biome format --write src/ test/ scripts/",
+    "prepublishOnly": "node native/package.mjs check",
     "prepack": "npm run build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.0",
-    "@types/gradient-parser": "^0.1.5",
     "@types/node": "^24.12.0",
-    "@types/object.pick": "^1.3.4",
-    "@types/svg-path-bounds": "^1.0.2",
     "lint-staged": "^16.1.5",
     "puppeteer-core": "^24.40.0",
     "simple-git-hooks": "^2.13.1",
@@ -77,16 +81,7 @@
     "shiki": "^3.0.0"
   },
   "dependencies": {
-    "dequal": "^2.0.3",
-    "figma-squircle": "^1.1.0",
-    "gradient-parser": "^1.1.1",
-    "klona": "^2.0.6",
-    "object.pick": "^1.3.0",
-    "p-memoize": "^7.1.1",
-    "skia": "0.3.0",
-    "svg-path-bounds": "^1.0.2",
-    "uqr": "^0.1.2",
-    "yoga-layout": "^3.2.1"
+    "uqr": "^0.1.2"
   },
   "simple-git-hooks": {
     "pre-commit": "npx lint-staged"
@@ -95,5 +90,10 @@
     "*.{js,ts,cjs,mjs,d.cts,d.mts,jsx,tsx,json,jsonc}": [
       "biome check --write --no-errors-on-unmatched"
     ]
+  },
+  "imports": {
+    "#native": "./native/sone.node",
+    "#wasm": "./native/wasm/sone.mjs",
+    "#sone.wasm": "./native/wasm/sone.wasm"
   }
 }

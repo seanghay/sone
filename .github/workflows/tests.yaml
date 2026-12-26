@@ -9,8 +9,114 @@ on:
     types: [published]
 
 jobs:
+  # Skia is compiled from source where there is no prebuilt binary with the
+  # features Sone uses. The cache makes that a one-time cost.
+  addon:
+    name: Addon ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, platform: darwin, arch: arm64 }
+          - { os: macos-15-intel, platform: darwin, arch: x64 }
+          - { os: windows-latest, platform: win32, arch: x64 }
+          # An older glibc than Ubuntu's, so that the addon also loads on
+          # Amazon Linux 2023 (AWS Lambda) and Debian 12.
+          - os: ubuntu-latest
+            container: almalinux:9
+            platform: linux
+            arch: x64
+            libc: glibc
+          - os: ubuntu-24.04-arm
+            container: almalinux:9
+            platform: linux
+            arch: arm64
+            libc: glibc
+    steps:
+      - name: Install build tools (Linux)
+        if: matrix.container
+        run: |
+          dnf -y install dnf-plugins-core epel-release
+          dnf config-manager --set-enabled crb
+          dnf -y install clang clang-devel lld llvm ninja-build python3 git \
+            gcc-c++ fontconfig-devel findutils tar xz which
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+      - name: Install build tools (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja -y
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: npm run build:native
+      - name: Check that only basic system libraries are needed (Linux)
+        if: matrix.container
+        run: |
+          readelf -d native/sone.node | grep NEEDED
+          ! readelf -d native/sone.node | grep -E "fontconfig|freetype"
+      - run: node native/package.mjs platform native/sone.node ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.libc }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addon-${{ matrix.platform }}-${{ matrix.arch }}
+          path: native/npm/
+          if-no-files-found: error
+
+  wasm:
+    name: WebAssembly
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libclang-dev
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-emscripten
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      # The version native/build.mjs asks for.
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.23
+      - run: npm run build:wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm
+          path: |
+            native/wasm/sone.mjs
+            native/wasm/sone.wasm
+          if-no-files-found: error
+
+  rust-tests:
+    name: Rust tests
+    runs-on: macos-latest
+    steps:
+      - run: brew install ninja
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo fmt --check
+        working-directory: native
+      - run: PATH="/usr/bin:$PATH" cargo test --release
+        working-directory: native
+
   run-tests:
     name: Test
+    needs: [addon, wasm]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -23,6 +129,10 @@ jobs:
           - 20
           - 22
           - 24
+        include:
+          - { os: macos-latest, addon: darwin-arm64 }
+          - { os: windows-latest, addon: win32-x64 }
+          - { os: ubuntu-22.04, addon: linux-x64 }
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,21 +142,37 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: addon-${{ matrix.addon }}
+          path: native/npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm
+          path: native/wasm
+      - run: cp native/npm/*/sone.node native/sone.node
+        shell: bash
+
       # npm 10 (bundled with Node 20/22) crashes resolving tsdown's optional
       # `@vitejs/devtools: *` peer with "Cannot read properties of null
       # (reading 'edgesOut')". npm 11 handles it, so upgrade before installing.
       - run: npm install -g npm@11
 
       - run: npm install
+      # Fail rather than fall back to WebAssembly if the addon does not load.
       - run: npm test
+        env:
+          SONE_ENGINE: native
+      - run: npm run test:wasm
       - run: npm run build
 
   publish:
     runs-on: ubuntu-latest
-    needs: run-tests
+    needs: [run-tests, rust-tests]
     if: github.event_name == 'release'
     permissions:
       id-token: write
+      contents: read
 
     steps:
       - uses: actions/checkout@v4
@@ -57,8 +183,24 @@ jobs:
 
       # See the note in run-tests: npm 10 crashes on tsdown's optional peer.
       - run: npm install -g npm@11
-
       - run: npm install
-      - run: npm publish --provenance --access public
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: addon-*
+          path: native/npm
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm
+          path: native/wasm
+
+      # The addons first: `sone` refers to them by exact version.
+      - run: |
+          for package in native/npm/*/; do
+            npm publish "./$package" --provenance --access public
+          done
+          node native/package.mjs link
+          npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

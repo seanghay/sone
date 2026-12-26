@@ -8,7 +8,7 @@ let loading: Promise<void> | null = null;
 /**
  * Register the fonts the visual scripts draw with.
  *
- * CanvasKit has no system fonts, so this must run before any script renders.
+ * Sone uses no system fonts, so this must run before any script renders.
  * Registration order matters: generic names (`sans-serif`, `serif`,
  * `monospace`) resolve to the first family registered, which is what the
  * scripts previously got from the host system.

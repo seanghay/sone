@@ -166,7 +166,7 @@ npm run build
 npm test
 
 # Generate visual regression outputs
-npx tsx test/run-visual.ts`,
+npx tsx scripts/visual.ts`,
     "bash",
     "github-dark",
   ),
