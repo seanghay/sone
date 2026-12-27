@@ -5,21 +5,21 @@ import {
   Grid,
   Link,
   PageBreak,
-  Path,
-  Photo,
   Row,
+  Span,
   Table,
   TableCell,
   TableRow,
   Text,
   TextDefault,
 } from "sone";
-import { fonts, logo, save } from "./fixtures.js";
+import { fonts, save } from "./fixtures.js";
 
-const INK = "#1a1a2e";
-const BLUE = "#2563eb";
-const GRAY = "#6b7280";
-const LINE = "#e5e7eb";
+const INK = "#111111";
+const RED = "#e8452c";
+const GRAY = "#77756f";
+const LINE = "#d9d7d1";
+const MARGIN = 56;
 
 const months = [
   ["January", 12400, 8200],
@@ -33,157 +33,172 @@ const sum = (column) => months.reduce((sum, row) => sum + row[column], 0);
 const money = (amount) => `$${amount.toLocaleString("en-US")}`;
 
 const title = (text, name) =>
-  Text(text).size(20).weight("bold").color(INK).heading(2).anchor(name);
-const body = (text) => Text(text).lineHeight(1.65).textWrap("pretty");
+  Text(text).size(22).weight(600).heading(2).anchor(name);
+const body = (text) => Text(text).lineHeight(1.6).textWrap("pretty");
 
 const cover = Column(
-  Photo(logo).size(56).alt("Sone Corp"),
-  Text("Half-year report").size(44).weight("bold").color(INK).heading(1),
-  Text("របាយការណ៍ពាក់កណ្តាលឆ្នាំ ២០២៦").size(20).color(GRAY),
-).gap(12);
+  Row(Text("Sone Corp").weight(600), Text("January to June 2026"))
+    .justifyContent("space-between")
+    .paddingBottom(12)
+    .borderWidth(0, 0, 2, 0)
+    .borderColor(INK),
+  Text("Half-year\nreport")
+    .size(88)
+    .weight(600)
+    .lineHeight(0.98)
+    .letterSpacing("-0.04em")
+    .heading(1)
+    .marginTop(26),
+  Text("របាយការណ៍ពាក់កណ្តាលឆ្នាំ ២០២៦").size(22).weight(500).color(RED),
+).gap(10);
 
-const contents = Column(
-  ...[
-    ["Summary", "summary"],
-    ["Income by month", "income"],
-    ["What comes next", "next"],
-  ].map(([text, name], index) =>
-    Row(
-      Text(`${index + 1}`)
-        .color(GRAY)
-        .width(20),
-      Text(Link(text, `#${name}`).color(BLUE)),
-    ),
-  ),
-).gap(6);
-
-const card = (name, amount, change) =>
+const figure = (name, amount) =>
   Column(
-    Text(name).size(11).color(GRAY),
-    Text(money(amount)).size(26).weight("bold").color(INK),
-    Text(change).size(11).weight(600).color("#15803d"),
-  )
-    .gap(4)
-    .padding(16)
-    .rounded(10)
-    .bg("#f3f6fc");
+    Text(name).color(GRAY),
+    Text(money(amount)).size(36).weight(600).letterSpacing("-0.03em"),
+  ).gap(2);
 
-const cards = Grid(
-  card("Income", sum(1), "+18% on last year"),
-  card("Costs", sum(2), "−5% on last year"),
-  card("Profit", sum(1) - sum(2), "+32% on last year"),
+const figures = Grid(
+  figure("Income", sum(1)),
+  figure("Costs", sum(2)),
+  figure("Profit", sum(1) - sum(2)),
 )
   .columns("repeat(3, 1fr)")
-  .gap(14);
+  .gap(20);
 
-/** Bars, each as high as its share of the largest. */
-const chart = Row(
-  ...months.map(([month, income]) =>
-    Column(
-      Text(`${(income / 1000).toFixed(1)}k`)
-        .size(10)
-        .color(GRAY),
-      Column()
-        .height((income / 22100) * 130)
-        .width("100%")
-        .rounded(5, 5, 0, 0)
-        .bg("linear-gradient(#60a5fa, #2563eb)"),
-      Text(month.slice(0, 3)).size(10),
-    )
-      .gap(5)
+const HEIGHT = 300;
+const TOP = 24000;
+const bar = (amount, color) =>
+  Column()
+    .flex(1)
+    .height((amount / TOP) * HEIGHT)
+    .bg(color);
+
+/** Lines across the chart, behind the bars. */
+const scale = [0, 8000, 16000, 24000].map((amount) =>
+  Row(
+    Text(amount === 0 ? "0" : `${amount / 1000}k`)
+      .size(11)
+      .color(GRAY)
+      .width(30),
+    Column()
       .flex(1)
-      .alignItems("center"),
+      .height(1)
+      .bg(amount === 0 ? INK : LINE),
+  )
+    .alignItems("center")
+    .height(16)
+    .position("absolute")
+    .left(0)
+    .right(0)
+    .top(HEIGHT - (amount / TOP) * HEIGHT - 8),
+);
+
+const chart = Column(
+  Column(
+    ...scale,
+    Row(
+      ...months.map(([, income, costs]) =>
+        Row(bar(income, RED), bar(costs, INK))
+          .gap(3)
+          .flex(1)
+          .alignItems("flex-end"),
+      ),
+    )
+      .gap(26)
+      .height(HEIGHT)
+      .paddingLeft(42)
+      .alignItems("flex-end"),
   ),
+  Row(...months.map(([month]) => Text(month).size(11).flex(1)))
+    .gap(26)
+    .paddingLeft(42),
 )
-  .gap(18)
-  .alignItems("flex-end")
+  .gap(8)
   .pageBreak("avoid")
   .alt("Income grew from 12,400 dollars in January to 22,100 in June.");
 
-const cell = (text) => TableCell(Text(text).align("right").tabularNums());
-const table = Table(
-  TableRow(
-    TextDefault(
-      TableCell(Text("Month")).width(196).header(),
-      cell("Income").width(166).header(),
-      cell("Costs").width(166).header(),
-      cell("Profit").width(166).header(),
-    ).weight("bold"),
-  ).bg("#eef2fb"),
-  ...months.map(([month, income, costs]) =>
-    TableRow(
-      TableCell(Text(month)),
-      cell(money(income)),
-      cell(money(costs)),
-      cell(money(income - costs)),
-    ),
-  ),
+const legend = Row(
+  title("Income by month", "income").flex(1),
+  Text(Span("■ ").color(RED), "Income"),
+  Text("■ Costs"),
 )
-  .cellSpacing(12, 8)
-  .borderWidth(1)
-  .borderColor(LINE);
+  .gap(16)
+  .alignItems("flex-end");
 
-const article = `Orders grew in every month but March, when two suppliers were closed for repairs. Most new customers came through people who had bought from us before, so we spent less on advertising than planned.
+const article = [
+  "Orders grew in every month but March, when two suppliers were closed for repairs. Most new customers came through people who had bought from us before, so we spent less on advertising than planned.\n\nThe new workshop in Battambang opened in April. It makes a third of all orders by now, and has cut the time for deliveries in the north from nine days to four.\n\nCosts went down although we hired seven people. The main reasons are cheaper transport and a printer that needs half as much ink. ",
+  Link("All figures are on the next page.", "#figures").color(RED),
+];
 
-The new workshop in Battambang opened in April. It makes a third of all orders by now, and has cut the time for deliveries in the north from nine days to four.
+const widths = [232, 150, 150, 150];
+const row = (cells, line) =>
+  TableRow(
+    ...cells.map((text, i) =>
+      TableCell(
+        Text(text)
+          .align(i === 0 ? "left" : "right")
+          .tabularNums(),
+      )
+        .width(widths[i])
+        .padding(11, 0)
+        .borderWidth(0, 0, 1, 0)
+        .borderColor(line),
+    ),
+  );
 
-Costs went down although we hired seven people. The main reasons are cheaper transport and a printer that needs half as much ink.`;
+const table = Table(
+  TextDefault(row(["Month", "Income", "Costs", "Profit"], INK)).weight(600),
+  ...months.map(([month, income, costs]) =>
+    row([month, money(income), money(costs), money(income - costs)], LINE),
+  ),
+  TextDefault(
+    row(
+      ["Total", money(sum(1)), money(sum(2)), money(sum(1) - sum(2))],
+      "transparent",
+    ),
+  ).weight(600),
+).borderWidth(0);
 
-const report = TextDefault(
+const style = (node) =>
+  TextDefault(node).font("Google Sans", "Khmer").size(13).color(INK);
+
+const report = style(
   Column(
     cover,
-    contents,
-    title("Summary", "summary"),
-    cards,
+    figures,
+    legend,
+    chart,
     // Text goes on from the end of one column to the top of the next.
-    Column(body(article).paragraphSpacing(8))
+    Column(
+      Text(...article)
+        .lineHeight(1.6)
+        .paragraphSpacing(8),
+    )
       .columnCount(2)
       .columnGap(28),
     PageBreak(),
-    title("Income by month", "income"),
-    chart,
+    title("All figures", "figures"),
     table,
-    title("What comes next", "next"),
+    title("What comes next", "next").marginTop(20),
     body(
       "In the second half of the year we want to reach five more provinces and hire ten people. Our prices stay the same until December.",
     ),
-    Row(
-      Path("M4 12l5 5L20 6").stroke("#15803d").strokeWidth(3),
-      Text("Approved by the board on 12 July 2026").flex(1),
-    )
-      .gap(12)
-      .padding(14)
-      .rounded(10)
-      .bg("#f0fdf4")
-      .alignItems("center"),
-  ).gap(24),
-)
-  .font("Google Sans", "Khmer")
-  .size(12.5)
-  .color("#1f2937");
+  ).gap(26),
+);
 
+// Headers and footers are as wide as the page, without its margins.
 const footer = ({ pageNumber, totalPages }) =>
-  TextDefault(
-    // Headers and footers are as wide as the page, without its margins.
-    Column(
-      Row(
-        Text("Sone Corp · Half-year report 2026"),
-        Text(`${pageNumber} / ${totalPages}`),
-      )
-        .justifyContent("space-between")
-        .paddingTop(10)
-        .borderWidth(1, 0, 0, 0)
-        .borderColor(LINE),
-    ).padding(0, 50, 24),
-  )
-    .font("Google Sans")
-    .size(10)
-    .color(GRAY);
+  style(
+    Row(Text("Half-year report 2026"), Text(`${pageNumber} / ${totalPages}`))
+      .justifyContent("space-between")
+      .padding(0, MARGIN, 40),
+  );
 
 const sone = await createSone({ fonts });
 const output = sone(report, {
   page: "A4",
-  margin: 50,
+  margin: { top: MARGIN, left: MARGIN, right: MARGIN, bottom: 20 },
   background: "white",
   footer,
 });

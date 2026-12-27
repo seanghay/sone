@@ -17,7 +17,7 @@ const table = Table(
 ```
 
 - **Space in cells:** `.cellSpacing(12, 8)` gives all cells 12 pixels at the left and right, and 8 above and below. A cell with `.padding()` keeps its own.
-- **Lines:** the border of a table is also drawn between its cells.
+- **Lines:** the border of a table is also drawn between its cells. Without a border, there are thin lines between cells: `.borderWidth(0)` on the table leaves them out. For lines between rows only, add `.borderWidth(0, 0, 1, 0)` to each cell.
 - **Styles for a row:** put its cells in a `TextDefault`. `.bg()` works on tables, rows and cells.
 - **Numbers:** `.align("right")` and `.tabularNums()` line up digits, if the font has them.
 

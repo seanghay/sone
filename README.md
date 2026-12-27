@@ -15,16 +15,13 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 
 </div>
 
-<table>
-  <tr>
-    <td><a href="examples/invoice.js"><img src="examples/output/invoice.png" alt="Invoice in Khmer and English" width="340"></a></td>
-    <td><a href="examples/report.js"><img src="examples/output/report-2.png" alt="Report with a chart and a table" width="340"></a></td>
-  </tr>
-  <tr>
-    <td><a href="examples/certificate.js"><img src="examples/output/certificate-1.png" alt="Certificate" width="340"></a></td>
-    <td><a href="examples/social-image.js"><img src="examples/output/social-image.jpg" alt="Image for links to an article" width="340"></a></td>
-  </tr>
-</table>
+<img src="examples/output/cover.webp" alt="An invoice in Khmer and English, a report with a chart, a certificate, and an image for links to an article" width="100%">
+
+<div align="center">
+
+All drawn with Sone: [invoice](examples/invoice.js), [report](examples/report.js), [certificate](examples/certificate.js) and [social image](examples/social-image.js)
+
+</div>
 
 > [!NOTE]
 > This page is about Sone 2.0, which is in beta: install it with `npm install sone@next`. `npm install sone` gives you 1.4, which has [its own page](https://github.com/seanghay/sone/tree/v1.4.0). Please [report](https://github.com/seanghay/sone/issues) what does not work.

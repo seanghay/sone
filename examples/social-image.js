@@ -1,40 +1,46 @@
 /** An image for links to a page, 1200 × 630 pixels. */
-import { Column, createSone, Noise, Photo, Row, Text, TextDefault } from "sone";
-import { fonts, kouprey, logo, save } from "./fixtures.js";
+import { Column, createSone, Photo, Text, TextDefault } from "sone";
+import { fonts, kouprey, save } from "./fixtures.js";
+
+const INK = "#111111";
+const YELLOW = "#f5b82e";
 
 const image = ({ title, author, date }) =>
   TextDefault(
-    Row(
-      Column(
-        Row(Photo(logo).size(48), Text("Sone Journal").size(26).weight(600))
-          .gap(14)
-          .alignItems("center"),
-        Text(title)
-          .size(76)
-          .weight("bold")
-          .lineHeight(1.15)
-          .textWrap("balance")
-          // Long titles become smaller until they fit.
-          .autofit()
-          .minSize(36)
-          .maxSize(76)
-          .flex(1),
-        Text(`${author} · ${date}`).size(26).color("rgb(255 255 255 / 70%)"),
-      )
+    Column(
+      // In gray and multiplied with the yellow, a photo looks like a print.
+      Photo(kouprey)
+        .width(610)
+        .grayscale(1)
+        .contrast(1.5)
+        .brightness(1.25)
+        .blendMode("multiply")
+        .position("absolute")
+        .right(40)
+        .bottom(0),
+      Text(title)
+        .size(88)
+        .weight(600)
+        .lineHeight(1)
+        .letterSpacing("-0.035em")
+        .textWrap("balance")
+        // Long titles become smaller until they fit.
+        .autofit()
+        .minSize(40)
+        .maxSize(88)
+        .height(190),
+      Column(Text(author).weight(600), Text(date))
+        .gap(4)
         .flex(1)
-        .gap(36)
-        .padding(64),
-      Photo(kouprey).width(400).height("100%").scaleType("cover", "end"),
+        .justifyContent("flex-end"),
     )
       .size(1200, 630)
-      .bg(
-        "#0b1020",
-        "radial-gradient(circle at 0% 0%, #2563eb, transparent 60%)",
-        Noise({ opacity: 0.12 }),
-      ),
+      .padding(56)
+      .bg(YELLOW),
   )
     .font("Google Sans", "Khmer")
-    .color("white");
+    .size(26)
+    .color(INK);
 
 const sone = await createSone({ fonts });
 
