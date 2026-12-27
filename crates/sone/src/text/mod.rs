@@ -1092,14 +1092,7 @@ fn settle(line: &mut Line, options: &TextOptions) {
 
 /// The gaps between the letters of a line, if those are to be widened.
 fn gaps(line: &Line, spread: Spread) -> Option<usize> {
-    let letter = |c: char| breaks::is_unspaced(c) || breaks::is_upright(c);
-    let mut segments = line.segments.iter();
-    let wanted = match spread {
-        Spread::Words => false,
-        Spread::Letters => true,
-        Spread::Auto => line.spaces == 0 && segments.any(|s| s.text.contains(letter)),
-    };
-    if !wanted {
+    if spread == Spread::Words {
         return None;
     }
     let letters: Option<usize> = line.segments.iter().map(Segment::letters).sum();

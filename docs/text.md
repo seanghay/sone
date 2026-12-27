@@ -10,15 +10,18 @@ const letter = Text("Dear Dara,\nThe boat race begins at nine.").size("12pt").li
 
 ## Justified lines
 
-`.align("justify")` makes all lines but the last as wide as the text, with wider spaces. Khmer, Thai, Lao, Burmese, Chinese and Japanese can have lines without a space, and these get a little room between all letters instead. Marks and subscripts stay with their letter.
+`.align("justify")` makes all lines but the last as wide as the text, with wider spaces.
+
+Khmer, Thai, Lao, Burmese, Chinese and Japanese have few spaces or none, so their lines can end early or have large holes. `.textJustify("inter-character")` gives all letters a little room instead. Marks and subscripts stay with their letter.
 
 ```javascript
 const lake = Text("បឹងទន្លេសាបគឺជាបឹងទឹកសាបធំជាងគេនៅអាស៊ីអាគ្នេយ៍")
   .width(160)
-  .align("justify");
+  .align("justify")
+  .textJustify("inter-character");
 ```
 
-`.textJustify("inter-word")` only makes spaces wider, and `"inter-character"` spreads the letters of every line.
+Set it for a whole document with `TextDefault(page).textJustify("inter-character")`.
 
 ## Where lines end
 

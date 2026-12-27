@@ -33,7 +33,6 @@ Compare your documents for these.
 - Lines can break in other places, mostly in Khmer. No line begins with a full stop, a hyphen or a closing quote any more, and none ends with an opening quote.
 - Some rows with wrapped text are taller, where the text used to run over the edge.
 - A gradient in the color of a text begins and ends with each span and line, instead of at the corner of the whole text.
-- A justified line without spaces, as in Khmer, gets room between its letters. `.textJustify("inter-word")` leaves it as it was.
 - `.lineHeight("18px")` is 18 pixels. It used to be 18 times the font size.
 - `.underline(2)`, `.overline(2)` and `.lineThrough(2)` are 2 pixels thick. The number used to be ignored.
 

@@ -49,7 +49,7 @@ export const DEFAULT_TEXT_PROPS: ResolvedTextProps = {
   maxLines: Number.NaN,
   textWrap: "wrap",
   wordBreak: "normal",
-  textJustify: "auto",
+  textJustify: "inter-word",
   textOverflow: "clip",
   lineHeight: Number.NaN,
   paragraphSpacing: 0,

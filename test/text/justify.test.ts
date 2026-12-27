@@ -21,6 +21,8 @@ const khmer = (...text: Parameters<typeof Text>) =>
     .font("NotoSansKhmer")
     .size(16)
     .align("justify");
+const spread = (...text: Parameters<typeof Text>) =>
+  khmer(...text).textJustify("inter-character");
 const latin = (text = LATIN) =>
   Text(text).font("GeistMono").size(10).align("justify");
 
@@ -37,8 +39,17 @@ const right = ([segments]: SoneMetadataLine) => {
 };
 
 describe("justified text", () => {
-  test("lines without spaces get wider between their letters", async () => {
+  test("lines without spaces stay as they are", async () => {
     const lines = await linesOf(khmer(KHMER));
+    expect(lines.length).toBeGreaterThan(2);
+    for (const line of lines) {
+      expect(line).toHaveLength(4);
+      expect(right(line)).toBeCloseTo(line[1], 1);
+    }
+  });
+
+  test("inter-character widens them between their letters", async () => {
+    const lines = await linesOf(spread(KHMER));
     expect(lines.length).toBeGreaterThan(2);
     for (const line of lines.slice(0, -1)) {
       expect(line[1]).toBeLessThan(300);
@@ -55,18 +66,18 @@ describe("justified text", () => {
     const text = "អាគ្នេយ៍មានព្រំប្រទល់ជាប់នឹងប្រទេសថៃឡាវនិងវៀតណាម";
     const line = (justify: TextJustify) =>
       khmer(text).textJustify(justify).width(300);
-    const spread = await inkOf(sone(line("auto")));
+    const wide = await inkOf(sone(line("inter-character")));
     const plain = await inkOf(sone(line("inter-word")));
-    expect(spread.left).toBeCloseTo(plain.left, 1);
-    expect(spread.right).toBeGreaterThan(plain.right + 5);
-    expect(spread.right).toBeGreaterThan(297);
-    expect(spread.right).toBeLessThanOrEqual(300.5);
+    expect(wide.left).toBeCloseTo(plain.left, 1);
+    expect(wide.right).toBeGreaterThan(plain.right + 5);
+    expect(wide.right).toBeGreaterThan(297);
+    expect(wide.right).toBeLessThanOrEqual(300.5);
   });
 
   test("a syllable with its marks is one letter", async () => {
     // អា គ្នេ យ៍ មា ន ព្រំ ប្រ ទ ល់ ជា ប់ នឹ ង ប្រ ទេ ស ថៃ ឡា វ
     const text = "អាគ្នេយ៍មានព្រំប្រទល់ជាប់នឹងប្រទេសថៃឡាវ";
-    const lines = await linesOf(khmer(`${text}និងវៀតណាម`).size(40), 760);
+    const lines = await linesOf(spread(`${text}និងវៀតណាម`).size(40), 760);
     expect(lines[0][0].map(([text]) => text).join("")).toBe(text);
     expect(lines[0][5]).toBe(18);
   });
@@ -75,13 +86,13 @@ describe("justified text", () => {
     const [a, b] = ["ព្រះរាជាណាចក្រ", "កម្ពុជាជាប្រទេសមួយស្ថិត"];
     const c = KHMER.slice(a.length + b.length);
     expect(KHMER).toBe(a + b + c);
-    const whole = await linesOf(khmer(KHMER));
+    const whole = await linesOf(spread(KHMER));
     for (const parts of [
       [a, b, c],
       [a, Span(b).color("red"), c],
       [Span(a).underline(1), b, Span(c).weight(700)],
     ]) {
-      const lines = await linesOf(khmer(...parts));
+      const lines = await linesOf(spread(...parts));
       expect(widened(lines)[0]).toEqual(widened(whole)[0]);
       expect(right(lines[0])).toBeCloseTo(300, 1);
       // Each piece starts where the one before it ends.
@@ -116,7 +127,7 @@ describe("justified text", () => {
     expect(widened(lines)[0]).toEqual([0, 0]);
   });
 
-  test("inter-character widens every line that way", async () => {
+  test("it does that in every script, and with spaces too", async () => {
     const lines = await linesOf(latin().textJustify("inter-character"), 150);
     for (const [index, line] of lines.slice(0, -1).entries()) {
       const text = line[0].map(([text]) => text).join("");
@@ -128,9 +139,11 @@ describe("justified text", () => {
     }
   });
 
-  test("inter-word leaves lines without spaces alone", async () => {
-    const lines = await linesOf(khmer(KHMER).textJustify("inter-word"));
-    expect(widened(lines).every(([, gaps]) => gaps === 0)).toBe(true);
+  test("inter-word is the default", async () => {
+    for (const text of [khmer(KHMER), latin()]) {
+      const lines = await linesOf(text);
+      expect(await linesOf(text.textJustify("inter-word"))).toEqual(lines);
+    }
   });
 
   test("joined and right-to-left letters are not pulled apart", async () => {
@@ -145,10 +158,10 @@ describe("justified text", () => {
   test("boxes in a line count as letters", async () => {
     const box = Column().size(10).bg("red");
     const lines = await linesOf(
-      khmer(KHMER.slice(0, 20), box, KHMER.slice(20)),
+      spread(KHMER.slice(0, 20), box, KHMER.slice(20)),
     );
     expect(right(lines[0])).toBeCloseTo(300, 1);
-    const plain = await linesOf(khmer(KHMER));
+    const plain = await linesOf(spread(KHMER));
     expect(lines[0][5]).toBeGreaterThan(0);
     expect(lines[0][5]).toBeLessThanOrEqual((plain[0][5] ?? 0) + 1);
   });
@@ -163,13 +176,15 @@ describe("justified text", () => {
       const inner = child.children?.[0] ?? child;
       return inner.paragraphs?.[0][0][0][5] ?? 0;
     };
-    expect(await gaps()).toBeGreaterThan(0);
-    expect(await gaps("inter-word")).toBe(0);
+    expect(await gaps()).toBe(0);
+    expect(await gaps("inter-character")).toBeGreaterThan(0);
   });
 
   test("other values are refused", () => {
-    expect(() => Text("a").textJustify("letters" as TextJustify)).toThrow(
-      '.textJustify() takes one of "auto", "inter-word", "inter-character", not "letters".',
-    );
+    for (const value of ["auto", "letters"]) {
+      expect(() => Text("a").textJustify(value as TextJustify)).toThrow(
+        `.textJustify() takes one of "inter-word", "inter-character", not "${value}".`,
+      );
+    }
   });
 });

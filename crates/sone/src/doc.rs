@@ -638,9 +638,6 @@ impl LineHeight {
 /// Where justified lines get wider.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Spread {
-    /// At the spaces, or between the letters of a line without any if its script
-    /// has none between words.
-    Auto,
     Words,
     Letters,
 }
@@ -710,8 +707,7 @@ impl TextOptions {
                 Some(text) => return Err(format!("Invalid wordBreak {text:?}.")),
             },
             spread: match props.str("textJustify") {
-                None | Some("auto") => Spread::Auto,
-                Some("inter-word") => Spread::Words,
+                None | Some("inter-word") => Spread::Words,
                 Some("inter-character") => Spread::Letters,
                 Some(text) => return Err(format!("Invalid textJustify {text:?}.")),
             },

@@ -2,6 +2,12 @@
 
 Notable changes to Sone. Versions follow [semantic versioning](https://semver.org). For versions before 2.0, see the [GitHub releases](https://github.com/seanghay/sone/releases).
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** `.align("justify")` only makes spaces wider again. To spread the letters of Khmer, Thai or Chinese, add `.textJustify("inter-character")`. The value `"auto"` is gone.
+
 ## 2.0.0-beta.3 (2026-12-27)
 
 ### Added

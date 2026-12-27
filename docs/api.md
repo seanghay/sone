@@ -191,7 +191,7 @@ Its own methods, next to the [methods of text](#methods-of-text):
 - **`.direction(value: "ltr" | "rtl" | "auto")`** The direction of the paragraphs. `rtl` also aligns them to the right, and `auto` takes that of the first letter.
 - **`.textWrap(value: TextWrap)`** Where lines break: `nowrap` for a single line, `balance` for lines of about the same length, `pretty` for even gaps in a paragraph.
 - **`.wordBreak(value: WordBreak)`** `keep-all` only ends lines at spaces, for a Khmer name that should stay whole. Unlike in CSS, that goes for every script.
-- **`.textJustify(value: TextJustify)`** Where the lines of `.align("justify")` get wider: between all letters with `inter-character`, or only at the spaces with `inter-word`.
+- **`.textJustify(value: TextJustify)`** Where the lines of `.align("justify")` get wider: only at the spaces, or between all letters with `inter-character`, as for Khmer.
 - **`.baseline(value: LengthPercentage)`** Place the text by the line its letters stand on, instead of `.top()`. It needs `.position("absolute")`, and is the baseline of the first line.
   <br>`Text("21").position("absolute").left(120).baseline(300)`
 - **`.heading(level: 1 | 2 | 3 | 4 | 5 | 6)`** Make it a heading in tagged PDFs and their bookmarks. It does not change how the text looks. `level`: 1 for the title, up to 6.
@@ -1101,13 +1101,12 @@ Per-page information passed to dynamic header/footer functions.
 ### `TextJustify`
 
 Where the lines of `.align("justify")` get wider:
-- `auto` at the spaces, or between the letters of a line that has no spaces and
-  is in a script without them, such as Khmer or Chinese
-- `inter-word` only at the spaces
-- `inter-character` between all letters
+- `inter-word` at the spaces, the default. A line without spaces stays as it is
+- `inter-character` between all letters, for scripts without spaces between
+  words, such as Khmer or Chinese
 
 ```ts
-type TextJustify = "auto" | "inter-word" | "inter-character";
+type TextJustify = "inter-word" | "inter-character";
 ```
 
 ### `TextWrap`

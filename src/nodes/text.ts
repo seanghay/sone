@@ -119,12 +119,11 @@ export type WordBreak = "normal" | "keep-all";
 
 /**
  * Where the lines of `.align("justify")` get wider:
- * - `auto` at the spaces, or between the letters of a line that has no spaces and
- *   is in a script without them, such as Khmer or Chinese
- * - `inter-word` only at the spaces
- * - `inter-character` between all letters
+ * - `inter-word` at the spaces, the default. A line without spaces stays as it is
+ * - `inter-character` between all letters, for scripts without spaces between
+ *   words, such as Khmer or Chinese
  */
-export type TextJustify = "auto" | "inter-word" | "inter-character";
+export type TextJustify = "inter-word" | "inter-character";
 
 /**
  * Text block properties extending span properties
@@ -385,8 +384,8 @@ export interface TextPropsBuilder<T>
    */
   wordBreak(value: WordBreak): T;
   /**
-   * Where the lines of `.align("justify")` get wider: between all letters with
-   * `inter-character`, or only at the spaces with `inter-word`.
+   * Where the lines of `.align("justify")` get wider: only at the spaces, or
+   * between all letters with `inter-character`, as for Khmer.
    */
   textJustify(value: TextJustify): T;
   /**
@@ -462,7 +461,7 @@ function checkTag(tag: string, what: string, example: string): void {
 
 const WRAPS: TextWrap[] = ["wrap", "nowrap", "balance", "pretty"];
 const BREAKS: WordBreak[] = ["normal", "keep-all"];
-const JUSTIFIES: TextJustify[] = ["auto", "inter-word", "inter-character"];
+const JUSTIFIES: TextJustify[] = ["inter-word", "inter-character"];
 
 function checkOne<V>(method: string, value: V, known: V[]): V {
   if (known.includes(value)) return value;

@@ -56,10 +56,10 @@ const page = Column(
   ...field(140, "ថ្ងៃប្រណាំង", "Race day", "ថ្ងៃទី ២៤ ខែ ១១ ឆ្នាំ ២០២៦"),
   Column(
     Row(
-      box("auto", paragraph(lake).align("justify")),
+      box("inter-word", paragraph(lake).align("justify")),
       box(
-        "inter-word",
-        paragraph(lake).align("justify").textJustify("inter-word"),
+        "inter-character",
+        paragraph(lake).align("justify").textJustify("inter-character"),
       ),
     ).gap(12),
     Row(

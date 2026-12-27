@@ -518,7 +518,7 @@ test("justified letters can be read as before", async () => {
     const { mapped, replaced } = unicode(await pdf(node));
     return new Set([...mapped, ...replaced].join(""));
   };
-  const spread = await letters(text());
-  expect(spread).toEqual(await letters(text().textJustify("inter-word")));
+  const spread = await letters(text().textJustify("inter-character"));
+  expect(spread).toEqual(await letters(text()));
   expect(spread.size).toBeGreaterThan(20);
 });
