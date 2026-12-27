@@ -43,3 +43,6 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 Icons are from Lucide (https://lucide.dev), ISC License.
+
+The Skia logo belongs to the Skia project (https://skia.org). It is here only to
+say what Sone is built on.

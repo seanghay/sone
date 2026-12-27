@@ -140,6 +140,10 @@ pre code { font-size: inherit; }
 /* Home */
 .home-logo { display: block; width: 58px; margin-bottom: 28px; }
 .lede { font-size: clamp(1.5rem, 3.4vw, 1.875rem); font-weight: 500; line-height: 1.32; letter-spacing: -0.022em; text-wrap: pretty; }
+.powered { margin-top: 18px; color: var(--muted); }
+.powered a { color: var(--ink); text-decoration: none; }
+/* Its letters stand on the line of the text. */
+.skia-logo { margin: 0 1px 0 3px; vertical-align: -5px; }
 .home section { margin-top: 72px; }
 .home section > h2 + * { margin-top: 12px; }
 .home .note { margin-top: 10px; color: var(--muted); font-size: 13px; }

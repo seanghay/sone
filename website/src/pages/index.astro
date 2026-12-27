@@ -4,6 +4,7 @@ import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import Live from "../components/Live.astro";
 import Navigation from "../components/Navigation.astro";
+import SkiaLogo from "../components/SkiaLogo.astro";
 import Base from "../layouts/Base.astro";
 import { packageName, pages, repositoryUrl } from "../lib/site.ts";
 
@@ -35,6 +36,7 @@ await writeFile("card.pdf", await sone(card).pdf());`;
     <h1 class="lede">
       Sone is an <a href={repositoryUrl}>open source</a> layout engine for JavaScript. It turns plain functions into <a href="/pages">PDF</a>, PNG, JPG, WebP and SVG, without a browser.
     </h1>
+    <p class="powered">Powered by <a href="https://skia.org"><SkiaLogo /></a>, the graphics engine of Chrome and Android.</p>
 
     <section>
       <h2 id="how-it-works">How it works</h2>
@@ -64,7 +66,7 @@ await writeFile("card.pdf", await sone(card).pdf());`;
         <li><strong>Text done well.</strong> Mixed styles, balanced lines, right-to-left scripts, and line breaks for Khmer and other languages without spaces.</li>
         <li><strong>Real PDFs.</strong> Text you can select, links, bookmarks, and tags for screen readers.</li>
         <li><strong>The same everywhere.</strong> Only fonts that you load are used, so a document looks alike on every computer.</li>
-        <li><strong>No browser to run.</strong> A Rust engine on Skia draws an invoice in about 10 milliseconds.</li>
+        <li><strong>No browser to run.</strong> The engine is written in Rust, and draws an invoice in about 10 milliseconds.</li>
       </ul>
     </section>
 
