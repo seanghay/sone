@@ -82,7 +82,9 @@ export interface TableCellProps extends LayoutProps {
 
 export interface TableCellPropsBuilder<T>
   extends LayoutPropsBuilder<T, TableCellProps> {
+  /** How many columns the cell covers */
   colspan: (value: NonUndefined<TableCellProps["colspan"]>) => T;
+  /** How many rows the cell covers */
   rowspan: (value: NonUndefined<TableCellProps["rowspan"]>) => T;
   /**
    * Say in tagged PDFs that it is the header of its column, unless told

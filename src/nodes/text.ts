@@ -44,8 +44,7 @@ export interface SpanProps {
   style?: "normal" | "italic" | "oblique";
   /** font weight @example 100-900 or "bold" */
   weight?: "normal" | "bold" | "lighter" | "bolder" | (string & {}) | number;
-  /** spacing between characters */
-  /** pixels, or relative to the font size such as `"-0.02em"` */
+  /** Space between characters: pixels, or relative to the font size such as `"-0.02em"` */
   letterSpacing?: Length;
   /** spacing between words */
   wordSpacing?: Length;
@@ -56,7 +55,6 @@ export interface SpanProps {
   /** text outline width */
   strokeWidth?: Length;
 
-  /** vertical offset for baseline adjustment */
   /** horizontal scale of the letters: 0.8 makes them 20% narrower */
   textScale?: number;
   /** variable font axes by their four-letter tag, such as `{ wdth: 80 }` */
@@ -68,6 +66,7 @@ export interface SpanProps {
   /** small letters above or below the others */
   script?: "normal" | "super" | "sub";
 
+  /** Move the letters down, or up if it is negative */
   offsetY?: Length;
 
   /**
@@ -203,11 +202,18 @@ export interface SpanPropsBuilder<T> {
   color: (value: NonUndefined<TextProps["color"]>) => T;
   size: (value: NonUndefined<TextProps["size"]>) => T;
   font: (...values: NonUndefined<TextProps["font"]>) => T;
+  /**
+   * `italic` and `oblique` need a font file for it, or letters are slanted
+   */
   style: (value: NonUndefined<TextProps["style"]>) => T;
   weight: (value: NonUndefined<TextProps["weight"]>) => T;
   letterSpacing: (value: NonUndefined<TextProps["letterSpacing"]>) => T;
   wordSpacing: (value: NonUndefined<TextProps["wordSpacing"]>) => T;
   textScale: (value: NonUndefined<TextProps["textScale"]>) => T;
+  /**
+   * Set an axis of a variable font
+   * @example fontVariation("wdth", 75)
+   */
   fontVariation: (axis: string, value: number) => T;
   /**
    * Turn an OpenType feature of the font on or off, by its four-letter tag.
@@ -234,21 +240,32 @@ export interface SpanPropsBuilder<T> {
 
   /** Without a thickness, it depends on the font size */
   underline: (value?: NonUndefined<TextProps["underline"]>) => T;
+  /** Without a color, it is that of the text */
   underlineColor: (value?: TextProps["underlineColor"]) => T;
+  /** What the underline looks like */
   underlineStyle: (value: DecorationStyle) => T;
   /** How far below the baseline the underline is. Negative moves it up. */
   underlineOffset: (value: Length) => T;
 
   lineThrough: (value?: NonUndefined<TextProps["lineThrough"]>) => T;
+  /** Without a color, it is that of the text */
   lineThroughColor: (value?: TextProps["lineThroughColor"]) => T;
+  /** What the line through the text looks like */
   lineThroughStyle: (value: DecorationStyle) => T;
 
   overline: (value?: NonUndefined<TextProps["overline"]>) => T;
+  /** Without a color, it is that of the text */
   overlineColor: (value?: TextProps["overlineColor"]) => T;
+  /** What the line above the text looks like */
   overlineStyle: (value: DecorationStyle) => T;
 
+  /** A color behind the text, as from a marker */
   highlight: (value?: TextProps["highlightColor"]) => T;
 
+  /**
+   * Shadows of the letters
+   * @example dropShadow("0 2px 4px rgb(0 0 0 / 40%)")
+   */
   dropShadow: (...values: NonUndefined<TextProps["dropShadows"]>) => T;
   strokeColor: (value: NonUndefined<TextProps["strokeColor"]>) => T;
   strokeWidth: (value: NonUndefined<TextProps["strokeWidth"]>) => T;
@@ -294,7 +311,9 @@ export interface TextPropsBuilder<T>
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
   paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
   align(value: NonUndefined<TextProps["align"]>): T;
+  /** Space before the first line of a paragraph */
   indent(value: NonUndefined<TextProps["indentSize"]>): T;
+  /** Space before every line of a paragraph but the first */
   hangingIndent(value: NonUndefined<TextProps["hangingIndentSize"]>): T;
   tabStops(...values: Length[]): T;
   tabLeader(char: NonUndefined<TextProps["tabLeader"]>): T;
@@ -353,12 +372,19 @@ export interface TextDefaultPropsBuilder<T>
   props: TextDefaultProps;
   /** The direction of the paragraphs in it, not of its boxes */
   direction(value: NonUndefined<TextProps["direction"]>): T;
+  /** See `.textWrap()` of `Text` */
   textWrap(value: TextWrap): T;
+  /** See `.maxLines()` of `Text` */
   maxLines(value: NonUndefined<TextProps["maxLines"]>): T;
+  /** See `.textOverflow()` of `Text` */
   textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T;
+  /** See `.lineHeight()` of `Text` */
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
+  /** See `.paragraphSpacing()` of `Text` */
   paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
+  /** See `.align()` of `Text` */
   align(value: NonUndefined<TextProps["align"]>): T;
+  /** See `.indent()` of `Text` */
   indent(value: NonUndefined<TextProps["indentSize"]>): T;
 }
 

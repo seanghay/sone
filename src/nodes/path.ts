@@ -44,14 +44,21 @@ export interface PathProps extends LayoutProps {
 
 export interface PathPropsBuilder<T> extends LayoutPropsBuilder<T, PathProps> {
   stroke(value: NonUndefined<PathProps["stroke"]>): T;
+  /** How thick the line is */
   strokeWidth(value: NonUndefined<PathProps["strokeWidth"]>): T;
+  /** How the ends of the line look */
   strokeLineCap(value: NonUndefined<PathProps["strokeLineCap"]>): T;
+  /** How the corners of the line look */
   strokeLineJoin(value: NonUndefined<PathProps["strokeLineJoin"]>): T;
+  /** How far a sharp corner may stick out before it is cut off */
   strokeMiterLimit(value: NonUndefined<PathProps["strokeMiterLimit"]>): T;
   strokeDashArray(...values: NonUndefined<PathProps["strokeDashArray"]>): T;
+  /** How far into the dashes the line begins */
   strokeDashOffset(value: NonUndefined<PathProps["strokeDashOffset"]>): T;
   fill(value: NonUndefined<PathProps["fill"]>): T;
+  /** 0 is invisible, 1 is solid */
   fillOpacity(value: NonUndefined<PathProps["fillOpacity"]>): T;
+  /** What is inside where the path crosses itself */
   fillRule(value: NonUndefined<PathProps["fillRule"]>): T;
   scalePath(value: NonUndefined<PathProps["scalePath"]>): T;
   /**
@@ -78,7 +85,7 @@ export interface PathNode extends PathPropsBuilder<PathNode> {
   type: "path";
 }
 
-export function pathPropsBuilder<T>(props: PathProps): PathPropsBuilder<T> {
+function pathPropsBuilder<T>(props: PathProps): PathPropsBuilder<T> {
   return {
     ...layoutPropsBuilder(props),
     props,

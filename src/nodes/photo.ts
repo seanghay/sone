@@ -49,8 +49,11 @@ export interface PhotoPropsBuilder<T>
     alignment?: "center" | "end" | "start",
   ): T;
 
+  /** Mirror the image from left to right */
   flipHorizontal(value?: NonUndefined<PhotoProps["flipHorizontal"]>): T;
+  /** Mirror the image from top to bottom */
   flipVertical(value?: NonUndefined<PhotoProps["flipVertical"]>): T;
+  /** @deprecated It has no effect. Use `.bg()` for a color behind the image. */
   fill(value: NonUndefined<PhotoProps["fill"]>): T;
   /** How to scale the image: smoothly, or `pixelated` with hard edges */
   imageRendering(value: NonUndefined<PhotoProps["imageRendering"]>): T;

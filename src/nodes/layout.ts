@@ -251,9 +251,15 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   tag(value: NonUndefined<LayoutProps["tag"]>): T;
 
   // methods
+  /**
+   * Where the lines of a wrapping row, or the rows of a grid, are when there is room left
+   */
   alignContent(value: NonUndefined<LayoutProps["alignContent"]>): T;
+  /** Where children are across the direction they are laid out in */
   alignItems(value: NonUndefined<LayoutProps["alignItems"]>): T;
+  /** The same as `.alignItems()` of the parent, for this node alone */
   alignSelf(value: NonUndefined<LayoutProps["alignSelf"]>): T;
+  /** Width divided by height, to find one from the other */
   aspectRatio(value: NonUndefined<LayoutProps["aspectRatio"]>): T;
 
   /**
@@ -320,9 +326,13 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
     left: NonUndefined<LayoutProps["marginLeft"]>,
   ): T;
 
+  /** Space above the node */
   marginTop(value: NonUndefined<LayoutProps["marginTop"]>): T;
+  /** Space below the node */
   marginBottom(value: NonUndefined<LayoutProps["marginBottom"]>): T;
+  /** Space to the left of the node */
   marginLeft(value: NonUndefined<LayoutProps["marginLeft"]>): T;
+  /** Space to the right of the node */
   marginRight(value: NonUndefined<LayoutProps["marginRight"]>): T;
 
   /** Padding with CSS-like shorthand (same pattern as borderWidth) */
@@ -345,26 +355,45 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
     left: NonUndefined<LayoutProps["paddingLeft"]>,
   ): T;
 
+  /** Space inside the node, above its content */
   paddingTop(value: NonUndefined<LayoutProps["paddingTop"]>): T;
+  /** Space inside the node, below its content */
   paddingBottom(value: NonUndefined<LayoutProps["paddingBottom"]>): T;
+  /** Space inside the node, to the left of its content */
   paddingLeft(value: NonUndefined<LayoutProps["paddingLeft"]>): T;
+  /** Space inside the node, to the right of its content */
   paddingRight(value: NonUndefined<LayoutProps["paddingRight"]>): T;
 
+  /**
+   * `none` leaves the node out. `contents` puts its children in its place.
+   */
   display(value: NonUndefined<LayoutProps["display"]>): T;
+  /** Share the room that is left with the other children, by this number */
   flex(value: NonUndefined<LayoutProps["flex"]>): T;
+  /** The size before the node grows or shrinks */
   basis(value: NonUndefined<LayoutProps["flexBasis"]>): T;
+  /** Which way children are laid out */
   flexDirection(value: NonUndefined<LayoutProps["flexDirection"]>): T;
   /**
    * Whether boxes go from left to right or from right to left, as in CSS
    * `direction`. `.flexDirection()` is for rows and columns.
    */
   direction(value: NonUndefined<LayoutProps["direction"]>): T;
+  /** Space between rows */
   rowGap(value: NonUndefined<LayoutProps["rowGap"]>): T;
+  /** Space between children */
   gap(value: NonUndefined<LayoutProps["gap"]>): T;
+  /** Space between columns */
   columnGap(value: NonUndefined<LayoutProps["columnGap"]>): T;
+  /** How much of the room that is left the node takes */
   grow(value: NonUndefined<LayoutProps["flexGrow"]>): T;
+  /**
+   * How much the node gives way when there is too little room. 0 keeps its size.
+   */
   shrink(value: NonUndefined<LayoutProps["flexShrink"]>): T;
+  /** Start a new line when children do not fit in one */
   wrap(value: NonUndefined<LayoutProps["flexWrap"]>): T;
+  /** Where children are along the direction they are laid out in */
   justifyContent(value: NonUndefined<LayoutProps["justifyContent"]>): T;
   /**
    * The column to start in, and how many to cover. `"span 2"` covers two
@@ -387,11 +416,21 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   justifySelf(value: NonUndefined<LayoutProps["justifySelf"]>): T;
 
   // position
+  /** Distance from the left, with `.position()` */
   left(value: NonUndefined<LayoutProps["left"]>): T;
+  /** Distance from the right, with `.position()` */
   right(value: NonUndefined<LayoutProps["right"]>): T;
+  /** Distance from the bottom, with `.position()` */
   bottom(value: NonUndefined<LayoutProps["bottom"]>): T;
+  /** Distance from the top, with `.position()` */
   top(value: NonUndefined<LayoutProps["top"]>): T;
+  /**
+   * Distance from where text starts: the left, or the right with `.direction("rtl")`
+   */
   start(value: NonUndefined<LayoutProps["start"]>): T;
+  /**
+   * Distance from where text ends: the right, or the left with `.direction("rtl")`
+   */
   end(value: NonUndefined<LayoutProps["end"]>): T;
 
   /**
@@ -402,17 +441,28 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
     height?: NonUndefined<LayoutProps["height"]>,
   ): T;
 
+  /** A number is pixels. A percentage is of the parent. */
   width(value: NonUndefined<LayoutProps["width"]>): T;
+  /** A number is pixels. A percentage is of the parent. */
   height(value: NonUndefined<LayoutProps["height"]>): T;
 
+  /** The node is never wider */
   maxWidth(value: NonUndefined<LayoutProps["maxWidth"]>): T;
+  /** The node is never higher */
   maxHeight(value: NonUndefined<LayoutProps["maxHeight"]>): T;
 
+  /** The node is never narrower */
   minWidth(value: NonUndefined<LayoutProps["minWidth"]>): T;
+  /** The node is never lower */
   minHeight(value: NonUndefined<LayoutProps["minHeight"]>): T;
 
+  /**
+   * `absolute` takes the node out of the layout and places it in its parent. `relative` moves it from where it would be.
+   */
   position(value: NonUndefined<LayoutProps["position"]>): T;
+  /** Distance from all sides, with `.position()` */
   inset(value: NonUndefined<LayoutProps["inset"]>): T;
+  /** Nothing is cut off by this. Use `.clipPath("inset(0)")` for that. */
   overflow(value: NonUndefined<LayoutProps["overflow"]>): T;
   /**
    * Start a page `before` or `after` this, or `avoid` splitting it over two. In
@@ -425,8 +475,11 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
 
   /** CSS-like transforms. Percentages are of the node's own size. */
   translateX(value: LengthPercentage): T;
+  /**
+   * Move the node down without moving others. A percentage is of its own height.
+   */
   translateY(value: LengthPercentage): T;
-  /** @param value rotation in degrees */
+  /** Turn the node clockwise, in degrees, without moving others */
   rotate(value: number): T;
   /** uniform scaling */
   scale(value: number): T;
@@ -450,6 +503,7 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    * @example .bg({ image: Photo("url"), size: "24px", repeat: "space" })
    */
   bg(...values: NonUndefined<LayoutProps["background"]>): T;
+  /** 0 is invisible, 1 is solid */
   opacity(value: NonUndefined<LayoutProps["opacity"]>): T;
   /**
    * Where the node is in its line, for boxes inside `Text`. `baseline` puts the
@@ -516,7 +570,9 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
 
   /** Corner radius: one for all, or each from the top left clockwise. */
   rounded(...values: NonUndefined<LayoutProps["cornerRadius"]>): T;
+  /** Make rounded corners flow into the sides, from 0 to 1 */
   cornerSmoothing(value: NonUndefined<LayoutProps["cornerSmoothing"]>): T;
+  /** Whether `.rounded()` rounds the corners or cuts them off */
   corner(value: NonUndefined<LayoutProps["corner"]>): T;
 
   /**
@@ -525,21 +581,21 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
    * @example .shadow("inset 0 0 0 2px red")
    */
   shadow(...values: NonUndefined<LayoutProps["shadows"]>): T;
-  /** @param value strength of the blur, as in CSS `blur()` */
+  /** Blur the node, as `blur()` in CSS */
   blur(value: Length): T;
-  /** @param value 1.0 = normal, 2.0 = twice as bright */
+  /** 0 is black, 1 leaves it as it is */
   brightness(value: number): T;
-  /** @param value 1.0 = normal */
+  /** 0 is gray, 1 leaves it as it is */
   contrast(value: number): T;
-  /** @param value 0.0 to 1.0 */
+  /** 0 leaves it as it is, 1 takes all color away */
   grayscale(value: number): T;
-  /** @param value hue rotation in degrees */
+  /** Shift all colors around the color wheel, in degrees */
   hueRotate(value: number): T;
-  /** @param value 0.0 to 1.0 */
+  /** 0 leaves it as it is, 1 makes it a negative */
   invert(value: number): T;
-  /** @param value 1.0 = normal */
+  /** 0 takes all color away, 1 leaves it as it is */
   saturate(value: number): T;
-  /** @param value 0.0 to 1.0 */
+  /** 0 leaves it as it is, 1 makes it brown like an old photo */
   sepia(value: number): T;
 }
 
