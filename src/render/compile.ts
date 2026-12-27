@@ -48,6 +48,8 @@ export const DEFAULT_TEXT_PROPS: ResolvedTextProps = {
   textScale: 1,
   maxLines: Number.NaN,
   textWrap: "wrap",
+  wordBreak: "normal",
+  textJustify: "auto",
   textOverflow: "clip",
   lineHeight: Number.NaN,
   paragraphSpacing: 0,
@@ -131,6 +133,7 @@ const WITH_LENGTHS = new Set([
   "autoRows",
   "backdropFilter",
   "background",
+  "baseline",
   "borderBlockWidth",
   "borderBottomWidth",
   "borderEndWidth",
@@ -215,26 +218,86 @@ const WITH_LENGTHS = new Set([
   "wordSpacing",
 ]);
 
-/** Turn `em` and `rem` into pixels. `em` is the size of the node's own text. */
+/** Lengths along a path, which `scalePath` changes together with its shape. */
+const ALONG_PATHS = new Set([
+  "roundCorners",
+  "strokeDashArray",
+  "strokeDashOffset",
+  "strokeWidth",
+]);
+
+/** Numbers without a unit in the two values of a position. */
+const PLAIN = /(^|\s)([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(?=\s|$)/gi;
+
+/** A multiple of the font size, or a length in pixels as CSS. */
+function lineHeightOf(value: string, em: number, rem: number): number | string {
+  const text = value.trim();
+  if (text.toLowerCase() === "normal") return Number.NaN;
+  // These are multiples too, so they follow the size that autofit chooses.
+  const [, multiple, unit] = text.match(/^(\+?[\d.]+)(em|%)?$/i) ?? [];
+  const times = Number(multiple) / (unit === "%" ? 100 : 1);
+  if (Number.isFinite(times)) return times;
+  const pixels = lengthOf(toPixels(text, em, rem), em);
+  if (pixels >= 0) return `${pixels}px`;
+  throw new Error(`Invalid lineHeight ${JSON.stringify(value)}.`);
+}
+
+/**
+ * Turn `em`, `rem` and plain numbers into pixels. `em` is the size of the node's
+ * own text, and `scale` how many pixels a number stands for.
+ */
 function resolveUnits(
   props: Record<string, unknown>,
   em: number,
   rem: number,
+  scale: number,
+  isPath = false,
 ): void {
-  const resolve = (value: unknown) =>
-    typeof value === "string" ? toPixels(value, em, rem) : value;
+  const resolve = (value: unknown) => {
+    if (typeof value === "string") return toPixels(value, em, rem);
+    return typeof value === "number" ? value * scale : value;
+  };
   for (const [key, value] of Object.entries(props)) {
+    if (key === "lineHeight" && typeof value === "string") {
+      props[key] = lineHeightOf(value, em, rem);
+      continue;
+    }
     if (!WITH_LENGTHS.has(key)) continue;
+    const isPlain = scale === 1 || (isPath && ALONG_PATHS.has(key));
     if (Array.isArray(value)) {
-      if (value.some((item) => typeof item === "string")) {
-        props[key] = value.map(resolve);
+      const changes = (item: unknown) =>
+        typeof item === "string" || (typeof item === "number" && !isPlain);
+      if (value.some(changes)) {
+        props[key] = value.map((item) =>
+          changes(item) ? resolve(item) : item,
+        );
       }
     } else if (typeof value === "string") {
       // Tracking follows the size that autofit chooses.
       if (key === "letterSpacing" && /^[-+\d.]+em$/.test(value.trim()))
         continue;
       props[key] = resolve(value);
+      if (key === "objectPosition" || key === "transformOrigin") {
+        props[key] = (props[key] as string).replace(
+          PLAIN,
+          (_, before, number) => `${before}${Number(number) * scale}px`,
+        );
+      }
+    } else if (typeof value === "number" && !isPlain) {
+      props[key] = value * scale;
     }
+  }
+  if (scale === 1) return;
+  if (isPath) props.scalePath = ((props.scalePath as number) ?? 1) * scale;
+  // The coordinates of an SVG path are plain numbers too.
+  if (props.clipPath != null) props.clipScale = scale;
+  if (Array.isArray(props.filters)) {
+    props.filters = props.filters.map((filter) =>
+      String(filter).replace(
+        /\bblur\(\s*([\d.]+)\s*\)/gi,
+        (_, radius) => `blur(${Number(radius) * scale}px)`,
+      ),
+    );
   }
 }
 
@@ -334,11 +397,11 @@ function resolveGradientColor(props: {
 }
 
 /** The list's items with a marker placed in front of each one's content. */
-function withMarkers(node: ListNode): ListNode["children"] {
+function withMarkers(node: ListNode, scale: number): ListNode["children"] {
   const {
     listStyle,
     startIndex = 1,
-    markerGap = 8,
+    markerGap = 8 / scale,
     markerOffset = 0,
   } = node.props;
 
@@ -407,10 +470,12 @@ function applyCellSpacing(
  * Resolve a node tree for layout.
  * @param root - root node to compile
  * @param loadImage - resolves a photo's source; may be asynchronous
+ * @param scale - how many pixels a plain number stands for
  */
 export async function compile(
   root: SoneNode,
   loadImage: (src: string | Uint8Array) => Promise<SoneImage>,
+  scale = 1,
 ): Promise<CompiledNode | undefined> {
   let nextId = 0;
   const loading: Promise<void>[] = [];
@@ -420,7 +485,7 @@ export async function compile(
     inherited: number,
   ): number => {
     if (size == null) return inherited;
-    if (typeof size === "number") return size;
+    if (typeof size === "number") return size * scale;
     return lengthOf(toPixels(size, inherited, rem), inherited);
   };
   let rem = DEFAULT_TEXT_PROPS.size;
@@ -451,7 +516,7 @@ export async function compile(
       }
       if ("image" in item && !("type" in item)) {
         const { image, ...place } = item;
-        resolveUnits(place, em, rem);
+        resolveUnits(place, em, rem, scale);
         const source =
           typeof image === "string" ? toPixels(image, em, rem) : image;
         return backgrounds([source], em).map((image) => ({ ...place, image }));
@@ -506,8 +571,8 @@ export async function compile(
       const spanProps = inherit(INHERITED);
       const size = sizeOf(child.props.size, props.size);
       const own: SpanProps = { ...child.props };
+      resolveUnits(own as Record<string, unknown>, size, rem, scale);
       if (own.size != null) own.size = size;
-      resolveUnits(own as Record<string, unknown>, size, rem);
       assign(spanProps, own);
       resolveGradientColor(spanProps);
       const children = change(child.children, spanProps.textTransform);
@@ -524,8 +589,8 @@ export async function compile(
       const inherited = { ...defaults };
       const own: Record<string, unknown> = { ...node.props };
       const size = sizeOf(node.props.size, defaults.size);
+      resolveUnits(own, size, rem, scale);
       if (own.size != null) own.size = size;
-      resolveUnits(own, size, rem);
       assignPresent(inherited, own);
       return node.children.flatMap((child) => visit(child, inherited));
     }
@@ -542,12 +607,10 @@ export async function compile(
       props,
       children: [],
     };
-    let em = defaults.size;
-    if (node.type === "text") {
-      em = sizeOf(node.props.size, em);
-      if (props.size != null) props.size = em;
-    }
-    decorate(props, em);
+    const isText = node.type === "text";
+    const em = isText ? sizeOf(node.props.size, defaults.size) : defaults.size;
+    decorate(props, em, node.type === "path");
+    if (isText && props.size != null) props.size = em;
 
     switch (node.type) {
       case "text":
@@ -566,7 +629,7 @@ export async function compile(
     }
 
     const children: SoneNode[] =
-      node.type === "list" ? withMarkers(node) : node.children;
+      node.type === "list" ? withMarkers(node, scale) : node.children;
     compiled.children = children.flatMap((child) => visit(child, defaults));
     if (node.type === "table" && Array.isArray(props.cellSpacing)) {
       applyCellSpacing(compiled, props.cellSpacing);
@@ -575,8 +638,12 @@ export async function compile(
   };
 
   /** Props any kind of node can have. */
-  const decorate = (props: CompiledNode["props"], em: number) => {
-    resolveUnits(props, em, rem);
+  const decorate = (
+    props: CompiledNode["props"],
+    em: number,
+    isPath = false,
+  ) => {
+    resolveUnits(props, em, rem, scale, isPath);
     if (Array.isArray(props.background)) {
       props.background = backgrounds(props.background, em);
     }

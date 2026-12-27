@@ -19,7 +19,7 @@ use skia_safe::{
     Paint, Point, Typeface,
 };
 
-use super::{look::Look, vertical::Heights};
+use super::{look::Look, range::Ranges, vertical::Heights};
 use crate::{doc::FontSpec, error::Result, paint::pdf::Run, text::breaks};
 
 /// A FreeType font manager holding no fonts. System fonts are never consulted:
@@ -95,6 +95,9 @@ pub struct Shape {
     glyphs: Vec<Glyphs>,
     /// Length without trailing spaces, which have no glyphs.
     visible: usize,
+    /// Where each letter begins that can be moved apart from the one before it,
+    /// spaces included. Empty if the letters are joined.
+    letters: Vec<u32>,
     letter_spacing: f32,
     /// Of the tallest font it has letters of, which can be a later one of the
     /// family names.
@@ -111,6 +114,7 @@ impl Shape {
             advances,
             glyphs: Vec::new(),
             visible: 0,
+            letters: Vec::new(),
             letter_spacing: 0.,
             ascent: 0.,
             descent: 0.,
@@ -120,6 +124,19 @@ impl Shape {
     /// Ascent and descent, made larger if a font of the letters needs it.
     pub fn fit(&self, (ascent, descent): (f32, f32)) -> (f32, f32) {
         (ascent.max(self.ascent), descent.max(self.descent))
+    }
+
+    /// How many letters a part has, if they can be moved apart. What looks like
+    /// one, such as a ligature or a Khmer syllable, counts as one.
+    pub fn letters(&self, start: usize, end: usize) -> Option<usize> {
+        if self.letters.is_empty() {
+            return None;
+        }
+        if start < self.visible && self.origin((start, end), (0., 0.)).is_none() {
+            return None;
+        }
+        let before = |at: usize| self.letters.partition_point(|s| (*s as usize) < at);
+        Some(before(end) - before(start))
     }
 
     fn ids(&self) -> impl Iterator<Item = (GlyphId, u32)> + '_ {
@@ -163,13 +180,31 @@ impl Shape {
         true
     }
 
-    /// The same glyphs, to write with their text to a PDF.
-    pub fn runs(&self, (start, end): (usize, usize), at: (f32, f32)) -> Option<Vec<Run>> {
+    /// The same glyphs, to write with their text to a PDF. Each letter is `apart`
+    /// further from the one before it.
+    pub fn runs(
+        &self,
+        (start, end): (usize, usize),
+        at: (f32, f32),
+        apart: f32,
+    ) -> Option<Vec<Run>> {
         let origin = self.origin((start, end), at)?;
+        let first = self.letters.partition_point(|s| (*s as usize) < start);
+        let moved = |(at, start): (&Point, &u32)| {
+            let letters = self.letters.partition_point(|s| s <= start);
+            let before = letters.saturating_sub(first + 1);
+            Point::new(at.x + apart * before as f32, at.y)
+        };
         let run = |(run, from, to): (&Glyphs, usize, usize)| Run {
             font: run.font.clone(),
             ids: run.ids[from..to].to_vec(),
-            positions: run.positions[from..to].to_vec(),
+            positions: match apart == 0. {
+                true => run.positions[from..to].to_vec(),
+                false => {
+                    let glyphs = run.positions[from..to].iter().zip(&run.starts[from..to]);
+                    glyphs.map(moved).collect()
+                }
+            },
             starts: run.starts[from..to]
                 .iter()
                 .map(|s| s - start as u32)
@@ -237,8 +272,19 @@ pub fn baseline(paragraph: &mut Paragraph) -> f32 {
     baseline
 }
 
+/// The files of a font family that are for the same characters.
+#[derive(Clone)]
+pub struct Family {
+    name: String,
+    /// The characters they are for, if not all.
+    range: Option<Ranges>,
+    /// What Skia knows them as.
+    key: String,
+    faces: Vec<Typeface>,
+}
+
 /// Families in registration order: the first backs the generic names.
-pub type Faces = Rc<Vec<(String, Vec<Typeface>)>>;
+pub type Faces = Rc<Vec<Family>>;
 
 pub struct Fonts {
     /// Shared with the documents laid out with them.
@@ -268,6 +314,12 @@ fn is_invisible(c: char) -> bool {
             '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
             | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
             | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Letters of Mongolian, which hold on to each other. Those of Arabic are written
+/// from right to left, and so have no glyphs in a [`Shape`].
+fn is_joined(c: char) -> bool {
+    matches!(c, '\u{1800}'..='\u{18af}')
 }
 
 /// A font that a text was drawn in although it has not the style asked for.
@@ -332,22 +384,40 @@ impl Fonts {
         forms.clone()
     }
 
-    pub fn register(&mut self, family: &str, data: Data, look: Look) -> Result<()> {
+    /// With a `range`, the file is only used for those characters, and before the
+    /// others of its family.
+    pub fn register(
+        &mut self,
+        family: &str,
+        data: Data,
+        look: Look,
+        range: Option<Ranges>,
+    ) -> Result<()> {
         let face = no_fonts()
             .new_from_data(data, None)
             .ok_or("Failed to parse font data. Is the file a valid TTF, OTF, WOFF or WOFF2?")?;
-        let face = look.apply(face)?;
+        let mut face = look.apply(face)?;
+        let mut key = family.to_string();
+        if let Some(range) = &range {
+            face = range.apply(&face)?;
+            key += &["\u{1}", &range.key()].concat();
+        }
         let families = Rc::make_mut(&mut self.faces);
-        match families.iter_mut().find(|(name, _)| name == family) {
-            Some((_, faces)) => faces.push(face),
-            None => families.push((family.into(), vec![face])),
+        match families.iter_mut().find(|own| own.key == key) {
+            Some(own) => own.faces.push(face),
+            None => families.push(Family {
+                name: family.into(),
+                range,
+                key,
+                faces: vec![face],
+            }),
         }
         self.forget();
         Ok(())
     }
 
     pub fn unregister(&mut self, family: &str) {
-        Rc::make_mut(&mut self.faces).retain(|(name, _)| name != family);
+        Rc::make_mut(&mut self.faces).retain(|own| own.name != family);
         self.forget();
     }
 
@@ -379,7 +449,7 @@ impl Fonts {
 
     /// Remember the characters of `text` that no font has.
     fn miss(&mut self, text: &str) {
-        let faces = || self.faces.iter().flat_map(|(_, faces)| faces);
+        let faces = || self.faces.iter().flat_map(|family| &family.faces);
         let is_missing = |c: &char| {
             !is_invisible(*c) && faces().all(|face| face.unichar_to_glyph(*c as i32) == 0)
         };
@@ -396,9 +466,8 @@ impl Fonts {
             own.unique_id() == unfit.face.unique_id()
                 || own.family_name() == unfit.face.family_name()
         };
-        let known = |name: &str| self.faces.iter().find(|(own, _)| own == name);
-        let mut families = self.resolve(&spec.families)?.into_iter().filter_map(known);
-        let Some((name, _)) = families.find(|(_, faces)| faces.iter().any(is_from)) else {
+        let mut families = self.resolve(&spec.families)?.into_iter();
+        let Some(Family { name, .. }) = families.find(|own| own.faces.iter().any(is_from)) else {
             return Ok(());
         };
         let mut notes = Vec::new();
@@ -431,27 +500,51 @@ impl Fonts {
 
     /// The registered families to try, in order. Those that were not asked for
     /// come last, so a Latin-only font still falls back for Khmer or Arabic.
-    fn resolve(&self, requested: &[String]) -> Result<Vec<&str>> {
-        let Some((first, _)) = self.faces.first() else {
+    fn resolve(&self, requested: &[String]) -> Result<Vec<&Family>> {
+        let whole = |family: &&Family| family.range.is_none();
+        let first = self.faces.iter().find(whole).or(self.faces.first());
+        let Some(first) = first else {
             return Err(
                 "No fonts registered. Sone never uses system fonts, so every typeface \
                  must be loaded explicitly — call Font.load(name, source) before rendering."
                     .into(),
             );
         };
-        let mut out: Vec<&str> = Vec::with_capacity(self.faces.len());
-        let known = requested.iter().filter_map(|name| {
-            if let Some((name, _)) = self.faces.iter().find(|(known, _)| known == name) {
-                return Some(name);
-            }
-            GENERIC.contains(&name.as_str()).then_some(first)
+        // Files for some characters go before those for all, and later ones before
+        // earlier ones, as in CSS.
+        let of = |name: &str| {
+            let own = |family: &&Family| family.name == name;
+            let some = self.faces.iter().rev().filter(own).filter(|f| !whole(f));
+            let all = self.faces.iter().filter(own).filter(whole);
+            some.chain(all).collect::<Vec<_>>()
+        };
+        let known = requested.iter().flat_map(|name| match of(name) {
+            none if none.is_empty() && GENERIC.contains(&name.as_str()) => of(&first.name),
+            found => found,
         });
-        for name in known.chain(self.faces.iter().map(|(name, _)| name)) {
-            if !out.contains(&name.as_str()) {
-                out.push(name);
+        let others = self.faces.iter().filter(whole);
+        let others = others.chain(self.faces.iter().filter(|family| !whole(family)));
+        let mut out: Vec<&Family> = Vec::with_capacity(self.faces.len());
+        for family in known.chain(others) {
+            if !out.iter().any(|own| own.key == family.key) {
+                out.push(family);
             }
         }
         Ok(out)
+    }
+
+    /// The font that lines are as high as: the first, unless that one is for some
+    /// characters only. As in CSS, those have to include the space.
+    fn main(&self, spec: &FontSpec) -> Result<Font> {
+        let families = self.resolve(&spec.families)?;
+        let usual = |family: &&&Family| match &family.range {
+            Some(range) => range.contains(' '),
+            None => true,
+        };
+        let family = families.iter().find(usual).or(families.first());
+        let face = family.and_then(|family| family.faces.first());
+        let face = face.ok_or("Font family is not registered.")?.clone();
+        Ok(Font::from_typeface(face, spec.size))
     }
 
     /// Ascent and descent of the first font, both positive.
@@ -459,11 +552,7 @@ impl Fonts {
         if let Some(found) = self.metrics.get(&spec.key) {
             return Ok(*found);
         }
-        let family = self.resolve(&spec.families)?[0];
-        let faces = self.faces.iter().find(|(name, _)| name == family);
-        let face = faces.and_then(|(_, faces)| faces.first());
-        let face = face.ok_or("Font family is not registered.")?.clone();
-        let (_, metrics) = Font::from_typeface(face, spec.size).metrics();
+        let (_, metrics) = self.main(spec)?.metrics();
         let value = (-metrics.ascent, metrics.descent);
         self.metrics.insert(spec.key.clone(), value);
         Ok(value)
@@ -471,11 +560,7 @@ impl Fonts {
 
     /// The height of a lowercase x.
     pub fn x_height(&self, spec: &FontSpec) -> Result<f32> {
-        let family = self.resolve(&spec.families)?[0];
-        let faces = self.faces.iter().find(|(name, _)| name == family);
-        let face = faces.and_then(|(_, faces)| faces.first());
-        let face = face.ok_or("Font family is not registered.")?.clone();
-        let (_, metrics) = Font::from_typeface(face, spec.size).metrics();
+        let (_, metrics) = self.main(spec)?.metrics();
         Ok(match metrics.x_height > 0. {
             true => metrics.x_height,
             false => spec.size / 2.,
@@ -512,13 +597,27 @@ impl Fonts {
 
     /// The same for lines from top to bottom.
     pub fn letters(&mut self, text: &str) -> Rc<Vec<usize>> {
-        let key = ["\u{4}", text].concat();
+        self.found("\u{4}", text, breaks::upright)
+    }
+
+    /// The same for lines that only break at spaces.
+    pub fn spaces(&mut self, text: &str) -> Rc<Vec<usize>> {
+        self.found("\u{5}", text, breaks::spaces)
+    }
+
+    fn found(
+        &mut self,
+        kind: &str,
+        text: &str,
+        find: impl FnOnce(&str) -> Vec<usize>,
+    ) -> Rc<Vec<usize>> {
+        let key = [kind, text].concat();
         if let Some(found) = self.words.get(&key) {
             return found;
         }
-        let letters = Rc::new(breaks::upright(text));
-        self.words.insert(key, letters.clone());
-        letters
+        let breaks = Rc::new(find(text));
+        self.words.insert(key, breaks.clone());
+        breaks
     }
 
     pub fn shape(&mut self, spec: &FontSpec, text: &str) -> Result<Rc<Shape>> {
@@ -648,10 +747,35 @@ impl Fonts {
         if !starts.is_sorted() {
             glyphs.clear();
         }
+        let mut letters: Vec<u32> = Vec::new();
+        if !glyphs.is_empty() && !text.contains(is_joined) {
+            // Marks have glyphs of their own, but stay with their letter. So does
+            // what the Khmer sign for it puts below another one.
+            const COENG: char = '\u{17d2}';
+            let whole = breaks::graphemes(text);
+            let shows = |at: &u32| {
+                let at = *at as usize;
+                if at > 0 && (whole.binary_search(&at).is_err() || text[..at].ends_with(COENG)) {
+                    return false;
+                }
+                let c = text[at..].chars().next();
+                c.is_some_and(|c| c.is_whitespace() || !is_invisible(c))
+            };
+            letters.extend(
+                glyphs
+                    .iter()
+                    .flat_map(|run| &run.starts)
+                    .filter(|at| shows(at)),
+            );
+            letters.dedup();
+            let tail = text[visible..].char_indices();
+            letters.extend(tail.map(|(at, _)| (visible + at) as u32));
+        }
         Ok(Shape {
             advances,
             glyphs,
             visible,
+            letters,
             letter_spacing: spec.letter_spacing(),
             ascent,
             descent,
@@ -725,9 +849,9 @@ impl Fonts {
             Some(collection) => collection.clone(),
             None => {
                 let mut provider = TypefaceFontProvider::new();
-                for (family, faces) in self.faces.iter() {
-                    for face in faces {
-                        provider.register_typeface(face.clone(), Some(family.as_str()));
+                for family in self.faces.iter() {
+                    for face in &family.faces {
+                        provider.register_typeface(face.clone(), Some(family.key.as_str()));
                     }
                 }
                 let mut collection = FontCollection::new();
@@ -737,11 +861,13 @@ impl Fonts {
             }
         };
 
+        let families = self.resolve(&spec.families)?;
+        let families: Vec<_> = families.iter().map(|family| &family.key).collect();
         let mut style = TextStyle::new();
         style
             .set_color(Color::BLACK)
             .set_font_size(spec.size)
-            .set_font_families(&self.resolve(&spec.families)?)
+            .set_font_families(&families)
             .set_letter_spacing(spec.letter_spacing() / spec.scale)
             .set_word_spacing(spec.word_spacing / spec.scale)
             .set_font_style(FontStyle::new(
@@ -807,7 +933,8 @@ mod tests {
         for file in ["GeistMono-Regular", "NotoSansKhmer", "NotoSansArabic"] {
             let bytes = std::fs::read(format!("../../test/fixtures/fonts/{file}.ttf")).unwrap();
             let look = Look::default();
-            fonts.register(file, Data::new_copy(&bytes), look).unwrap();
+            let data = Data::new_copy(&bytes);
+            fonts.register(file, data, look, None).unwrap();
         }
         fonts
     }
@@ -843,6 +970,7 @@ mod tests {
     #[test]
     fn rejects_what_is_not_a_font() {
         let data = Data::new_copy(b"not a font");
-        assert!(Fonts::new().register("x", data, Look::default()).is_err());
+        let look = Look::default();
+        assert!(Fonts::new().register("x", data, look, None).is_err());
     }
 }

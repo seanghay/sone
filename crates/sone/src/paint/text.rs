@@ -356,13 +356,18 @@ impl Painter<'_> {
             self.run(placed, &Ink::Color(color), space)?;
             self.canvas.restore();
         }
-        if let Some((color, width)) = style.stroke {
+        let outline = style.stroke.filter(|(color, _)| color.a > 0.);
+        let is_seen = outline.is_some() || !shadows.is_empty();
+        if let Some((color, width)) = outline {
             let mut paint = stroke(color, width);
             paint.set_stroke_join(Join::Round);
             paint.set_stroke_miter(2.);
             self.run(placed, &Ink::Paint(paint), space)?;
         }
         match &style.fill {
+            // Nobody would expect to find it in a PDF. What is only an outline
+            // or a shadow is still text, though.
+            Fill::Solid(color) if color.a <= 0. && !is_seen => {}
             Fill::Solid(color) => self.run(placed, &Ink::Color(*color), space)?,
             Fill::Gradients(list) => {
                 let mut area = wash(line, index);
@@ -393,8 +398,11 @@ impl Painter<'_> {
         let stretches = placed.stretch != 0. && placed.segment.spaces() > 0;
         let font = &placed.segment.style.font;
         // Skia writes text as text to SVG, without any of these.
-        let special =
+        let mut special =
             !font.features.is_empty() || !font.axes.is_empty() || font.scale != 1. || font.vertical;
+        if !special && !self.layered && self.output == Output::Any || self.svg {
+            special |= !self.runs(placed)?.iter().all(|run| run.is_plain(text));
+        }
         self.layered |= special;
         let solid;
         let paint = match ink {
@@ -417,7 +425,7 @@ impl Painter<'_> {
             }
             return Ok(());
         }
-        if font.vertical {
+        if font.vertical || placed.apart != 0. {
             draw(self.canvas, &self.runs(placed)?, paint);
             return Ok(());
         }
@@ -468,7 +476,7 @@ impl Painter<'_> {
         let stretches = placed.stretch != 0. && segment.spaces() > 0;
         if let (Some((shape, start, end)), false) = (&segment.shape, stretches || placed.rtl) {
             let at = (placed.x, placed.baseline);
-            if let Some(runs) = shape.runs((*start, *end), at) {
+            if let Some(runs) = shape.runs((*start, *end), at, placed.apart) {
                 return Ok(runs);
             }
         }

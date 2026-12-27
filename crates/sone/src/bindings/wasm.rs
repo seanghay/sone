@@ -18,7 +18,7 @@ use crate::{
         pdf::{to_pdf, Output},
         Drawing,
     },
-    text::{fonts::Fonts, look::Look},
+    text::{fonts::Fonts, look::Look, range::Ranges},
 };
 
 struct Table<T>(Vec<Option<T>>);
@@ -174,7 +174,8 @@ pub extern "C" fn sone_fonts() -> u32 {
 }
 
 /// `weight` and `style` are for files that are wrong about theirs; 0 and nothing
-/// leave it to the file.
+/// leave it to the file. `range` is for those that are for some characters only,
+/// or nothing.
 #[no_mangle]
 pub unsafe extern "C" fn sone_font_register(
     fonts: u32,
@@ -184,6 +185,8 @@ pub unsafe extern "C" fn sone_font_register(
     count: usize,
     style: *const u8,
     style_count: usize,
+    range: *const u8,
+    range_count: usize,
     weight: u32,
 ) -> i32 {
     let data = Data::new_copy(view(bytes, count));
@@ -192,7 +195,9 @@ pub unsafe extern "C" fn sone_font_register(
             let look = Look::new(weight, text(style, style_count)?)?;
             let fonts = s.fonts.get(fonts)?;
             let family = text(family, family_count)?;
-            fonts.borrow_mut().register(family, data, look)
+            let range = Some(text(range, range_count)?).filter(|range| !range.is_empty());
+            let range = range.map(Ranges::parse).transpose()?;
+            fonts.borrow_mut().register(family, data, look, range)
         })();
         s.length(outcome.map(|()| Vec::new()))
     })
@@ -271,7 +276,7 @@ pub extern "C" fn sone_layout_notes(document: u32) -> i32 {
 }
 
 /// `page` is described at `document::Page::new`. An empty background is none.
-/// `output` is described at `Output`.
+/// `output` is described at `Output`, and `density` at `Document::draw`.
 #[no_mangle]
 pub unsafe extern "C" fn sone_draw(
     document: u32,
@@ -280,6 +285,7 @@ pub unsafe extern "C" fn sone_draw(
     background: *const u8,
     background_count: usize,
     output: u32,
+    density: f32,
 ) -> u32 {
     with(|s| {
         let outcome = (|| {
@@ -287,7 +293,8 @@ pub unsafe extern "C" fn sone_draw(
             let page = document::Page::new(view(page, page_count))?;
             let (fonts, document) = s.documents.get(document)?;
             let output = Output::new(output)?;
-            let picture = document.draw(&mut fonts.borrow_mut(), &page, background, output)?;
+            let fonts = &mut fonts.borrow_mut();
+            let picture = document.draw(fonts, &page, background, output, density)?;
             Ok(s.pictures.insert(picture))
         })();
         s.handle(outcome)

@@ -91,11 +91,9 @@ export type PositionX = LengthPercentage | "left" | "center" | "right";
 /** A place down a box: a side, a distance from the top, or a share. */
 export type PositionY = LengthPercentage | "top" | "center" | "bottom";
 
-/** Two positions as one CSS value. */
+/** Two positions as one CSS value, except that numbers have no unit yet. */
 export function positionOf(x: PositionX, y: PositionY): string {
-  const css = (value: PositionX | PositionY) =>
-    typeof value === "number" ? `${value}px` : value;
-  return `${css(x)} ${css(y)}`;
+  return `${x} ${y}`;
 }
 
 /**

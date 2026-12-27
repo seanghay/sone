@@ -17,6 +17,13 @@ export interface FontFile {
   /** 1 to 1000, where 400 is normal and 700 bold */
   weight?: number | "normal" | "bold";
   style?: "normal" | "italic" | "oblique";
+  /**
+   * The only characters to use it for, as in CSS. Others come from the other files
+   * of the family, or from the next font.
+   * @example "U+17E0-17E9" // Khmer digits
+   * @example "U+0-FF, U+2000-206F"
+   */
+  unicodeRange?: string;
 }
 
 /** The file of a font family, or all of them. */
@@ -47,7 +54,9 @@ async function readFont(source: FontData): Promise<Uint8Array> {
 async function loadFont(
   name: string,
   file: FontData | FontFile,
-): Promise<[bytes: Uint8Array, weight?: number, style?: string]> {
+): Promise<
+  [bytes: Uint8Array, weight?: number, style?: string, range?: string]
+> {
   if (isData(file)) return [await readFont(file)];
   const fail = (reason: string) =>
     new SoneFontError(
@@ -56,7 +65,7 @@ async function loadFont(
   if (!isData(file?.src)) {
     throw fail("It must be a path, a URL or bytes, or have one as its `src`.");
   }
-  const { src, style, weight: given } = file;
+  const { src, style, weight: given, unicodeRange: range } = file;
   const weight = given === "normal" ? 400 : given === "bold" ? 700 : given;
   if (
     weight != null &&
@@ -71,7 +80,12 @@ async function loadFont(
       `Its style must be "normal", "italic" or "oblique", not ${JSON.stringify(style)}.`,
     );
   }
-  return [await readFont(src), weight, style];
+  if (range != null && (typeof range !== "string" || range.trim() === "")) {
+    throw fail(
+      `Its unicodeRange must be like "U+17E0-17E9, U+30-39", not ${JSON.stringify(range)}.`,
+    );
+  }
+  return [await readFont(src), weight, style, range];
 }
 
 /** Load fonts into `registry`, in the order given. */

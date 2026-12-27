@@ -66,12 +66,7 @@ impl Look {
         if self.fits(&face) {
             return Ok(face);
         }
-        let tags = face.read_table_tags().unwrap_or_default();
-        let mut tables: Vec<(u32, Vec<u8>)> = tags
-            .into_iter()
-            .filter(|tag| *tag != DSIG)
-            .filter_map(|tag| Some((tag, face.copy_table_data(tag)?.to_vec())))
-            .collect();
+        let mut tables = tables(&face);
         if !self.correct(&mut tables) {
             return Err(
                 "It has no OS/2 table, which is where its weight and style would be.".into(),
@@ -115,8 +110,16 @@ fn find(tables: &mut Tables, tag: u32, size: usize) -> Option<&mut Vec<u8>> {
         .filter(|data| data.len() >= size)
 }
 
+/// All parts of a font that still fit once one of them is changed.
+pub fn tables(face: &Typeface) -> Vec<(u32, Vec<u8>)> {
+    let tags = face.read_table_tags().unwrap_or_default().into_iter();
+    tags.filter(|tag| *tag != DSIG)
+        .filter_map(|tag| Some((tag, face.copy_table_data(tag)?.to_vec())))
+        .collect()
+}
+
 /// Put the tables of a font together as a TTF or OTF.
-fn write(mut tables: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
+pub fn write(mut tables: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
     tables.sort_by_key(|(tag, _)| *tag);
     let postscript = tables
         .iter()

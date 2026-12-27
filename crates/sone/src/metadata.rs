@@ -1,8 +1,8 @@
 //! Where everything ended up, as JSON. `src/render/metadata.ts` describes the
 //! format and adds what the engine does not know, such as props.
 //!
-//! It is written straight to text, as numbers are then as short as they can be
-//! without losing anything: `13.772`, not `13.772000312805176`.
+//! It is written straight to text, as numbers are then as short as they can be:
+//! `13.772`, not `13.772000312805176`.
 use std::fmt::Write;
 
 use skia_safe::Rect;
@@ -30,17 +30,16 @@ fn node(out: &mut String, item: &Boxed, x: f32, y: f32) {
     if let Some(transform) = effects.and_then(|e| e.transform.as_ref()) {
         let m = transform.matrix(Rect::from_xywh(x, y, item.width, item.height));
         out.push_str(r#","transform":"#);
-        numbers(
-            out,
-            &[
-                m.scale_x(),
-                m.skew_y(),
-                m.skew_x(),
-                m.scale_y(),
-                m.translate_x(),
-                m.translate_y(),
-            ],
-        );
+        let matrix = [
+            m.scale_x(),
+            m.skew_y(),
+            m.skew_x(),
+            m.scale_y(),
+            m.translate_x(),
+            m.translate_y(),
+        ];
+        // Small differences in these are large ones far from the origin.
+        list(out, matrix, exact);
     }
     if !item.children.is_empty() {
         out.push_str(r#","children":"#);
@@ -96,8 +95,11 @@ fn paragraph(
                 out.push(',');
                 number(out, value);
             }
-            if line.spaces > 0 {
+            if line.spaces > 0 || line.gaps > 0 {
                 let _ = write!(out, ",{}", line.spaces);
+            }
+            if line.gaps > 0 {
+                let _ = write!(out, ",{}", line.gaps);
             }
             out.push(']');
         },
@@ -145,7 +147,18 @@ fn numbers(out: &mut String, values: &[f32]) {
     list(out, values, |out, value| number(out, *value));
 }
 
+/// A length in pixels. What is below a thousandth of them is only the error of
+/// adding up.
 fn number(out: &mut String, value: f32) {
+    let rounded = (f64::from(value) * 1000.).round() / 1000.;
+    if rounded.is_finite() {
+        let _ = write!(out, "{}", rounded + 0.);
+    } else {
+        out.push_str("null");
+    }
+}
+
+fn exact(out: &mut String, value: f32) {
     if value.is_finite() {
         // Adding zero turns -0 into 0.
         let _ = write!(out, "{}", value + 0.);
@@ -184,15 +197,23 @@ mod tests {
     }
 
     #[test]
-    fn numbers_are_short_and_exact() {
+    fn numbers_are_short() {
         assert_eq!(
             written(&[24., 13.772, 0.1, -0., f32::NAN]),
             "[24,13.772,0.1,0,null]"
         );
+        assert_eq!(
+            written(&[24.999992, -1e-5, 1. / 3., 16_777_216.]),
+            "[25,0,0.333,16777216]"
+        );
+    }
+
+    #[test]
+    fn matrices_are_exact() {
         for value in [1. / 3., 55.42, 1e-7, 16_777_216., 3.4e38] {
-            let text = written(&[value]);
-            let parsed: f32 = text[1..text.len() - 1].parse().unwrap();
-            assert_eq!(parsed, value);
+            let mut text = String::new();
+            exact(&mut text, value);
+            assert_eq!(text.parse::<f32>().unwrap(), value);
         }
     }
 

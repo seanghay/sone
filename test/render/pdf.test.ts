@@ -459,3 +459,66 @@ test("text defaults keep links out of it", async () => {
   const node = TextDefault(Text(Link("a", "https://a.com"), "b"), Text("c"));
   expect(links(await pdf(node.size(20)))).toHaveLength(1);
 });
+
+test("pages are as large as they should be, whatever the density", async () => {
+  const sizeOf = async (width: number, height: number, options: PdfOptions) => {
+    const [{ source }] = readPdf(
+      await pdf(Column().size(width, height).bg("red"), options),
+    ).find(/\/Type\s*\/Page\b(?!s)/);
+    return field(source, "MediaBox")
+      ?.match(/[\d.]+/g)
+      ?.slice(2)
+      .map(Number);
+  };
+  for (const density of [1, 1.5, 2, 3]) {
+    for (const [width, height] of [
+      [100, 50],
+      [793.701, 1122.52],
+      [100.4, 33.3],
+      [0.5, 2000.7],
+    ]) {
+      const [w, h] = (await sizeOf(width, height, { density })) ?? [];
+      // Nothing is smaller than a pixel.
+      expect(Math.abs(w - Math.max(width, 1) * 0.75)).toBeLessThan(0.02);
+      expect(Math.abs(h - height * 0.75)).toBeLessThan(0.02);
+    }
+  }
+});
+
+test("text that cannot be seen cannot be read either", async () => {
+  const words = async (color: string) => {
+    const { mapped, replaced } = unicode(
+      await pdf(Column(Text("Seen"), Text("hidZQ").color(color))),
+    );
+    return [...mapped, ...replaced].join("");
+  };
+  expect(await words("black")).toContain("Z");
+  for (const color of ["transparent", "rgba(255, 0, 0, 0)", "#ff000000"]) {
+    expect(await words(color)).not.toContain("Z");
+  }
+  // What is only faint is still there.
+  expect(await words("rgba(0, 0, 0, 0.02)")).toContain("Z");
+  // An outline can be seen, even if the inside cannot.
+  const outlined = Text("Z").color("transparent").strokeColor("red");
+  const { mapped } = unicode(await pdf(outlined.strokeWidth(1)));
+  expect(mapped).toContain("Z");
+});
+
+test("transparent text still takes its room", async () => {
+  const width = async (color: string) =>
+    (await sone(Text("Hello").color(color)).canvas()).width;
+  expect(await width("transparent")).toBe(await width("black"));
+});
+
+test("justified letters can be read as before", async () => {
+  const khmer = "ព្រះរាជាណាចក្រកម្ពុជាជាប្រទេសមួយស្ថិតនៅអាស៊ីអាគ្នេយ៍មាន";
+  const text = () =>
+    Text(khmer).font("NotoSansKhmer").size(16).width(300).align("justify");
+  const letters = async (node: SoneNode) => {
+    const { mapped, replaced } = unicode(await pdf(node));
+    return new Set([...mapped, ...replaced].join(""));
+  };
+  const spread = await letters(text());
+  expect(spread).toEqual(await letters(text().textJustify("inter-word")));
+  expect(spread.size).toBeGreaterThan(20);
+});

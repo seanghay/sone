@@ -186,6 +186,23 @@ describe("vector output", () => {
     expect(svg).toContain("Vector Text");
   });
 
+  // A viewer only gets the letters of a text element, and draws them one by one.
+  test.each([
+    ["a ligature", "GoogleSans", "Office"],
+    ["Khmer", "NotoSansKhmer", "ខ្មែរ"],
+    ["Arabic", "NotoSansArabic", "مرحبا"],
+  ])("SVG has the shapes of %s", async (_, font, text) => {
+    const svgOf = async (text: string) =>
+      Buffer.from(await sone(Text(text).font(font).size(24)).svg()).toString();
+    const svg = await svgOf(text);
+    expect(svg).not.toContain("<text");
+    expect(svg).toContain("<path");
+    // The same from a canvas, which only notes what an SVG needs if it has to.
+    const canvas = await sone(Text(text).font(font).size(24)).canvas();
+    expect(Buffer.from(canvas.toBuffer("svg")).toString()).toBe(svg);
+    expect(await svgOf("12")).toContain("<text");
+  });
+
   test("a right-to-left run is one line", async () => {
     const text = Text("שלום עולם").font("NotoSansHebrew").size(24);
     const svg = Buffer.from(await sone(text.direction("rtl")).svg()).toString();

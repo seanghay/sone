@@ -189,12 +189,15 @@ function adapt(m: WasmModule): NativeEngine {
       page: number[],
       background = "",
       output: Output = Output.Image,
+      density = 1,
     ): Promise<NativePicture> {
       return withInputs(
         [new Float32Array(page), background],
         (area, color) =>
           new WasmPicture(
-            handle(m._sone_draw(this.handle, ...area, ...color, output)),
+            handle(
+              m._sone_draw(this.handle, ...area, ...color, output, density),
+            ),
           ),
       );
     }
@@ -210,14 +213,21 @@ function adapt(m: WasmModule): NativeEngine {
     constructor() {
       super(Kind.Fonts, m._sone_fonts());
     }
-    async register(family: string, data: Uint8Array, weight = 0, style = "") {
-      withInputs([family, data, style], (name, font, slant) =>
+    async register(
+      family: string,
+      data: Uint8Array,
+      weight = 0,
+      style = "",
+      range = "",
+    ) {
+      withInputs([family, data, style, range], (name, font, slant, some) =>
         bytes(
           m._sone_font_register(
             this.handle,
             ...name,
             ...font,
             ...slant,
+            ...some,
             weight,
           ),
         ),

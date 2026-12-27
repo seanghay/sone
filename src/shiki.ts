@@ -28,7 +28,13 @@ import { bundledLanguages, bundledLanguagesInfo } from "shiki/langs";
 import { bundledThemes } from "shiki/themes";
 import { ready } from "./engine/load.ts";
 import type { NativeEngine } from "./engine/types.ts";
-import { Column, type ColumnNode, Span, Text } from "./nodes/index.ts";
+import {
+  Column,
+  type ColumnNode,
+  Span,
+  Text,
+  type TextProps,
+} from "./nodes/index.ts";
 
 // FontStyle bitmask values from shiki
 const FONT_STYLE_ITALIC = 1;
@@ -48,7 +54,7 @@ export interface CodeOptions {
   /** Font families in priority order. Default: ["monospace"] */
   fontFamily?: string[];
   /** Line height multiplier. Default: inherited */
-  lineHeight?: number;
+  lineHeight?: TextProps["lineHeight"];
   /** Horizontal padding inside the code block. Default: 12 */
   paddingX?: number;
   /** Vertical padding inside the code block. Default: 8 */

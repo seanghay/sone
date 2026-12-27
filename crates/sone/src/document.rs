@@ -9,20 +9,22 @@ use crate::{
     error::Result,
     layout::{
         columns::{self, Room},
-        pages,
+        pages::{self, TOUCH},
     },
     layout::{Boxed, Context, Space},
     metadata::metadata,
     paint::{
         images::Graphic,
         pdf::{begin, Output},
-        record, Drawing, Painter, ALL,
+        record, Drawing, Grid, Painter, ALL,
     },
     text::fonts::{Faces, Fonts},
 };
 
 pub struct Document {
     root: Boxed,
+    /// How high the root is without being rounded.
+    height: f32,
     space: Space,
     images: Vec<Graphic>,
     /// What it was laid out with. Its glyphs only make sense in these, even if
@@ -90,10 +92,11 @@ impl Document {
     ) -> Result<Self> {
         let node = doc::parse(json)?;
         let space = Space { width, height };
-        let root = Context::new(fonts).layout(&node, space)?;
+        let (root, height) = Context::new(fonts).document(&node, space)?;
         let faces = fonts.faces().clone();
         Ok(Self {
             root,
+            height,
             space,
             images,
             faces,
@@ -105,13 +108,15 @@ impl Document {
         (self.root.width, self.root.height)
     }
 
-    /// Record a page.
+    /// Record a page. `density` is how many pixels there are to one of the layout,
+    /// for boxes to have sharp edges, or 0 to leave them where they are.
     pub fn draw(
         &self,
         fonts: &mut Fonts,
         page: &Page,
         background: Option<&str>,
         output: Output,
+        density: f32,
     ) -> Result<Drawing> {
         let mut original = None;
         let fonts = same_fonts(fonts, &self.faces, &mut original);
@@ -128,10 +133,13 @@ impl Document {
                 }
                 if let Some((top, height)) = page.clip {
                     let band = Rect::from_xywh(0., top, page.width, height);
+                    let band = Grid::new(density, (0., 0.)).area(band);
                     canvas.clip_rect(band, ClipOp::Intersect, true);
                 }
                 canvas.translate((page.x, page.y));
-                let mut painter = Painter::new(canvas, fonts, &self.images, output, svg, page.band);
+                let grid = Grid::new(density, (page.x, page.y));
+                let mut painter =
+                    Painter::new(canvas, fonts, &self.images, output, svg, page.band, grid);
                 let result = painter.document(&self.root, cut);
                 layered.set(painter.layered);
                 result
@@ -150,6 +158,11 @@ impl Document {
         let mut context = Context::new(same_fonts(fonts, &self.faces, &mut original));
         let mut done: Vec<Rc<Node>> = Vec::new();
         loop {
+            // What fits on a page does not need another one for the pixel that it
+            // was rounded up to.
+            if self.root.height > page_height + TOUCH {
+                self.root.height = self.height;
+            }
             // Dividing one moves those below it.
             let mut left = columns::divisible(&self.root).into_iter();
             let next = left.find(|(_, _, node)| !done.iter().any(|n| Rc::ptr_eq(n, node)));
@@ -157,11 +170,12 @@ impl Document {
                 return Ok(pages::breaks(&self.root, page_height));
             };
             let page = pages::page_of(&self.root, page_height, &node, top);
-            let end = (page + page_height).floor();
-            if bottom > end {
-                let room = Room::Pages((end - top).max(0.), page_height.floor());
+            let end = page + page_height;
+            if bottom > end + TOUCH {
+                let room = Room::Pages((end - top).max(0.), page_height);
                 context.rooms.insert(Rc::as_ptr(&node), room);
-                self.root = context.layout(&self.root.node.clone(), self.space)?;
+                let node = self.root.node.clone();
+                (self.root, self.height) = context.document(&node, self.space)?;
             }
             done.push(node);
         }

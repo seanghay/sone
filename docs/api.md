@@ -29,6 +29,7 @@ It returns:
 
 The `config`:
 
+- **`unit?: Unit`** What plain numbers stand for, here and in every node: `"pt"` to lay out in points, `"mm"`, or a number of pixels, such as `96 / 300` for artwork with 300 dots per inch. Values that have a unit, such as `"4mm"`, keep it. The default is `"px"`, 1/96 of an inch.
 - **`width?: AbsoluteLength`** Canvas width (auto-sized if not specified)
 - **`height?: AbsoluteLength`** Canvas height (auto-sized if not specified)
 - **`background?: ColorValue`** Canvas background color
@@ -63,9 +64,10 @@ The options of images:
 Font management. System fonts are never used, so at least one font must be
 registered before rendering any text.
 
-- **`.load(name: string, source: FontSource)`** Load a font family from paths, URLs or bytes. The weight and style of each file are read from it; give them where the file is wrong.
+- **`.load(name: string, source: FontSource)`** Load a font family from paths, URLs or bytes. The weight and style of each file are read from it; give them where the file is wrong. With a `unicodeRange`, a file is only used for those characters.
   <br>`.load("Inter", ["Inter-Regular.ttf", "Inter-Bold.ttf"])`
   <br>`.load("Old", ["Old.ttf", { src: "OldBold.ttf", weight: 700 }])`
+  <br>`.load("Khmer", ["Battambang.ttf", { src: "Moul.ttf", unicodeRange: "U+17E0-17E9" }])`
 - **`.unload(name: string)`** Unregister a previously loaded font.
 - **`.reset()`** Remove every registered font.
 - **`.has(name: string)`** Whether a font with this name is registered.
@@ -170,7 +172,9 @@ Its own methods, next to the [methods of text](#methods-of-text):
 
 - **`.maxLines(value: number)`** Clamp visible lines before drawing
 - **`.textOverflow(value: "clip" | "ellipsis")`** Overflow treatment for truncated text
-- **`.lineHeight(value: number)`** Line height multiplier
+- **`.lineHeight(value: LengthPercentage | "normal")`** How far apart lines are. A number is a multiple of the font size.
+  <br>`.lineHeight(1.5)`
+  <br>`.lineHeight("18pt")`
 - **`.paragraphSpacing(value: Length)`** Space between paragraphs, which newlines separate, in pixels
 - **`.align(value: "left" | "right" | "center" | "justify")`** Text alignment
 - **`.indent(value: Length)`** Space before the first line of a paragraph
@@ -186,6 +190,10 @@ Its own methods, next to the [methods of text](#methods-of-text):
 - **`.clipImage(value: PhotoNode)`** Image to display through text letterforms (clip-image effect)
 - **`.direction(value: "ltr" | "rtl" | "auto")`** The direction of the paragraphs. `rtl` also aligns them to the right, and `auto` takes that of the first letter.
 - **`.textWrap(value: TextWrap)`** Where lines break: `nowrap` for a single line, `balance` for lines of about the same length, `pretty` for even gaps in a paragraph.
+- **`.wordBreak(value: WordBreak)`** `keep-all` only ends lines at spaces, for a Khmer name that should stay whole. Unlike in CSS, that goes for every script.
+- **`.textJustify(value: TextJustify)`** Where the lines of `.align("justify")` get wider: between all letters with `inter-character`, or only at the spaces with `inter-word`.
+- **`.baseline(value: LengthPercentage)`** Place the text by the line its letters stand on, instead of `.top()`. It needs `.position("absolute")`, and is the baseline of the first line.
+  <br>`Text("21").position("absolute").left(120).baseline(300)`
 - **`.heading(level: 1 | 2 | 3 | 4 | 5 | 6)`** Make it a heading in tagged PDFs and their bookmarks. It does not change how the text looks. `level`: 1 for the title, up to 6.
 
 ### `Span(children: string)`
@@ -225,9 +233,11 @@ It has the [methods of text](#methods-of-text), and these of `Text`:
 
 - **`.direction(value: "ltr" | "rtl" | "auto")`** The direction of the paragraphs in it, not of its boxes
 - **`.textWrap(value: TextWrap)`** See `.textWrap()` of `Text`
+- **`.wordBreak(value: WordBreak)`** See `.wordBreak()` of `Text`
+- **`.textJustify(value: TextJustify)`** See `.textJustify()` of `Text`
 - **`.maxLines(value: number)`** See `.maxLines()` of `Text`
 - **`.textOverflow(value: "clip" | "ellipsis")`** See `.textOverflow()` of `Text`
-- **`.lineHeight(value: number)`** See `.lineHeight()` of `Text`
+- **`.lineHeight(value: LengthPercentage | "normal")`** See `.lineHeight()` of `Text`
 - **`.paragraphSpacing(value: Length)`** See `.paragraphSpacing()` of `Text`
 - **`.align(value: "left" | "right" | "center" | "justify")`** See `.align()` of `Text`
 - **`.indent(value: Length)`** See `.indent()` of `Text`
@@ -662,7 +672,7 @@ const png = await sone(Code("const a = 1;", { lang: "typescript" })).png();
 - **`theme?: BundledTheme`**
 - **`fontSize?: number`** Font size in pixels. Default: 12
 - **`fontFamily?: string[]`** Font families in priority order. Default: ["monospace"]
-- **`lineHeight?: number`** Line height multiplier. Default: inherited
+- **`lineHeight?: LengthPercentage | "normal"`** Line height multiplier. Default: inherited
 - **`paddingX?: number`** Horizontal padding inside the code block. Default: 12
 - **`paddingY?: number`** Vertical padding inside the code block. Default: 8
 
@@ -692,7 +702,8 @@ type SoneMetadataBox = [
 ### `SoneMetadataLine`
 
 `width` is without justification, which divides what is left of the
-paragraph's width over this many `spaces`. `baseline` is from the line's top.
+paragraph's width over this many `spaces`, or if there are any over the `gaps`
+between letters. `baseline` is from the line's top.
 
 ```ts
 type SoneMetadataLine = [
@@ -701,6 +712,7 @@ type SoneMetadataLine = [
   height: number,
   baseline: number,
   spaces?: number,
+  gaps?: number,
 ];
 ```
 
@@ -907,6 +919,7 @@ A font file that does not say itself what weight or style it is.
 - **`src: FontData`**
 - **`weight?: number | "normal" | "bold"`** 1 to 1000, where 400 is normal and 700 bold
 - **`style?: "normal" | "italic" | "oblique"`**
+- **`unicodeRange?: string`** The only characters to use it for, as in CSS. Others come from the other files of the family, or from the next font.
 
 ### `FontSource`
 
@@ -1085,6 +1098,18 @@ Per-page information passed to dynamic header/footer functions.
 - **`pageNumber: number`** 1-based page number
 - **`totalPages: number`** Total number of pages in the document
 
+### `TextJustify`
+
+Where the lines of `.align("justify")` get wider:
+- `auto` at the spaces, or between the letters of a line that has no spaces and
+  is in a script without them, such as Khmer or Chinese
+- `inter-word` only at the spaces
+- `inter-character` between all letters
+
+```ts
+type TextJustify = "auto" | "inter-word" | "inter-character";
+```
+
 ### `TextWrap`
 
 How a text wraps:
@@ -1095,6 +1120,27 @@ How a text wraps:
 
 ```ts
 type TextWrap = "wrap" | "nowrap" | "balance" | "pretty";
+```
+
+### `Unit`
+
+What a plain number stands for, such as the 12 of `.padding(12)`: a CSS unit,
+or this many pixels.
+
+```ts
+type Unit = Exclude<LengthUnit, "em" | "rem"> | number;
+```
+
+### `WordBreak`
+
+Where lines can end:
+- `normal` after a word, which Khmer, Thai, Lao and Burmese have no spaces
+  between, and after nearly every letter in Chinese and Japanese
+- `keep-all` only at spaces in these too. A part that is too long for a line
+  still breaks as usual.
+
+```ts
+type WordBreak = "normal" | "keep-all";
 ```
 
 ### `YoloGranularity`

@@ -148,6 +148,7 @@ impl Props {
 
 /// Props that take a length, a percentage or `auto`.
 const LENGTHS: &[&str] = &[
+    "baseline",
     "borderBlockWidth",
     "borderBottomWidth",
     "borderEndWidth",
@@ -203,6 +204,7 @@ const PIXELS: &[&str] = &[
     "cornerRadius",
     "hangingIndentSize",
     "indentSize",
+    "lineHeight",
     "maxSize",
     "minSize",
     "offsetY",
@@ -616,6 +618,52 @@ impl Vertical {
     }
 }
 
+/// How far apart lines are.
+#[derive(Clone, Copy)]
+pub enum LineHeight {
+    /// This many times the font size.
+    Times(f32),
+    Pixels(f32),
+}
+
+impl LineHeight {
+    fn new(value: Option<&Value>) -> Option<Self> {
+        match value? {
+            text @ Value::String(_) => number(text).map(Self::Pixels),
+            value => number(value).map(Self::Times),
+        }
+    }
+}
+
+/// Where justified lines get wider.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Spread {
+    /// At the spaces, or between the letters of a line without any if its script
+    /// has none between words.
+    Auto,
+    Words,
+    Letters,
+}
+
+fn hangs(props: &Props) -> Result<bool> {
+    if props.get("baseline").is_none() {
+        return Ok(false);
+    }
+    let fail = |reason: &str| Err(format!(".baseline() {reason}."));
+    if props.str("position") != Some("absolute") {
+        return fail("needs .position(\"absolute\")");
+    }
+    let sides = ["top", "bottom", "inset", "insetBlock"];
+    if sides.iter().any(|side| props.get(side).is_some()) {
+        return fail("says where the text is, so leave out .top() and .bottom()");
+    }
+    let turned = props.num("orientation").is_some_and(|turn| turn != 0.);
+    if turned || Vertical::new(props)?.is_some() {
+        return fail("only works for text in horizontal lines");
+    }
+    Ok(true)
+}
+
 /// Paragraph-level settings of a text node.
 pub struct TextOptions {
     pub nowrap: bool,
@@ -623,8 +671,13 @@ pub struct TextOptions {
     pub knuth_plass: bool,
     pub balance: bool,
     pub ellipsis: bool,
-    /// A multiple of the font size; `None` uses the font's own line height.
-    pub line_height: Option<f32>,
+    /// `None` uses the font's own line height.
+    pub line_height: Option<LineHeight>,
+    /// Whether lines only break at spaces.
+    pub keep_all: bool,
+    pub spread: Spread,
+    /// Whether the text is placed by its first baseline instead of its top.
+    pub hangs: bool,
     pub indent: f32,
     pub hanging_indent: f32,
     pub tab_stops: Vec<f32>,
@@ -650,7 +703,19 @@ impl TextOptions {
             knuth_plass: wrap == "pretty",
             balance: wrap == "balance",
             ellipsis: props.str("textOverflow") == Some("ellipsis"),
-            line_height: props.num("lineHeight"),
+            line_height: LineHeight::new(props.get("lineHeight")),
+            keep_all: match props.str("wordBreak") {
+                None | Some("normal") => false,
+                Some("keep-all") => true,
+                Some(text) => return Err(format!("Invalid wordBreak {text:?}.")),
+            },
+            spread: match props.str("textJustify") {
+                None | Some("auto") => Spread::Auto,
+                Some("inter-word") => Spread::Words,
+                Some("inter-character") => Spread::Letters,
+                Some(text) => return Err(format!("Invalid textJustify {text:?}.")),
+            },
+            hangs: hangs(props)?,
             indent: props.num("indentSize").unwrap_or(0.),
             hanging_indent: props.num("hangingIndentSize").unwrap_or(0.),
             tab_stops: props.nums("tabStops"),
@@ -834,6 +899,10 @@ fn node(value: Value, styles: &[Rc<Style>]) -> Result<Node> {
     let background = layers(props.0.remove("background"), styles)?;
     let mask = layers(props.0.remove("mask"), styles)?;
     let clip = props.str("clipPath").map(Clip::parse).transpose()?;
+    let clip = match props.num("clipScale") {
+        Some(scale) => clip.map(|clip| clip.scaled(scale)),
+        None => clip,
+    };
     let mut text = None;
     let mut nodes = Vec::new();
     if kind == Kind::Text {

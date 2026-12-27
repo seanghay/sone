@@ -18,7 +18,7 @@ use crate::{
         pdf::{to_pdf, Output},
         Drawing,
     },
-    text::look::Look,
+    text::{look::Look, range::Ranges},
 };
 
 fn fail(message: impl Into<String>) -> Error {
@@ -108,7 +108,8 @@ impl NativeFonts {
         self.0.as_ref().ok_or_else(deleted)
     }
 
-    /// `weight` and `style` are for files that are wrong about theirs.
+    /// `weight` and `style` are for files that are wrong about theirs, and `range`
+    /// for those that are for some characters only.
     #[napi(ts_return_type = "Promise<void>")]
     pub fn register<'env>(
         &self,
@@ -117,10 +118,13 @@ impl NativeFonts {
         bytes: &[u8],
         weight: Option<u32>,
         style: Option<String>,
+        range: Option<String>,
     ) -> Result<Object<'env>> {
         let data = Data::new_copy(bytes);
+        let range = range.map(|range| Ranges::parse(&range)).transpose();
+        let range = range.map_err(fail)?;
         let look = Look::new(weight.unwrap_or(0), style.as_deref().unwrap_or("")).map_err(fail)?;
-        let job = move |studio: &mut Studio| studio.fonts.register(&family, data, look);
+        let job = move |studio: &mut Studio| studio.fonts.register(&family, data, look, range);
         promise(env, self.worker()?, job, |()| ())
     }
 
@@ -202,7 +206,8 @@ impl NativeDocument {
     /// Record the document, or the page of it that `page` describes: width,
     /// height, x, y and optionally the top and height of a band to clip to, and
     /// where the part starts and ends that is on no other page. `output` says
-    /// what the picture is for.
+    /// what the picture is for, and `density` how many pixels there are to one of
+    /// the layout, or 0 if it has none.
     #[napi(ts_return_type = "Promise<NativePicture>")]
     pub fn draw<'env>(
         &self,
@@ -210,6 +215,7 @@ impl NativeDocument {
         page: Vec<f64>,
         background: Option<String>,
         output: Option<u32>,
+        density: Option<f64>,
     ) -> Result<Object<'env>> {
         let page: Vec<f32> = page.into_iter().map(|n| n as f32).collect();
         let page = document::Page::new(&page).map_err(fail)?;
@@ -217,7 +223,8 @@ impl NativeDocument {
         let id = self.id;
         let job = move |studio: &mut Studio| {
             let (document, fonts) = studio.open(id)?;
-            document.draw(fonts, &page, background.as_deref(), output)
+            let density = density.unwrap_or(1.) as f32;
+            document.draw(fonts, &page, background.as_deref(), output, density)
         };
         promise(env, &self.worker, job, |picture| {
             NativePicture(Some(picture))

@@ -1,5 +1,5 @@
 //! CSS `clip-path` shapes, and SVG paths.
-use skia_safe::{utils::parse_path, Path, PathBuilder, PathFillType, RRect, Rect};
+use skia_safe::{utils::parse_path, Matrix, Path, PathBuilder, PathFillType, RRect, Rect};
 
 use super::{
     color::{split, words},
@@ -119,6 +119,14 @@ impl Clip {
 
     pub fn parse(text: &str) -> Result<Self> {
         Self::read(text).ok_or_else(|| format!("Invalid clip path {text:?}."))
+    }
+
+    /// The coordinates of an SVG path have no unit, so this many pixels are one.
+    pub fn scaled(self, scale: f32) -> Self {
+        match self {
+            Self::Path(path) => Self::Path(path.with_transform(&Matrix::scale((scale, scale)))),
+            other => other,
+        }
     }
 
     /// The outline in a box of this size, with its top left at the origin.

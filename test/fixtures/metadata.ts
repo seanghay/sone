@@ -8,6 +8,8 @@ import {
   type SoneMetadataLine,
   type SoneMetadataNode,
   type SoneMetadataSides,
+  type SoneNode,
+  type SoneRenderConfig,
   type SpanProps,
   sone,
   TEXT_DEFAULTS,
@@ -162,4 +164,14 @@ export function expand({ styles = [], ...root }: SoneMetadata): Metadata {
 export async function renderExpanded(...args: Parameters<typeof sone>) {
   const { canvas, metadata } = await sone(...args).canvasWithMetadata();
   return { canvas, metadata: expand(metadata) };
+}
+
+/** The metadata as it is, which is more compact. */
+export async function metadataOf(
+  node: SoneNode,
+  config?: SoneRenderConfig,
+): Promise<SoneMetadata> {
+  const { canvas, metadata } = await sone(node, config).canvasWithMetadata();
+  canvas.delete();
+  return metadata;
 }

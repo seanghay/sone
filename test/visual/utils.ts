@@ -77,8 +77,8 @@ export function createOverlay(canvas: SoneCanvas) {
       size: number,
     ) {
       const label = Text(text).font("GeistMono").size(size).weight(700);
-      // GeistMono's ascent is 1.005em.
-      place(label.color(color).textWrap("nowrap"), x, baselineY - size * 1.005);
+      label.position("absolute").left(x).baseline(baselineY);
+      items.push(label.color(color).textWrap("nowrap"));
     },
     /** Draw everything collected. */
     async done() {

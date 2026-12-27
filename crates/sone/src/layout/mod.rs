@@ -124,6 +124,21 @@ impl<'a> Context<'a> {
         self.directed(node, space, Direction::Ltr)
     }
 
+    /// The same for a whole document. Where only its content says how large it is,
+    /// that is in whole pixels. How high it would be otherwise comes with it.
+    pub fn document(&mut self, node: &Rc<Node>, space: Space) -> Result<(Boxed, f32)> {
+        let mut root = self.layout(node, space)?;
+        let exact = root.height;
+        let text = node.kind.is_measured();
+        if space.width.is_none() && node.props.length("width").is_none() {
+            root.width = extent(root.width, text);
+        }
+        if space.height.is_none() && node.props.length("height").is_none() {
+            root.height = extent(root.height, text);
+        }
+        Ok((root, exact))
+    }
+
     fn directed(&mut self, node: &Rc<Node>, space: Space, direction: Direction) -> Result<Boxed> {
         let mut tree = Tree::new(self);
         let root = tree.add(node, direction)?;
@@ -364,7 +379,7 @@ impl<'c, 'f> Tree<'c, 'f> {
         entry.cache.clear();
     }
 
-    /// Lay out the tree under `root` and return its rounded size.
+    /// Lay out the tree under `root` and return its size.
     pub fn solve(&mut self, root: NodeId, space: Space) -> Result<(f32, f32)> {
         let style = &self.entry(root).style;
         let auto = style.size.map(|size| size.is_auto());
@@ -427,10 +442,8 @@ impl<'c, 'f> Tree<'c, 'f> {
         if let Some(error) = self.error.take() {
             return Err(error);
         }
-        let entry = self.entry(root);
-        let text = entry.node.kind.is_measured();
-        let Size { width, height } = entry.layout.size;
-        Ok((extent(0., width, text), extent(0., height, text)))
+        let Size { width, height } = self.entry(root).layout.size;
+        Ok((width, height))
     }
 
     /// The width of a node that wraps wherever it can.
@@ -508,8 +521,6 @@ impl<'c, 'f> Tree<'c, 'f> {
             }
             _ => Vec::new(),
         };
-        let text = node.kind.is_measured();
-
         let size = layout.size;
         let content = Space {
             width: Some(
@@ -524,11 +535,11 @@ impl<'c, 'f> Tree<'c, 'f> {
             ),
         };
         let mut boxed = Boxed {
-            x: snap(left, false, text),
-            y: snap(top, false, text),
-            width: extent(at.0, size.width, text),
-            height: extent(at.1, size.height, text),
-            end: [trailing.0, trailing.1].map(|value| snap(value, false, false)),
+            x: left as f32,
+            y: top as f32,
+            width: size.width,
+            height: size.height,
+            end: [trailing.0 as f32, trailing.1 as f32],
             border: layout.border,
             padding: layout.padding,
             margin,
@@ -546,20 +557,25 @@ impl<'c, 'f> Tree<'c, 'f> {
             let placed = self.context.columns(&node, columns, &style, width, room)?;
             let (strip, sets, step) = placed;
             let left = layout.border.left + layout.padding.left;
-            let top = (layout.border.top + layout.padding.top).round();
+            let top = layout.border.top + layout.padding.top;
             for (index, mut child) in columns::place((*strip).clone(), &sets) {
                 let index = match style.direction {
                     Direction::Rtl => columns.count - 1 - index,
                     Direction::Ltr => index,
                 };
-                child.x += (left + index as f32 * step).round();
+                child.x += left + index as f32 * step;
                 child.y += top;
                 boxed.children.push(child);
             }
         }
         match &node.text {
             _ if hidden => {}
-            Some(text) => boxed.text = Some(fit(self.context, text, content, true, false)?),
+            Some(text) => {
+                boxed.text = Some(fit(self.context, text, content, true, false)?);
+                if text.options.hangs {
+                    boxed.y -= text::baseline(&boxed).unwrap_or(0.);
+                }
+            }
             None => {
                 let inner = Place {
                     parent: if contents { place.parent } else { at },
@@ -703,24 +719,13 @@ fn trailing(style: &Style, layout: Layout, place: Place, at: (f64, f64)) -> (f64
     )
 }
 
-/// Round to whole pixels. Text is never rounded down, which could cut it off.
-fn snap(value: f64, up: bool, down: bool) -> f32 {
-    const EPSILON: f64 = 0.0001;
-    let fraction = value.rem_euclid(1.);
-    let floor = value - fraction;
-    let up = if fraction < EPSILON {
-        false
-    } else {
-        fraction > 1. - EPSILON || up || (!down && fraction >= 0.5 - EPSILON)
-    };
-    (if up { floor + 1. } else { floor }) as f32
-}
-
-/// Rounded size of a box starting at `start`, so that neighbours still touch.
-fn extent(start: f64, size: f32, text: bool) -> f32 {
-    let fraction = f64::from(size).rem_euclid(1.);
-    let partial = text && fraction > 0.0001 && fraction < 0.9999;
-    snap(start + f64::from(size), partial, text && !partial) - snap(start, false, text)
+/// A size in whole pixels. Text is never rounded down, which could cut it off.
+fn extent(size: f32, text: bool) -> f32 {
+    const EPSILON: f32 = 0.0001;
+    match text {
+        true => (size - EPSILON).ceil(),
+        false => (size + 0.5 + EPSILON).floor(),
+    }
 }
 
 impl TextLayout {
@@ -1010,8 +1015,8 @@ impl LayoutPartialTree for Tree<'_, '_> {
             // Tracks of whole pixels keep the edges of what is in them sharp.
             // Widths round up, so that a line of text still fits.
             let text = self.entry(id).node.kind.is_measured();
-            output.size.width = extent(0., output.size.width, true);
-            output.size.height = extent(0., output.size.height, text);
+            output.size.width = extent(output.size.width, true);
+            output.size.height = extent(output.size.height, text);
         }
         self.in_cell = in_cell;
         output

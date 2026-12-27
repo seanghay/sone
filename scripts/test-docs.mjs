@@ -37,6 +37,7 @@ const FILES = {
   "Old-Regular.ttf": "fonts/GeistMono-Regular.ttf",
   "Old-Bold.ttf": "fonts/GeistMono-Bold.ttf",
   "NotoSansKhmer.ttf": "fonts/NotoSansKhmer.ttf",
+  "Moul.ttf": "fonts/Moul-Regular.ttf",
   "NotoSansJP.ttf": "fonts/NotoSansJP-subset.ttf",
   "lake.jpg": "images/kouprey.jpg",
   "chart.png": "images/kouprey.jpg",

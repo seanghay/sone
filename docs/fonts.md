@@ -37,6 +37,21 @@ To choose which fallback comes first, name them in order: `.font("Inter", "Khmer
 
 If no font has a character, an empty box is drawn and a warning names it. This is often an emoji or a symbol. Load a font that has it, or draw it with a `Path` or a `Photo`.
 
+## A font for some characters
+
+With a `unicodeRange`, a file is only used for those characters. This sets the digits of a Khmer text in Moul, and everything else in Noto Sans:
+
+```javascript
+await Font.load("Khmer with Moul", [
+  "NotoSansKhmer.ttf",
+  { src: "Moul.ttf", unicodeRange: "U+17E0-17E9" },
+]);
+
+const date = Text("ថ្ងៃទី ២៤ ខែ ១១").font("Khmer with Moul");
+```
+
+Write it as in CSS, with commas between several: `"U+30-39, U+17E0-17E9"`.
+
 ## The same font for everything
 
 `TextDefault` sets the font of all text inside it, and any other text style:

@@ -51,8 +51,9 @@ pub fn export(page: &Page, format: Format, quality: u32, density: f32) -> Result
         _ => {}
     }
 
-    let width = (page.width as f64 * density as f64).ceil().max(1.) as i32;
-    let height = (page.height as f64 * density as f64).ceil().max(1.) as i32;
+    // As the edge of a box as large as the page is rounded, see `Grid`.
+    let side = |length: f32| (length as f64 * density as f64 + 0.501).floor().max(1.) as i32;
+    let (width, height) = (side(page.width), side(page.height));
     let too_big = || format!("Failed to allocate a {width}x{height} surface.");
     let info = |alpha| {
         ImageInfo::new(

@@ -6,7 +6,12 @@
 import { type Missing, SoneCanvas } from "../canvas/canvas.ts";
 import type { SoneImage } from "../canvas/image.ts";
 import { type PageSize, pageSize } from "../css/page.ts";
-import { type AbsoluteLength, lengthOf } from "../css/units.ts";
+import {
+  type AbsoluteLength,
+  lengthOf,
+  pixelsPer,
+  type Unit,
+} from "../css/units.ts";
 import { FontRegistry } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
 import {
@@ -41,6 +46,14 @@ export type SoneHeaderFooter = SoneNode | ((info: SonePageInfo) => SoneNode);
  * Configuration for rendering
  */
 export interface SoneRenderConfig {
+  /**
+   * What plain numbers stand for, here and in every node: `"pt"` to lay out in
+   * points, `"mm"`, or a number of pixels, such as `96 / 300` for artwork with 300
+   * dots per inch. Values that have a unit, such as `"4mm"`, keep it. The default
+   * is `"px"`, 1/96 of an inch.
+   * @example sone(node, { unit: "pt", page: { width: 595, height: 842 } })
+   */
+  unit?: Unit;
   /** canvas width (auto-sized if not specified) */
   width?: AbsoluteLength;
   /** canvas height (auto-sized if not specified) */
@@ -95,24 +108,69 @@ export interface SoneRenderConfig {
 /** Further than any document reaches. */
 const FAR = 1e9;
 
-/** A configured length in pixels. */
-const pixels = (value: AbsoluteLength | undefined): number | undefined =>
-  value == null ? undefined : lengthOf(value);
+/** A configuration with every length in pixels. */
+interface Measured
+  extends Pick<
+    SoneRenderConfig,
+    "background" | "cache" | "header" | "footer" | "lastPageHeight"
+  > {
+  /** How many pixels a plain number in a node stands for. */
+  scale: number;
+  width?: number;
+  height?: number;
+  pageHeight?: number;
+  margin: { top: number; right: number; bottom: number; left: number };
+}
 
-/** Replace `page` by the width and height that it stands for. */
-function measured(
-  config: SoneRenderConfig | undefined,
-): SoneRenderConfig | undefined {
-  if (config?.page == null) return config;
-  const { page, ...others } = config;
+/** Needs a loaded engine. */
+function measured(config: SoneRenderConfig = {}): Measured {
+  const { unit, page, width, height, pageHeight, margin, ...others } = config;
+  const scale = pixelsPer(unit);
+  const length = (value: AbsoluteLength) =>
+    typeof value === "number" ? value * scale : lengthOf(value);
+  const pixels = (value: AbsoluteLength | undefined) =>
+    value == null ? undefined : length(value);
+
+  const sides = typeof margin === "object" && margin != null ? margin : {};
+  const all = typeof margin === "object" ? 0 : (margin ?? 0);
+  const { top = all, right = all, bottom = all, left = all } = sides;
+  const out: Measured = {
+    ...others,
+    scale,
+    width: pixels(width),
+    height: pixels(height),
+    pageHeight: pixels(pageHeight),
+    margin: {
+      top: length(top),
+      right: length(right),
+      bottom: length(bottom),
+      left: length(left),
+    },
+  };
+  if (page == null) return out;
   for (const name of ["width", "height", "pageHeight"] as const) {
-    if (others[name] == null) continue;
+    if (config[name] == null) continue;
     throw new Error(
       `\`page\` is already the size of a page, so leave out \`${name}\`. For another size, use page: { width, height }.`,
     );
   }
-  const [width, pageHeight] = pageSize(page);
-  return { ...others, width, pageHeight };
+  [out.width, out.pageHeight] = pageSize(page, scale);
+  return out;
+}
+
+/**
+ * How many pixels there are to one of the layout, for the edges of boxes to be
+ * sharp. A canvas can become an image of any density, and a PDF has no pixels.
+ */
+function densityOf(output: Output, density: number): number {
+  if (output === Output.Image) return density;
+  return output === Output.Any ? 1 : 0;
+}
+
+/** The size of a canvas, which is as sharp at its own edges for that. */
+function sizeOf(output: Output, width: number, height: number) {
+  if (output !== Output.Any) return [width, height];
+  return [Math.max(Math.round(width), 1), Math.max(Math.round(height), 1)];
 }
 
 interface Layout {
@@ -125,19 +183,18 @@ interface Layout {
 async function layoutNode(
   fonts: FontRegistry,
   node: SoneNode,
-  config: SoneRenderConfig | undefined,
+  config: Measured,
 ): Promise<Layout> {
-  await ready();
   // Photos sharing a source share one decoded image, in this render and, with
   // a cache in the config, across renders.
   const pending = new Map<string | Uint8Array, Promise<SoneImage>>();
   const load = (src: string | Uint8Array): Promise<SoneImage> => {
-    const cached = config?.cache?.get(src);
+    const cached = config.cache?.get(src);
     if (cached != null) return Promise.resolve(cached);
     let image = pending.get(src);
     if (image == null) {
       image = loadImage(src).then((loaded) => {
-        config?.cache?.set(src, loaded);
+        config.cache?.set(src, loaded);
         return loaded;
       });
       pending.set(src, image);
@@ -145,18 +202,13 @@ async function layoutNode(
     return image;
   };
 
-  const root = await compile(node, load);
+  const root = await compile(node, load, config.scale);
   if (root == null) throw new Error("Unable to create canvas!");
   fonts.check(findFonts(root));
   const source = serialize(root);
   const document = await fonts
     .engine()
-    .layout(
-      source.json,
-      source.images,
-      pixels(config?.width),
-      pixels(config?.height),
-    );
+    .layout(source.json, source.images, config.width, config.height);
   for (const note of document.notes) console.warn(`[sone] ${note}`);
   return { document, root, source };
 }
@@ -190,47 +242,39 @@ async function drawWhole(
   layout: Layout,
   background: ColorValue | undefined,
   output: Output,
+  density = 1,
 ) {
   const { document, source } = layout;
   checkAnchors(layout);
-  const { width, height } = document;
+  const [width, height] = sizeOf(output, document.width, document.height);
   const page = [width, height, 0, 0];
-  const picture = await document.draw(page, background || undefined, output);
+  const picture = await document.draw(
+    page,
+    background || undefined,
+    output,
+    densityOf(output, density),
+  );
   const canvas = new SoneCanvas(width, height);
   canvas.add(picture, source.missing);
   canvas.tags = tags(layout, output);
   return canvas;
 }
 
-function parseMargin(margin: SoneRenderConfig["margin"]) {
-  if (margin == null) return { top: 0, right: 0, bottom: 0, left: 0 };
-  if (typeof margin !== "object") {
-    const all = lengthOf(margin);
-    return { top: all, right: all, bottom: all, left: all };
-  }
-  const { top = 0, right = 0, bottom = 0, left = 0 } = margin;
-  return {
-    top: lengthOf(top),
-    right: lengthOf(right),
-    bottom: lengthOf(bottom),
-    left: lengthOf(left),
-  };
-}
-
 /** Renders with fonts of its own. */
 export class Renderer {
   readonly fonts = new FontRegistry();
 
-  /** `output` says what the canvas may be exported as. */
+  /** `output` says what the canvas may be exported as, and at what density. */
   async render(
     node: SoneNode,
     config?: SoneRenderConfig,
     output: Output = Output.Any,
+    density?: number,
   ): Promise<SoneCanvas> {
     await ready();
     const layout = await layoutNode(this.fonts, node, measured(config));
     try {
-      return await drawWhole(layout, config?.background, output);
+      return await drawWhole(layout, config?.background, output, density);
     } finally {
       layout.document.dispose();
     }
@@ -256,13 +300,9 @@ export class Renderer {
     await ready();
     const config = measured(options);
     const missing: Missing = {};
-    const margin = parseMargin(config?.margin);
-    const configured = pixels(config?.width);
+    const { margin, width: configured } = config;
     const layouts: Layout[] = [];
-    const layout = async (
-      target: SoneNode,
-      targetConfig: SoneRenderConfig | undefined,
-    ) => {
+    const layout = async (target: SoneNode, targetConfig: Measured) => {
       const result = await layoutNode(this.fonts, target, targetConfig);
       layouts.push(result);
       Object.assign(missing, result.source.missing);
@@ -278,13 +318,13 @@ export class Renderer {
           ? config
           : { ...config, width: configured - margin.left - margin.right },
       );
-      const width = configured ?? content.width + margin.left + margin.right;
-      const pageHeight = pixels(config?.pageHeight) ?? content.height;
+      const outer = configured ?? content.width + margin.left + margin.right;
+      const pageHeight = config.pageHeight ?? content.height;
 
       // Headers and footers span the full canvas width. One given as a function
       // is laid out once with placeholder numbers to learn its height, then again
       // for every page.
-      const bandConfig = { ...config, width, height: undefined };
+      const bandConfig = { ...config, width: outer, height: undefined };
       const band = async (value: SoneHeaderFooter | undefined) => {
         if (value == null) return { height: 0, page: async () => undefined };
         const resolve = (info: SonePageInfo) =>
@@ -295,13 +335,13 @@ export class Renderer {
           page: typeof value === "function" ? resolve : async () => first,
         };
       };
-      const header = await band(config?.header);
-      const footer = await band(config?.footer);
+      const header = await band(config.header);
+      const footer = await band(config.footer);
 
       const taken = header.height + footer.height + margin.top + margin.bottom;
       const available = pageHeight - taken;
       if (available <= 0) {
-        if (config?.pageHeight != null) {
+        if (config.pageHeight != null) {
           throw new Error(
             `The header, footer and margins take ${Math.round(taken)} pixels, which leaves no room on a page of ${pageHeight}.`,
           );
@@ -327,15 +367,20 @@ export class Renderer {
       const [body, ...others] = layouts;
       checkAnchors(body, others);
       const isTagged = output === Output.TaggedPdf;
+      const density = densityOf(output, 1);
       const contentTags = tags(body, output);
 
       const drawPage = async (start: number, i: number) => {
         const used = Math.min((starts[i + 1] ?? end) - start, available);
         const isLast = i === starts.length - 1;
         const bodyHeight =
-          isLast && config?.lastPageHeight === "content" ? used : available;
+          isLast && config.lastPageHeight === "content" ? used : available;
         const footerTop = top + bodyHeight + margin.bottom;
-        const height = footerTop + footer.height;
+        const [width, height] = sizeOf(
+          output,
+          outer,
+          footerTop + footer.height,
+        );
 
         const [above, below] = bands[i];
         const layers: Promise<NativePicture>[] = [
@@ -347,19 +392,22 @@ export class Renderer {
               i === 0 ? -FAR : top,
               isLast ? FAR : top + used,
             ],
-            config?.background || undefined,
+            config.background || undefined,
             output,
+            density,
           ),
         ];
         if (above != null) {
           const area = [0, 0, 0, header.height];
           const use = isTagged ? Output.Header : output;
-          layers.push(above.draw([width, height, ...area], undefined, use));
+          const page = [width, height, ...area];
+          layers.push(above.draw(page, undefined, use, density));
         }
         if (below != null) {
           const area = [0, footerTop, footerTop, footer.height];
           const use = isTagged ? Output.Footer : output;
-          layers.push(below.draw([width, height, ...area], undefined, use));
+          const page = [width, height, ...area];
+          layers.push(below.draw(page, undefined, use, density));
         }
         const canvas = new SoneCanvas(width, height);
         for (const layer of await Promise.all(layers)) {

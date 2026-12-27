@@ -30,6 +30,33 @@ export type AbsoluteLength =
 /** A length, or a share of the parent. @example "50%", "calc(100% - 20px)" */
 export type LengthPercentage = Length | `${number}%`;
 
+/**
+ * What a plain number stands for, such as the 12 of `.padding(12)`: a CSS unit,
+ * or this many pixels.
+ */
+export type Unit = Exclude<LengthUnit, "em" | "rem"> | number;
+
+/** How many pixels a plain number of 1 is. Needs a loaded engine. */
+export function pixelsPer(unit: Unit = 1): number {
+  const pixels = typeof unit === "number" ? unit : UNITS[unit];
+  if (pixels > 0 && pixels < Number.POSITIVE_INFINITY) return pixels;
+  const names = Object.keys(UNITS).join(", ");
+  throw new Error(
+    `Invalid unit ${JSON.stringify(unit)}. It is one of ${names}, or a number of pixels.`,
+  );
+}
+
+/** Keep in step with `css/length.rs`. */
+const UNITS: Record<Exclude<Unit, number>, number> = {
+  px: 1,
+  pt: 96 / 72,
+  pc: 16,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 96 / 25.4,
+  Q: 96 / 101.6,
+};
+
 const RELATIVE = /(^|[^\w.#%])(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+)(r?em)\b/gi;
 
 /** Replace every `em` and `rem` in a CSS value by pixels. */

@@ -26,6 +26,14 @@ export const pages = [
     source: "docs/fonts.md",
   },
   {
+    id: "text",
+    group: "guides",
+    title: "Text",
+    description:
+      "Line height, justified lines, line breaks, and text on the lines of a form.",
+    source: "docs/text.md",
+  },
+  {
     id: "pages",
     group: "guides",
     title: "Pages and PDF",

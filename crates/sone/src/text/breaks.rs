@@ -58,7 +58,7 @@ const NOT_LAST_UPRIGHT: &str = "‘“{‹";
 const DASHES: &str = "—―─";
 
 /// Letters that are not written in words with spaces between them, but Korean is.
-fn is_upright(c: char) -> bool {
+pub fn is_upright(c: char) -> bool {
     matches!(c,
         '\u{2e80}'..='\u{312f}' | '\u{3190}'..='\u{a4cf}' | '\u{f900}'..='\u{faff}'
         | '\u{fe30}'..='\u{fe4f}' | '\u{ff01}'..='\u{ff9f}' | '\u{1b000}'..='\u{1b16f}'
@@ -66,7 +66,7 @@ fn is_upright(c: char) -> bool {
 }
 
 /// Letters of languages in South East Asia that are written without spaces.
-fn is_unspaced(c: char) -> bool {
+pub fn is_unspaced(c: char) -> bool {
     matches!(c,
         '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
         | '\u{1950}'..='\u{19ff}' | '\u{1a20}'..='\u{1aad}' | '\u{a9e0}'..='\u{a9ff}'
@@ -199,6 +199,23 @@ pub fn words(text: &str) -> Vec<usize> {
     });
     boundaries
 }
+
+/// The places among those where words end that have a space, for scripts that
+/// have none between their words. Others break as usual.
+pub fn spaces(text: &str) -> Vec<usize> {
+    let gap = |c: char| c.is_whitespace() || c == ZERO_WIDTH_SPACE;
+    let letter = |c: char| is_unspaced(c) || is_upright(c);
+    let mut boundaries = words(text);
+    boundaries.retain(|&at| {
+        let previous = text[..at].chars().next_back().unwrap_or(' ');
+        let next = text[at..].chars().next().unwrap_or(' ');
+        gap(previous) || gap(next) || !(letter(previous) || letter(next))
+    });
+    boundaries
+}
+
+/// Shows nothing, but says that a line may break.
+const ZERO_WIDTH_SPACE: char = '\u{200b}';
 
 fn allowed(text: &str, mut boundaries: Vec<usize>) -> Vec<usize> {
     if boundaries.is_empty() {

@@ -83,6 +83,42 @@ pub fn stack(drawings: &[&Drawing], width: f32, height: f32) -> Result<Drawing> 
     })
 }
 
+/// The pixels of an image, which the edges of boxes are put on to be sharp.
+/// Layout knows nothing of them, and neither does text.
+#[derive(Clone, Copy)]
+pub struct Grid {
+    /// How many there are to a pixel of the layout; 0 for none.
+    density: f32,
+    /// Where the origin is on the page.
+    origin: (f32, f32),
+}
+
+impl Grid {
+    pub fn new(density: f32, origin: (f32, f32)) -> Self {
+        Self { density, origin }
+    }
+
+    /// Neighbours still touch, and what is thinner than a pixel still shows.
+    pub fn area(&self, area: Rect) -> Rect {
+        let Self { density, origin } = *self;
+        if density <= 0. {
+            return area;
+        }
+        let side = |from: f32, to: f32, origin: f32| {
+            // Halves go up, and so does what is one but for the last digits.
+            let pixel = |at: f32| ((at + origin) * density + 0.501).floor();
+            let (first, mut last) = (pixel(from), pixel(to));
+            if last <= first && to - from > 0.01 {
+                last = first + 1.;
+            }
+            (first / density - origin, last / density - origin)
+        };
+        let (left, right) = side(area.left, area.right, origin.0);
+        let (top, bottom) = side(area.top, area.bottom, origin.1);
+        Rect::new(left, top, right, bottom)
+    }
+}
+
 /// The band of a page that is the only one.
 pub const ALL: (f32, f32) = (f32::NEG_INFINITY, f32::INFINITY);
 
@@ -101,6 +137,7 @@ pub struct Painter<'a> {
     band: (f32, f32),
     /// Where the contents of the root end on this page, if it goes on below.
     cut: Option<Rect>,
+    grid: Grid,
     tags: Tags,
     notes: Vec<Note>,
 }
@@ -171,6 +208,7 @@ impl<'a> Painter<'a> {
         output: Output,
         svg: bool,
         band: (f32, f32),
+        grid: Grid,
     ) -> Self {
         Self {
             canvas,
@@ -182,6 +220,7 @@ impl<'a> Painter<'a> {
             output,
             band,
             cut: None,
+            grid,
             tags: Tags::new(output),
             notes: Vec::new(),
         }
@@ -191,7 +230,7 @@ impl<'a> Painter<'a> {
 impl Painter<'_> {
     /// Draw everything, or only what is in `cut` of what the root has in it.
     pub fn document(&mut self, root: &Boxed, cut: Option<Rect>) -> Result<()> {
-        self.cut = cut;
+        self.cut = cut.map(|cut| self.grid.area(cut));
         self.retag();
         self.scoped(|p| p.node(root, 0., 0.))?;
         self.write_notes();
@@ -221,14 +260,15 @@ impl Painter<'_> {
     /// border are those of the whole box, but end where it was cut.
     fn part(&mut self, item: &Boxed, slice: &Slice, area: Rect, whole: Rect) -> Result<()> {
         const FAR: f32 = 1e5;
+        let edges = self.grid.area(area);
         // Shadows reach out of the box where it was not cut.
         let above = if slice.before > 0. { 0. } else { FAR };
         let below = if slice.goes_on { 0. } else { FAR };
         let band = Rect::new(
             whole.left - FAR,
-            area.top - above,
+            edges.top - above,
             whole.right + FAR,
-            area.bottom + below,
+            edges.bottom + below,
         );
         let cut = |p: &mut Self, draw: &mut dyn FnMut(&mut Self) -> Result<()>| {
             p.scoped(|p| {
@@ -246,7 +286,8 @@ impl Painter<'_> {
         }
         self.scoped(|p| {
             if let (Kind::ClipGroup, Some(clip)) = (node.kind, &node.clip) {
-                p.clip(&clip.path((all.width, all.height)), whole, true);
+                let whole = p.grid.area(whole);
+                p.clip(&clip.path((whole.width(), whole.height())), whole, true);
             }
             p.children(item, area)
         })?;
@@ -266,16 +307,17 @@ impl Painter<'_> {
                 self.decorate(item, area)?;
                 self.text(item, text, layout, area)?;
             }
-            (Kind::Photo, ..) => self.photo(node, Some(item), area, true)?,
+            (Kind::Photo, ..) => self.photo(node, Some(item), self.grid.area(area), true)?,
             (Kind::Path, ..) => {
                 self.decorate(item, area)?;
-                self.path(&node.props, area)?;
+                self.path(&node.props, self.grid.area(area))?;
             }
             (Kind::ClipGroup, ..) => {
                 self.decorate(item, area)?;
                 self.scoped(|p| {
                     if let Some(clip) = &node.clip {
-                        p.clip(&clip.path((item.width, item.height)), area, true);
+                        let area = p.grid.area(area);
+                        p.clip(&clip.path((area.width(), area.height())), area, true);
                     }
                     p.up_to_break(|p| p.children(item, area))
                 })?;
@@ -300,7 +342,7 @@ impl Painter<'_> {
         if let Some(outline) = outline {
             Border {
                 props: &node.props,
-                area,
+                area: self.grid.area(area),
                 outset: outline.offset + outline.width,
                 widths: [outline.width; 4],
                 look: outline.look,
@@ -343,7 +385,8 @@ impl Painter<'_> {
         if node.background.is_empty() && !bordered && node.shadows.is_empty() {
             return Ok(());
         }
-        let outline = shape::outline(&node.props, item.width, item.height, true);
+        let area = self.grid.area(area);
+        let outline = shape::outline(&node.props, area.width(), area.height(), true);
         let placed = outline.with_offset((area.left, area.top));
         let opaque = node.background.iter().any(Layer::is_opaque);
         self.shadows(node, &placed, area, opaque);
@@ -691,6 +734,7 @@ impl Painter<'_> {
             return;
         }
         let shift = width.unwrap_or(0.);
+        let area = self.grid.area(area);
         let mut path = PathBuilder::new();
         let mut run = |sizes: &[f32], hidden: &dyn Fn(usize) -> bool, at: &dyn Fn(f32) -> Point| {
             let (mut offset, mut start) = (0., None);

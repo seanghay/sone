@@ -30,13 +30,17 @@ export type PageSize =
   | { width: AbsoluteLength; height: AbsoluteLength };
 
 /**
- * Width and height in whole pixels, so that neither images nor PDFs have a part
- * of a pixel left over at the edge. Needs a loaded engine.
+ * Width and height in pixels, which are whole ones for papers. `scale` is how
+ * many a plain number stands for. Needs a loaded engine.
  */
-export function pageSize(page: PageSize): [width: number, height: number] {
+export function pageSize(
+  page: PageSize,
+  scale = 1,
+): [width: number, height: number] {
   if (typeof page === "object" && page != null) {
     // Without one of them, it is none.
-    const side = (value?: AbsoluteLength) => Math.round(lengthOf(value ?? 0));
+    const side = (value: AbsoluteLength = 0) =>
+      typeof value === "number" ? value * scale : lengthOf(value);
     const size = [side(page.width), side(page.height)];
     if (size.every((side) => side > 0 && side < Number.POSITIVE_INFINITY)) {
       return size as [number, number];

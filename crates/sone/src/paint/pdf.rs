@@ -367,6 +367,18 @@ pub struct Run {
 }
 
 impl Run {
+    /// Whether each glyph is the one its font has for a single letter. Any other,
+    /// such as a ligature, a joined letter or a Khmer subscript, is missing in
+    /// what Skia writes as text to an SVG.
+    pub fn is_plain(&self, text: &str) -> bool {
+        let letter = |at: u32| text.get(at as usize..).and_then(|rest| rest.chars().next());
+        let is_own = |(id, at): (&GlyphId, &u32)| {
+            letter(*at).is_some_and(|c| self.font.unichar_to_glyph(c as i32) == *id)
+        };
+        (self.starts.is_sorted_by(|a, b| a < b) || self.starts.is_sorted_by(|a, b| a > b))
+            && self.ids.iter().zip(&self.starts).all(is_own)
+    }
+
     pub fn outline(&self, letters: &mut PathBuilder) {
         let turn = self.turn();
         for (glyph, position) in self.ids.iter().zip(&self.positions) {
@@ -513,6 +525,48 @@ fn date(value: &Value) -> Option<pdf::DateTime> {
 /// Points in a pixel: there are 72 to the inch in a PDF, and 96 pixels in CSS.
 const POINTS: f32 = 72. / 96.;
 
+/// The resolution for what has to become pixels, at least `density` of them to
+/// one of the layout. Skia makes pages a whole number of these pixels large, so
+/// one is chosen that hardly makes them any larger.
+fn resolution(pages: &[Page], density: f32) -> f32 {
+    const ENOUGH: f64 = 0.01;
+    let mut sizes: Vec<_> = pages.iter().map(size).collect();
+    sizes.dedup();
+    let density = f64::from(density);
+    let excess = |density: f64| {
+        let sides = sizes.iter().flat_map(|(width, height)| [*width, *height]);
+        let excess = sides.map(|side| {
+            let pixels = f64::from(side) * density;
+            ((pixels - 1e-3).ceil() - pixels).max(0.) / density
+        });
+        excess.fold(0f64, f64::max)
+    };
+    // The longest side has the most to choose from.
+    let sides = sizes.iter().flat_map(|(width, height)| [*width, *height]);
+    let longest = f64::from(sides.fold(1f32, f32::max));
+    let first = (longest * density).ceil();
+    let whole = (0..1000).map(|more| (first + f64::from(more)) / longest);
+    // Small pages have few to choose from, but more pixels cost them little.
+    const SMALL: f64 = 2000.;
+    let whole = whole.take_while(|other| *other <= density * 2. || longest * other <= SMALL);
+    let mut best = (excess(density), density);
+    for density in whole {
+        if best.0 <= ENOUGH {
+            break;
+        }
+        let excess = excess(density);
+        if excess < best.0 {
+            best = (excess, density);
+        }
+    }
+    best.1 as f32
+}
+
+/// Skia has no pages without a size. Images are at least a pixel as well.
+fn size(page: &Page) -> (f32, f32) {
+    (page.width.max(1.), page.height.max(1.))
+}
+
 /// Put pages together. `options` is JSON, or empty for none.
 pub fn to_pdf(pages: &[Page], options: &str) -> Result<Vec<u8>> {
     let options: Value = match options {
@@ -522,6 +576,7 @@ pub fn to_pdf(pages: &[Page], options: &str) -> Result<Vec<u8>> {
     let text = |key: &str| options[key].as_str().unwrap_or("").to_string();
     let number = |key: &str| options[key].as_f64();
     let bookmarks = options["bookmarks"] == true;
+    let density = resolution(pages, number("density").unwrap_or(1.) as f32);
     let metadata = pdf::Metadata {
         title: text("title"),
         author: text("author"),
@@ -533,8 +588,7 @@ pub fn to_pdf(pages: &[Page], options: &str) -> Result<Vec<u8>> {
         pdf_a: options["pdfA"] == true,
         // Above 100, images keep all of their pixels.
         encoding_quality: number("quality").map(|quality| quality as i32),
-        // Pages are rounded to whole pixels of this size.
-        raster_dpi: Some(96. * number("density").unwrap_or(1.) as f32),
+        raster_dpi: Some(96. * density),
         structure_element_tree_root: options["tags"]
             .is_object()
             .then(|| element(&options["tags"])),
@@ -547,8 +601,10 @@ pub fn to_pdf(pages: &[Page], options: &str) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut document = pdf::new_document(&mut out, Some(&metadata));
     for page in pages {
-        // Skia has no pages without a size. Images are at least a pixel as well.
-        let size = (page.width.max(1.) * POINTS, page.height.max(1.) * POINTS);
+        // Slightly less than whole pixels, or they could be rounded up.
+        let side = |side: f32| (side - 1e-3 / density) * POINTS;
+        let (width, height) = size(page);
+        let size = (side(width), side(height));
         let mut open = document.begin_page(size, None);
         open.canvas()
             .scale((POINTS, POINTS))

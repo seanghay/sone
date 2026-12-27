@@ -21,7 +21,8 @@ function outputs(
 ) {
   const encode = async (format: OutputFormat, options?: ExportOptions) => {
     const output = format === "svg" ? Output.Any : Output.Image;
-    const canvas = await renderer.render(node, config, output);
+    const { density } = options ?? {};
+    const canvas = await renderer.render(node, config, output, density);
     try {
       return wrap(await canvas.toBufferAsync(format, options));
     } finally {
@@ -81,9 +82,11 @@ function outputs(
 export interface SoneFonts {
   /**
    * Load a font family from paths, URLs or bytes. The weight and style of each
-   * file are read from it; give them where the file is wrong.
+   * file are read from it; give them where the file is wrong. With a
+   * `unicodeRange`, a file is only used for those characters.
    * @example load("Inter", ["Inter-Regular.ttf", "Inter-Bold.ttf"])
    * @example load("Old", ["Old.ttf", { src: "OldBold.ttf", weight: 700 }])
+   * @example load("Khmer", ["Battambang.ttf", { src: "Moul.ttf", unicodeRange: "U+17E0-17E9" }])
    */
   load(name: string, source: FontSource): Promise<void>;
   /** Unregister a previously loaded font. */

@@ -23,7 +23,12 @@ export type {
 export { SoneImage } from "./canvas/image.ts";
 export type { PageSize, PaperName } from "./css/page.ts";
 export type { CssShadowProperties } from "./css/shadow.ts";
-export type { Length, LengthPercentage, LengthUnit } from "./css/units.ts";
+export type {
+  Length,
+  LengthPercentage,
+  LengthUnit,
+  Unit,
+} from "./css/units.ts";
 export { configureSkia } from "./engine/load.ts";
 export * from "./nodes/index.ts";
 export * from "./renamed.ts";

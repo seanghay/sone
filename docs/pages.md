@@ -13,6 +13,21 @@ const pdf = await sone(document, { page: "A4", margin: "20mm" }).pdf();
 
 `page` is a name from `A3` to `A5`, `B4`, `B5`, `Letter`, `Legal` or `Ledger`, with `landscape` after it if you like, or a size such as `{ width: "100mm", height: "150mm" }`. A number is pixels, of which there are 96 to the inch, so A4 is 794 × 1123.
 
+## Points and millimetres
+
+Plain numbers are pixels. `unit` makes them something else, in the options and in every node:
+
+```javascript
+const certificate = await sone(
+  Column(Text("Certificate").size(24)).padding(36),
+  { unit: "pt", page: { width: 595, height: 842 } },
+).pdf();
+```
+
+It can be `"pt"`, `"mm"`, `"cm"`, `"in"`, `"pc"` or `"Q"`, or a number of pixels: `96 / 300` is for positions measured in artwork with 300 dots per inch. Values with a unit of their own, such as `"4mm"`, keep it.
+
+## Images of pages
+
 `.pages()` gives you each page as a canvas, to make images of them:
 
 ```javascript

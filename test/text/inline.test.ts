@@ -62,7 +62,9 @@ describe("boxes in text", () => {
       sone(Text("ab", box(), "cd").font("GeistMono").size(20)),
     );
     const { node } = await layout(Text("ab", box(), "cd"));
-    const { x, y } = node.children[0];
+    const { x } = node.children[0];
+    // Edges are put on whole pixels.
+    const y = Math.round(node.children[0].y);
     expect(at(x, y)).toEqual(RED);
     expect(at(x + 29, y + 9)).toEqual(RED);
     expect(at(x - 1, y)).not.toEqual(RED);

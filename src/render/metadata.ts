@@ -68,7 +68,8 @@ export type SoneMetadataSegment = [
 
 /**
  * `width` is without justification, which divides what is left of the
- * paragraph's width over this many `spaces`. `baseline` is from the line's top.
+ * paragraph's width over this many `spaces`, or if there are any over the `gaps`
+ * between letters. `baseline` is from the line's top.
  */
 export type SoneMetadataLine = [
   segments: SoneMetadataSegment[],
@@ -76,6 +77,7 @@ export type SoneMetadataLine = [
   height: number,
   baseline: number,
   spaces?: number,
+  gaps?: number,
 ];
 
 /** Text up to a newline. The direction is only there for `rtl`. */
@@ -201,10 +203,14 @@ export async function createMetadata(
     const { id, children, paragraphs, size, textScale, ...place } = geometry;
     const node = nodes.get(id) as CompiledNode;
     const isText = node.type === "text";
-    const { tag, ...props } = essential(
+    const {
+      tag,
+      clipScale: _,
+      ...props
+    } = essential(
       size == null ? node.props : { ...node.props, size, textScale },
       isText,
-    ) as TextProps;
+    ) as TextProps & { clipScale?: number };
 
     const out: SoneMetadataNode = {
       type: node.type,

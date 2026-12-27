@@ -150,6 +150,26 @@ pub fn style(props: &Props, inherited: Direction) -> Style {
         Some("scroll") => Overflow::Scroll,
         _ => Overflow::Visible,
     };
+    let mut inset = sides(
+        props,
+        [
+            "inset",
+            "insetInline",
+            "insetBlock",
+            "top",
+            "right",
+            "bottom",
+            "left",
+            "start",
+            "end",
+        ],
+        rtl,
+        LengthPercentageAuto::auto(),
+    );
+    if let Some(baseline) = get(props, "baseline") {
+        // The text is moved up from there once it is laid out.
+        inset.top = baseline;
+    }
     // An automatic minimum would stop text shrinking below its longest word.
     let min = |key| get(props, key).unwrap_or(LengthPercentageAuto::length(0.));
 
@@ -168,22 +188,7 @@ pub fn style(props: &Props, inherited: Direction) -> Style {
             x: overflow,
             y: overflow,
         },
-        inset: sides(
-            props,
-            [
-                "inset",
-                "insetInline",
-                "insetBlock",
-                "top",
-                "right",
-                "bottom",
-                "left",
-                "start",
-                "end",
-            ],
-            rtl,
-            LengthPercentageAuto::auto(),
-        ),
+        inset,
         size: Size {
             width: get(props, "width").unwrap_or(Dimension::auto()),
             height: get(props, "height").unwrap_or(Dimension::auto()),

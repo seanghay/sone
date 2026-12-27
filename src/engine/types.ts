@@ -66,12 +66,14 @@ export interface NativeDocument {
   /**
    * `page` holds the width, height and offset (x, y) of the canvas, then
    * optionally the top and height of a band to clip to, and where the part starts
-   * and ends that is on no other page.
+   * and ends that is on no other page. `density` is how many pixels there are to
+   * one of the layout, for boxes to have sharp edges, or 0 if there are none.
    */
   draw(
     page: number[],
     background?: string,
     output?: Output,
+    density?: number,
   ): Promise<NativePicture>;
   /**
    * Divide it into pages: where each one after the first begins, and where the
@@ -88,12 +90,16 @@ export interface NativeDocument {
  * drawing. WebAssembly has no threads, so there the work is done at once.
  */
 export interface NativeFonts {
-  /** `weight` and `style` are for files that are wrong about theirs. */
+  /**
+   * `weight` and `style` are for files that are wrong about theirs, and `range`
+   * for those that are for some characters only, such as `U+17E0-17E9`.
+   */
   register(
     family: string,
     bytes: Uint8Array,
     weight?: number,
     style?: string,
+    range?: string,
   ): Promise<void>;
   unregister(family: string): void;
   reset(): void;

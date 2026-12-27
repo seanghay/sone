@@ -33,11 +33,13 @@ Compare your documents for these.
 - Lines can break in other places, mostly in Khmer. No line begins with a full stop, a hyphen or a closing quote any more, and none ends with an opening quote.
 - Some rows with wrapped text are taller, where the text used to run over the edge.
 - A gradient in the color of a text begins and ends with each span and line, instead of at the corner of the whole text.
+- A justified line without spaces, as in Khmer, gets room between its letters. `.textJustify("inter-word")` leaves it as it was.
+- `.lineHeight("18px")` is 18 pixels. It used to be 18 times the font size.
 - `.underline(2)`, `.overline(2)` and `.lineThrough(2)` are 2 pixels thick. The number used to be ignored.
 
 **PDF**
 - Pages are three quarters of the size. A pixel is 1/96 of an inch, as in CSS, so 794 × 1123 is A4. It used to be 1/72.
-- If you laid it out in points, such as 595 × 842 for A4, scale it to keep the size of the page: `Column(page.scale(4 / 3)).size(794, 1123).alignItems("center").justifyContent("center")`.
+- If you laid it out in points, such as 595 × 842 for A4, add `unit: "pt"` to keep the size of the page: `sone(page, { unit: "pt" }).pdf()`. Images of it then have a third more pixels each way, unless you set `density: 0.75`.
 - If you add something to the file afterwards, such as a stamp or a form field, multiply its position and size by 0.75.
 - Pages break in better places: photos, boxes and rows move to the next page instead of being cut in half. Your document may have another number of pages.
 
@@ -46,6 +48,7 @@ Compare your documents for these.
 - Scaled photos are smooth. For pixel art and QR codes there is `.imageRendering("pixelated")`.
 
 **Boxes**
+- Text and boxes are drawn exactly where they are, also between two pixels. They used to be moved to whole pixels, so some are up to one pixel away from where they were.
 - `.blur()` is twice as strong, as in CSS.
 - A shadow does not show through a transparent box.
 - Linear gradients follow CSS in boxes that are not square: `45deg` is 45 degrees.

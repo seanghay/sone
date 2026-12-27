@@ -3,13 +3,15 @@ pub mod breaks;
 pub mod floats;
 pub mod fonts;
 pub mod look;
+pub mod range;
 mod vertical;
 
 use std::rc::Rc;
 
 use crate::{
     doc::{
-        Direction, FontSpec, Script, Span, Style, Text, TextAlign, TextOptions, Vertical, OBJECT,
+        Direction, FontSpec, LineHeight, Script, Span, Spread, Style, Text, TextAlign, TextOptions,
+        Vertical, OBJECT,
     },
     error::Result,
     layout::Boxed,
@@ -59,6 +61,17 @@ impl Segment {
 
     pub fn spaces(&self) -> usize {
         self.text.bytes().filter(|b| *b == b' ').count()
+    }
+
+    /// How many letters it has that can be moved apart, where a box is one too.
+    fn letters(&self) -> Option<usize> {
+        match &self.shape {
+            _ if self.inline.is_some() => Some(1),
+            Some((shape, start, end)) if self.style.rtl != Some(true) => {
+                shape.letters(*start, *end)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -140,7 +153,7 @@ impl Inline {
 }
 
 /// Where the first line of text in a box has its baseline.
-fn baseline(boxed: &Boxed) -> Option<f32> {
+pub fn baseline(boxed: &Boxed) -> Option<f32> {
     let upright = |text: &&Text| text.options.orientation == 0 && text.options.vertical.is_none();
     if let (Some(layout), Some(_)) = (&boxed.text, boxed.node.text.as_ref().filter(upright)) {
         let mut paragraphs = layout.flow.paragraphs.iter();
@@ -158,12 +171,17 @@ pub struct Line {
     pub height: f32,
     /// Spaces that justification may widen; none on the last line.
     pub spaces: usize,
+    /// Gaps between letters that it widens instead.
+    pub gaps: usize,
     /// Whether it ended with spaces before they were taken off.
     pub trimmed: bool,
     /// What floats take of its width on either side.
     pub taken: (f32, f32),
     /// How much of its height is there to get past a float.
     pub skip: f32,
+    /// What is above and below the baseline of every line, if they are a given
+    /// distance apart.
+    fixed: Option<(f32, f32)>,
     pub segments: Vec<Segment>,
 }
 
@@ -211,15 +229,20 @@ struct Piece<'a> {
     inline: Option<Inline>,
     link: i32,
     words: Rc<Vec<usize>>,
-    /// Whether it cannot begin a line. Only vertical text looks past the ends of
-    /// spans for that.
+    /// Where it can break if it is too long for a line otherwise.
+    finer: Rc<Vec<usize>>,
+    /// Whether it cannot begin a line. Only vertical text, and text that breaks
+    /// at spaces, looks past the ends of spans for that.
     stays: bool,
 }
 
-/// Find where a vertical paragraph can break, whatever spans it consists of.
-fn break_upright(fonts: &mut Fonts, pieces: &mut [Piece]) {
+/// Find where a paragraph can break, whatever spans it consists of.
+fn break_across(fonts: &mut Fonts, pieces: &mut [Piece], options: &TextOptions) {
     let text: String = pieces.iter().map(|piece| piece.text).collect();
-    let breaks = fonts.letters(&text);
+    let breaks = match options.keep_all {
+        true => fonts.spaces(&text),
+        false => fonts.letters(&text),
+    };
     let mut start = 0;
     for piece in pieces {
         let end = start + piece.text.len();
@@ -239,6 +262,7 @@ struct Breaker<'a> {
     /// Those so far, and where this paragraph is among them.
     floats: Vec<Float>,
     top: f32,
+    fixed: Option<(f32, f32)>,
 }
 
 fn is_rtl(c: char) -> bool {
@@ -348,6 +372,14 @@ pub fn layout(
         }
     }
 
+    let fixed = match options.line_height {
+        Some(LineHeight::Pixels(pixels)) => {
+            let (ascent, descent) = metrics(fonts, &base.font)?;
+            let leading = (pixels - ascent - descent) / 2.;
+            Some((leading + ascent, leading + descent))
+        }
+        _ => None,
+    };
     let rtl = match options.direction {
         Direction::Ltr => false,
         Direction::Rtl => true,
@@ -372,6 +404,7 @@ pub fn layout(
                     pieces.push(Piece {
                         shape: Rc::new(Shape::blank(text, width)),
                         words: Rc::default(),
+                        finer: Rc::default(),
                         stays: false,
                         ascent,
                         descent: height - ascent,
@@ -392,13 +425,19 @@ pub fn layout(
                     heights = shape.fit(heights);
                 }
                 let (ascent, descent) = heights;
+                let words = match options.vertical {
+                    _ if options.nowrap => Rc::default(),
+                    None => fonts.words(text),
+                    Some(_) if options.keep_all => fonts.letters(text),
+                    Some(_) => Rc::default(),
+                };
                 pieces.push(Piece {
                     shape,
-                    words: if options.nowrap || options.vertical.is_some() {
-                        Rc::default()
-                    } else {
-                        fonts.words(text)
+                    finer: match options.keep_all {
+                        true => words.clone(),
+                        false => Rc::default(),
                     },
+                    words,
                     stays: false,
                     style,
                     text,
@@ -409,8 +448,8 @@ pub fn layout(
                     link: span.link,
                 });
             }
-            if options.vertical.is_some() && !options.nowrap {
-                break_upright(fonts, &mut pieces);
+            if (options.vertical.is_some() || options.keep_all) && !options.nowrap {
+                break_across(fonts, &mut pieces, options);
             }
             let blank = |piece: &Piece| match &piece.inline {
                 Some(inline) => inline.float.is_some(),
@@ -427,6 +466,7 @@ pub fn layout(
                 pieces,
                 floats: std::mem::take(&mut floats),
                 top: top + space,
+                fixed,
             };
             let mut lines = breaker.lines(max_width)?;
             let truncated = breaker.truncate(&mut lines, max_width)?;
@@ -721,6 +761,7 @@ impl Breaker<'_> {
     fn line(&self, index: usize) -> Line {
         Line {
             width: self.options.line_indent(index),
+            fixed: self.fixed,
             ..Line::default()
         }
     }
@@ -788,8 +829,15 @@ impl Breaker<'_> {
         end - rest.trim_start_matches(SPACES).len()
     }
 
-    /// The furthest character boundary that fits in `available`.
+    /// The furthest character boundary that fits in `available`, or rather the
+    /// end of a word if there is one.
     fn fit(&self, piece: usize, start: usize, end: usize, available: f32, x: f32) -> usize {
+        let finer = self.pieces[piece].finer.iter().copied();
+        let inside = finer.filter(|at| (start + 1..end).contains(at));
+        let fits = |at: &usize| self.width(piece, start, *at, x) <= available + EPSILON;
+        if let Some(word) = inside.take_while(fits).last() {
+            return word;
+        }
         let mut best = None;
         for at in breaks::graphemes(&self.pieces[piece].text[start..end]) {
             let fits = self.width(piece, start, start + at, x) <= available + EPSILON;
@@ -982,21 +1030,34 @@ impl Breaker<'_> {
     }
 }
 
-/// Find how high a line is, and where its baseline is.
+/// Find how high a line is, and where its baseline is. Where the distance between
+/// lines is given, letters of another size or font do not change it.
 fn settle(line: &mut Line, options: &TextOptions) {
     let (mut above, mut below) = (0f32, 0f32);
     let (mut raised, mut lowered) = (f32::INFINITY, 0f32);
     for segment in &line.segments {
         let height = segment.height();
-        let leading = match (&segment.inline, options.line_height) {
-            (Some(Inline { align, .. }), _) if matches!(align, Align::Top | Align::Bottom) => {
+        let (over, under) = match (&segment.inline, options.line_height, line.fixed) {
+            (Some(Inline { align, .. }), ..) if matches!(align, Align::Top | Align::Bottom) => {
                 continue;
             }
-            (None, Some(multiple)) => (segment.style.font.size * multiple - height) / 2.,
-            _ => 0.,
+            (None, _, Some(fixed)) => fixed,
+            (inline, given, _) => {
+                let leading = match (inline, given) {
+                    (None, Some(LineHeight::Times(times))) => {
+                        (segment.style.font.size * times - height) / 2.
+                    }
+                    _ => 0.,
+                };
+                let (ascent, descent) = (segment.ascent, segment.descent);
+                (
+                    leading + ascent - segment.shift,
+                    leading + descent + segment.shift,
+                )
+            }
         };
-        above = above.max(leading + segment.ascent - segment.shift);
-        below = below.max(leading + segment.descent + segment.shift);
+        above = above.max(over);
+        below = below.max(under);
         raised = raised.min(segment.style.offset_y);
         lowered = lowered.max(segment.style.offset_y);
     }
@@ -1029,8 +1090,25 @@ fn settle(line: &mut Line, options: &TextOptions) {
     line.height = line.skip + above + below - raised + lowered;
 }
 
+/// The gaps between the letters of a line, if those are to be widened.
+fn gaps(line: &Line, spread: Spread) -> Option<usize> {
+    let letter = |c: char| breaks::is_unspaced(c) || breaks::is_upright(c);
+    let mut segments = line.segments.iter();
+    let wanted = match spread {
+        Spread::Words => false,
+        Spread::Letters => true,
+        Spread::Auto => line.spaces == 0 && segments.any(|s| s.text.contains(letter)),
+    };
+    if !wanted {
+        return None;
+    }
+    let letters: Option<usize> = line.segments.iter().map(Segment::letters).sum();
+    letters?.checked_sub(1)
+}
+
 fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
     let count = lines.len();
+    let justify = options.align == TextAlign::Justify;
     let (mut width, mut height) = (0f32, 0f32);
     for (index, line) in lines.iter_mut().enumerate() {
         settle(line, options);
@@ -1040,10 +1118,15 @@ fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
             true => line.segments.iter().map(Segment::spaces).sum(),
             false => 0,
         };
-        line.segments = merge(
-            std::mem::take(&mut line.segments),
-            options.align == TextAlign::Justify,
-        );
+        if justify && !rtl && index + 1 < count {
+            line.gaps = gaps(line, options.spread).unwrap_or(0);
+        }
+        let keep = match line.gaps {
+            0 if !justify => Keep::Nothing,
+            0 => Keep::Spaces,
+            _ => Keep::Letters,
+        };
+        line.segments = merge(std::mem::take(&mut line.segments), keep);
         width = width.max(line.taken.0 + line.width + line.taken.1);
         height += line.height;
     }
@@ -1058,9 +1141,22 @@ fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
     }
 }
 
+/// What justification needs to find in a line again.
+#[derive(Clone, Copy, PartialEq)]
+enum Keep {
+    Nothing,
+    Spaces,
+    /// Where each letter is, which is not known of text shaped in parts.
+    Letters,
+}
+
 /// Join neighbours in the same style, so a line is drawn and reported in runs
-/// rather than words. Justified text keeps its spaces apart.
-fn merge(segments: Vec<Segment>, justify: bool) -> Vec<Segment> {
+/// rather than words.
+fn merge(segments: Vec<Segment>, keep: Keep) -> Vec<Segment> {
+    let goes_on = |a: &Segment, b: &Segment| match (&a.shape, &b.shape) {
+        (Some((a, _, end)), Some((b, start, _))) => end == start && Rc::ptr_eq(a, b),
+        _ => false,
+    };
     let blank = |s: &Segment| !s.text.is_empty() && s.text.trim().is_empty();
     let mut out: Vec<Segment> = Vec::with_capacity(segments.len());
     for segment in segments {
@@ -1074,7 +1170,11 @@ fn merge(segments: Vec<Segment>, justify: bool) -> Vec<Segment> {
                     && segment.inline.is_none()
                     && !tail.tab
                     && !segment.tab
-                    && !(justify && (blank(tail) || blank(&segment))) =>
+                    && match keep {
+                        Keep::Nothing => true,
+                        Keep::Spaces => !blank(tail) && !blank(&segment),
+                        Keep::Letters => goes_on(tail, &segment),
+                    } =>
             {
                 tail.shape = match (tail.shape.take(), segment.shape) {
                     (Some((a, start, middle)), Some((b, next, end)))
@@ -1101,6 +1201,8 @@ pub struct Placed<'a> {
     pub width: f32,
     /// Extra space justification adds to each space.
     pub stretch: f32,
+    /// What it adds between letters instead.
+    pub apart: f32,
     pub rtl: bool,
 }
 
@@ -1119,14 +1221,11 @@ impl Placed<'_> {
         shape.width(end - spaces, *end) + self.stretch * spaces as f32
     }
 
-    /// A box among the text, and the position of its corner. It is on whole
-    /// pixels, as the edges of boxes elsewhere are.
+    /// A box among the text, and the position of its corner.
     pub fn inline(&self, frame: &Frame) -> Option<(&Boxed, f32, f32)> {
         let boxed = &*self.segment.inline.as_ref()?.boxed;
         let (x, y, ..) = self.area(frame);
-        let x = (x + boxed.margin.left).round();
-        let y = (y + boxed.margin.top).round();
-        Some((boxed, x, y))
+        Some((boxed, x + boxed.margin.left, y + boxed.margin.top))
     }
 
     /// Its corner and size on the page.
@@ -1182,8 +1281,7 @@ impl Frame {
         }
     }
 
-    /// A box that text flows around, and the position of its corner, which is on
-    /// whole pixels.
+    /// A box that text flows around, and the position of its corner.
     pub fn float<'a>(&self, float: &'a Float) -> (&'a Boxed, f32, f32) {
         let boxed = &*float.boxed;
         let left = match float.side {
@@ -1193,8 +1291,7 @@ impl Frame {
         let (width, height) = (float.width, float.height);
         let top = self.top(self.y + float.top, height);
         let (x, y, ..) = self.area(self.x + left, top, width, height);
-        let (x, y) = (x + boxed.margin.left, y + boxed.margin.top);
-        (boxed, x.round(), y.round())
+        (boxed, x + boxed.margin.left, y + boxed.margin.top)
     }
 
     /// Unwrapped text can be wider than its box, and then overflows it. Next to
@@ -1222,11 +1319,15 @@ pub fn place<'a>(flow: &'a Flow, options: &TextOptions, frame: Frame) -> Vec<Vec
                 // Lines that are too long for the room run over its end.
                 spare = spare.max(0.);
             }
-            let stretch = if options.align == TextAlign::Justify && spare > 0. && line.spaces > 0 {
-                spare / line.spaces as f32
-            } else {
-                0.
+            let justify = options.align == TextAlign::Justify && spare > 0.;
+            let share = |count: usize| spare / count as f32;
+            let (stretch, apart) = match (line.spaces, line.gaps) {
+                _ if !justify => (0., 0.),
+                (_, gaps @ 1..) => (0., share(gaps)),
+                (spaces @ 1.., _) => (share(spaces), 0.),
+                _ => (0., 0.),
             };
+            let mut gaps = line.gaps;
             // LTR advances from the left edge, RTL back from the right one.
             let mut cursor = match (paragraph.rtl, options.align) {
                 (false, TextAlign::Center) => left + spare / 2.,
@@ -1243,7 +1344,13 @@ pub fn place<'a>(flow: &'a Flow, options: &TextOptions, frame: Frame) -> Vec<Vec
             let baseline = start + line.baseline - line.skip;
             let mut placed = Vec::with_capacity(line.segments.len());
             for segment in &line.segments {
-                let drawn = segment.width + stretch * segment.spaces() as f32;
+                let mut drawn = segment.width + stretch * segment.spaces() as f32;
+                if apart != 0. {
+                    // There is no gap after the last letter of the line.
+                    let own = segment.letters().unwrap_or(0).min(gaps);
+                    gaps -= own;
+                    drawn += apart * own as f32;
+                }
                 if paragraph.rtl {
                     cursor -= drawn;
                 }
@@ -1253,6 +1360,7 @@ pub fn place<'a>(flow: &'a Flow, options: &TextOptions, frame: Frame) -> Vec<Vec
                     baseline: baseline + segment.style.offset_y + segment.shift,
                     width: drawn,
                     stretch,
+                    apart,
                     rtl: segment.style.rtl.unwrap_or(paragraph.rtl),
                 });
                 if !paragraph.rtl {

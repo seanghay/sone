@@ -2,6 +2,28 @@
 
 Notable changes to Sone. Versions follow [semantic versioning](https://semver.org). For versions before 2.0, see the [GitHub releases](https://github.com/seanghay/sone/releases).
 
+## 2.0.0-beta.3 (2026-12-27)
+
+### Added
+
+- `.align("justify")` spreads the letters of lines that have no spaces, as in Khmer, Thai or Chinese. `.textJustify()` chooses between that and only making spaces wider.
+- `.wordBreak("keep-all")` ends lines only at spaces, so a Khmer name stays whole.
+- `.baseline(300)` places a text by the line its letters stand on, for filling in forms.
+- `sone(node, { unit: "pt" })` lays out in points, or in `mm`, `cm`, `in`, `pc`, `Q` or any number of pixels.
+- `Font.load("Khmer", ["Battambang.ttf", { src: "Moul.ttf", unicodeRange: "U+17E0-17E9" }])` uses a file for some characters only.
+
+### Changed
+
+- **Breaking:** text and boxes are drawn exactly where the layout puts them. They used to be moved to whole pixels, and text always to the one below, so some move by up to one pixel, and tables can be a few pixels less high. The edges of boxes are still sharp in images.
+- **Breaking:** a `lineHeight` with a unit, such as `"18px"` or `"14pt"`, is a distance. It used to be a multiple of the font size, whatever the unit. Anything that is not a line height is an error.
+- **Breaking:** numbers in metadata have up to three decimals, and a line with its letters spread has a sixth value: the number of gaps between them.
+- Pages of PDFs with a size such as `{ width: "100mm", height: "150mm" }` have exactly that size, instead of whole pixels.
+
+### Fixed
+
+- SVGs had no ligatures, joined Arabic letters or Khmer subscripts, so that "Office" became "O ce". Words with these are now drawn as shapes.
+- Text in a transparent color could be found and copied in PDFs.
+
 ## 2.0.0-beta.2 (2026-12-27)
 
 ### Changed

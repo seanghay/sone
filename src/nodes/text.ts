@@ -109,6 +109,24 @@ export interface SpanProps {
 export type TextWrap = "wrap" | "nowrap" | "balance" | "pretty";
 
 /**
+ * Where lines can end:
+ * - `normal` after a word, which Khmer, Thai, Lao and Burmese have no spaces
+ *   between, and after nearly every letter in Chinese and Japanese
+ * - `keep-all` only at spaces in these too. A part that is too long for a line
+ *   still breaks as usual.
+ */
+export type WordBreak = "normal" | "keep-all";
+
+/**
+ * Where the lines of `.align("justify")` get wider:
+ * - `auto` at the spaces, or between the letters of a line that has no spaces and
+ *   is in a script without them, such as Khmer or Chinese
+ * - `inter-word` only at the spaces
+ * - `inter-character` between all letters
+ */
+export type TextJustify = "auto" | "inter-word" | "inter-character";
+
+/**
  * Text block properties extending span properties
  */
 export interface TextProps
@@ -118,8 +136,12 @@ export interface TextProps
   maxLines?: number;
   /** overflow treatment for truncated text */
   textOverflow?: "clip" | "ellipsis";
-  /** line height multiplier @example 1.5 = 150% */
-  lineHeight?: number;
+  /**
+   * how far apart lines are: a multiple of the font size, a length, or `normal`
+   * for what the font asks for
+   * @example 1.5, "18pt", "150%"
+   */
+  lineHeight?: LengthPercentage | "normal";
   /** space between paragraphs, which newlines separate, in pixels */
   paragraphSpacing?: Length;
   /** first line indent in pixels */
@@ -135,6 +157,13 @@ export interface TextProps
 
   /** where lines break, as in CSS */
   textWrap?: TextWrap;
+  /** where lines can end */
+  wordBreak?: WordBreak;
+  /** where justified lines get wider */
+  textJustify?: TextJustify;
+
+  /** where the first baseline is, from the top of what the text is placed in */
+  baseline?: LengthPercentage;
 
   /**
    * scale the font to fill the box: its width if the text does not wrap, else
@@ -183,6 +212,7 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "underlineOffset"
     | "link"
     | "heading"
+    | "baseline"
   >
 > &
   Pick<
@@ -195,6 +225,7 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "underlineOffset"
     | "link"
     | "heading"
+    | "baseline"
   >;
 
 export interface SpanPropsBuilder<T> {
@@ -308,6 +339,11 @@ export interface TextPropsBuilder<T>
     Omit<SpanPropsBuilder<T>, "props" | "direction"> {
   maxLines(value: NonUndefined<TextProps["maxLines"]>): T;
   textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T;
+  /**
+   * How far apart lines are. A number is a multiple of the font size.
+   * @example lineHeight(1.5)
+   * @example lineHeight("18pt")
+   */
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
   paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
   align(value: NonUndefined<TextProps["align"]>): T;
@@ -344,6 +380,22 @@ export interface TextPropsBuilder<T>
    */
   textWrap(value: TextWrap): T;
   /**
+   * `keep-all` only ends lines at spaces, for a Khmer name that should stay
+   * whole. Unlike in CSS, that goes for every script.
+   */
+  wordBreak(value: WordBreak): T;
+  /**
+   * Where the lines of `.align("justify")` get wider: between all letters with
+   * `inter-character`, or only at the spaces with `inter-word`.
+   */
+  textJustify(value: TextJustify): T;
+  /**
+   * Place the text by the line its letters stand on, instead of `.top()`. It
+   * needs `.position("absolute")`, and is the baseline of the first line.
+   * @example Text("21").position("absolute").left(120).baseline(300)
+   */
+  baseline(value: NonUndefined<TextProps["baseline"]>): T;
+  /**
    * Make it a heading in tagged PDFs and their bookmarks. It does not change how
    * the text looks.
    * @param level 1 for the title, up to 6
@@ -364,7 +416,7 @@ export interface TextNode extends TextPropsBuilder<TextNode> {
   children: Array<string | SpanNode | InlineNode>;
 }
 
-export type TextDefaultProps = Omit<TextProps, keyof LayoutProps> &
+export type TextDefaultProps = Omit<TextProps, keyof LayoutProps | "baseline"> &
   Pick<TextProps, "direction">;
 
 export interface TextDefaultPropsBuilder<T>
@@ -374,6 +426,10 @@ export interface TextDefaultPropsBuilder<T>
   direction(value: NonUndefined<TextProps["direction"]>): T;
   /** See `.textWrap()` of `Text` */
   textWrap(value: TextWrap): T;
+  /** See `.wordBreak()` of `Text` */
+  wordBreak(value: WordBreak): T;
+  /** See `.textJustify()` of `Text` */
+  textJustify(value: TextJustify): T;
   /** See `.maxLines()` of `Text` */
   maxLines(value: NonUndefined<TextProps["maxLines"]>): T;
   /** See `.textOverflow()` of `Text` */
@@ -405,12 +461,14 @@ function checkTag(tag: string, what: string, example: string): void {
 }
 
 const WRAPS: TextWrap[] = ["wrap", "nowrap", "balance", "pretty"];
+const BREAKS: WordBreak[] = ["normal", "keep-all"];
+const JUSTIFIES: TextJustify[] = ["auto", "inter-word", "inter-character"];
 
-function checkWrap(value: TextWrap): void {
-  if (WRAPS.includes(value)) return;
-  const values = WRAPS.map((name) => JSON.stringify(name)).join(", ");
+function checkOne<V>(method: string, value: V, known: V[]): V {
+  if (known.includes(value)) return value;
+  const values = known.map((name) => JSON.stringify(name)).join(", ");
   throw new TypeError(
-    `.textWrap() takes one of ${values}, not ${JSON.stringify(value)}.`,
+    `.${method}() takes one of ${values}, not ${JSON.stringify(value)}.`,
   );
 }
 
@@ -633,8 +691,19 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
       return this as unknown as T;
     },
     textWrap(value: TextWrap): T {
-      checkWrap(value);
-      props.textWrap = value;
+      props.textWrap = checkOne("textWrap", value, WRAPS);
+      return this as unknown as T;
+    },
+    wordBreak(value: WordBreak): T {
+      props.wordBreak = checkOne("wordBreak", value, BREAKS);
+      return this as unknown as T;
+    },
+    textJustify(value: TextJustify): T {
+      props.textJustify = checkOne("textJustify", value, JUSTIFIES);
+      return this as unknown as T;
+    },
+    baseline(value: NonUndefined<TextProps["baseline"]>): T {
+      props.baseline = value;
       return this as unknown as T;
     },
     heading(level): T {
@@ -689,8 +758,15 @@ function textDefaultPropsBuilder<T>(
       return this as unknown as T;
     },
     textWrap(value: TextWrap): T {
-      checkWrap(value);
-      props.textWrap = value;
+      props.textWrap = checkOne("textWrap", value, WRAPS);
+      return this as unknown as T;
+    },
+    wordBreak(value: WordBreak): T {
+      props.wordBreak = checkOne("wordBreak", value, BREAKS);
+      return this as unknown as T;
+    },
+    textJustify(value: TextJustify): T {
+      props.textJustify = checkOne("textJustify", value, JUSTIFIES);
       return this as unknown as T;
     },
     maxLines(value) {

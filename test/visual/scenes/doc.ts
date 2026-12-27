@@ -323,7 +323,7 @@ const layoutSection = Column(
         ...(["A  flex(1)", "B  flex(2)", "C  flex(1)"] as const).map((t, i) =>
           Row(Text(t).size(10).color(INK))
             .flex(i === 1 ? 2 : 1)
-            .bg([ACCENT + "22", ACCENT + "44", ACCENT + "22"][i])
+            .bg([`${ACCENT}22`, `${ACCENT}44`, `${ACCENT}22`][i])
             .padding(8)
             .rounded(4)
             .justifyContent("center"),
@@ -409,12 +409,12 @@ const gridSection = Column(
       Grid(
         ...(
           [
-            ["A", ACCENT + "33"],
-            ["B", GREEN + "33"],
-            ["C", AMBER + "33"],
-            ["D", PURPLE + "33"],
-            ["E", ACCENT + "22"],
-            ["F", GREEN + "22"],
+            ["A", `${ACCENT}33`],
+            ["B", `${GREEN}33`],
+            ["C", `${AMBER}33`],
+            ["D", `${PURPLE}33`],
+            ["E", `${ACCENT}22`],
+            ["F", `${GREEN}22`],
           ] as [string, string][]
         ).map(([t, bg]) =>
           Column(Text(t).size(14).weight("bold").color(INK))
@@ -894,7 +894,7 @@ const bordersSection = Column(
             Row()
               .flex(1)
               .height(44)
-              .bg(ACCENT + "22")
+              .bg(`${ACCENT}22`)
               .borderWidth(2)
               .borderColor(ACCENT),
           ),
@@ -1125,7 +1125,7 @@ const tableSection = Column(
             TableCell(Text("Engineer")),
             TableCell(
               Row(Text("Active").size(9).weight("bold").color(GREEN))
-                .bg(GREEN + "20")
+                .bg(`${GREEN}20`)
                 .padding(2, 6)
                 .rounded(3),
             ).alignItems("center"),
@@ -1135,7 +1135,7 @@ const tableSection = Column(
             TableCell(Text("Designer")),
             TableCell(
               Row(Text("Active").size(9).weight("bold").color(GREEN))
-                .bg(GREEN + "20")
+                .bg(`${GREEN}20`)
                 .padding(2, 6)
                 .rounded(3),
             ).alignItems("center"),
@@ -1145,7 +1145,7 @@ const tableSection = Column(
             TableCell(Text("Manager")),
             TableCell(
               Row(Text("Away").size(9).weight("bold").color(AMBER))
-                .bg(AMBER + "20")
+                .bg(`${AMBER}20`)
                 .padding(2, 6)
                 .rounded(3),
             ).alignItems("center"),

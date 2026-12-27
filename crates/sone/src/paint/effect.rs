@@ -205,6 +205,7 @@ impl Painter<'_> {
             if let Some(transform) = &effects.transform {
                 p.canvas.concat(&transform.matrix(area));
             }
+            let area = p.grid.area(area);
             if p.svg {
                 return p.svg_group(node, effects, area, draw);
             }

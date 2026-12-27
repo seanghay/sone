@@ -6,7 +6,7 @@ use super::{
     fill,
     pdf::Output,
     svg::{self, Brush},
-    Painter, ALL, BLACK,
+    Grid, Painter, ALL, BLACK,
 };
 use crate::{
     css::{
@@ -341,7 +341,15 @@ impl Painter<'_> {
         let tile = Rect::from_xywh(first.left, first.top, step.0, step.1);
         let (fonts, images) = (&mut *self.fonts, self.images);
         let drawn = svg::image(tile, 4., |canvas| {
-            let mut painter = Painter::new(canvas, fonts, images, Output::Image, false, ALL);
+            let mut painter = Painter::new(
+                canvas,
+                fonts,
+                images,
+                Output::Image,
+                false,
+                ALL,
+                Grid::new(0., (0., 0.)),
+            );
             painter.tile(image, first, false)
         })?;
         self.layered = true;

@@ -41,8 +41,8 @@ impl Part {
 pub struct Pages {
     /// The most that fits on one.
     pub height: f32,
-    /// Whether these are columns. Only pages are cut at whole pixels, and the
-    /// padding of boxes that cannot be seen only matters in columns.
+    /// Whether these are columns. The padding of boxes that cannot be seen only
+    /// matters in those.
     columns: bool,
     parts: Vec<Part>,
     /// What is taller than a page and has to be cut.
@@ -278,17 +278,11 @@ impl Pages {
                 let cuts = near.iter().filter(|p| p.need >= least && p.covers(at));
                 let top = cuts.map(|part| part.top).fold(f32::INFINITY, f32::min);
                 if top == f32::INFINITY {
-                    if self.columns {
-                        // Exactly where the next thing starts, so that it is at
-                        // the very top of its column.
-                        let close = near.iter().map(|part| part.top);
-                        let mut close = close.filter(|top| (top - at).abs() <= TOUCH);
-                        at = close.next().unwrap_or(at);
-                    }
-                    let whole = least <= Need::Medium;
-                    // Whole pixels, for pages that are as high as their content.
-                    let pixel = if self.columns { at } else { at.floor() };
-                    return (if pixel > start { pixel } else { at }, whole);
+                    // Exactly where the next thing starts, so that it is at the
+                    // very top of its page or column.
+                    let close = near.iter().map(|part| part.top);
+                    let mut close = close.filter(|top| (top - at).abs() <= TOUCH);
+                    return (close.next().unwrap_or(at), least <= Need::Medium);
                 }
                 if top <= start + TOUCH {
                     break;
@@ -319,7 +313,6 @@ impl Pages {
         if next == f32::INFINITY || edge.fold(f32::INFINITY, f32::min) < next {
             return cut;
         }
-        let next = if self.columns { next } else { next.floor() };
         next.max(cut)
     }
 

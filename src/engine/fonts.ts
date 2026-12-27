@@ -39,18 +39,22 @@ export class FontRegistry {
     return this.native;
   }
 
-  /** `weight` and `style` are for files that are wrong about theirs. */
+  /**
+   * `weight` and `style` are for files that are wrong about theirs, and `range`
+   * for those that are for some characters only.
+   */
   async register(
     name: string,
     bytes: Uint8Array,
     weight?: number,
     style?: string,
+    range?: string,
   ): Promise<void> {
     const native = this.engine();
     const family = this.families.get(name) ?? { faces: 0 };
     this.families.set(name, family);
     try {
-      await native.register(name, bytes, weight, style);
+      await native.register(name, bytes, weight, style, range);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new SoneFontError(
