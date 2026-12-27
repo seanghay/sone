@@ -118,6 +118,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 ### Fixed
 
+- Lines no longer begin with a full stop, a hyphen, a slash or a closing quote, or end with an opening quote. Mail addresses stay whole. Between words, lines follow the rules of Unicode, as in browsers.
 - `qrcode()` works in browsers and edge runtimes, where it failed with `Buffer is not defined`.
 - `.autofit()` with `.textWrap("nowrap")` and an ellipsis shrinks the text instead of showing a very large `…`.
 - `.autofit()` fits text with `.orientation(90)` or `.orientation(270)` into its box. It used to compare the lines with the wrong side.

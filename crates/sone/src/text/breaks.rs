@@ -1,6 +1,6 @@
 //! Where a line may break. Word boundaries come from the ICU inside Skia, the
-//! same one Chrome uses; the rules on top keep Khmer, URLs, phone numbers and
-//! punctuation together. `src/linebreak.ts` has the public JavaScript version.
+//! same one Chrome uses, and so do the rules for punctuation between them. The
+//! rules on top keep Khmer, URLs and phone numbers together.
 use std::{
     cell::Cell,
     ffi::{c_char, c_void},
@@ -41,6 +41,7 @@ impl Drop for Iterator {
 
 const CHARACTER: usize = 0;
 const WORD: usize = 1;
+const LINE: usize = 2;
 
 /// Punctuation and small kana that must not start a line, and what must not end
 /// one.
@@ -50,7 +51,7 @@ const NOT_FIRST: &str = "\
 const NOT_LAST: &str = "([«$#@（［｛｟〔〈《「『【〘〖〝￥＄￡＃";
 
 /// More of these for lines from top to bottom, where a line can end after nearly
-/// every letter.
+/// every letter, and next to letters of [`is_unspaced`].
 const NOT_FIRST_UPRIGHT: &str = "–…‥.'’”}›";
 const NOT_LAST_UPRIGHT: &str = "‘“{‹";
 /// Dashes are not split either.
@@ -64,6 +65,14 @@ fn is_upright(c: char) -> bool {
         | '\u{20000}'..='\u{3ffff}')
 }
 
+/// Letters of languages in South East Asia that are written without spaces.
+fn is_unspaced(c: char) -> bool {
+    matches!(c,
+        '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
+        | '\u{1950}'..='\u{19ff}' | '\u{1a20}'..='\u{1aad}' | '\u{a9e0}'..='\u{a9ff}'
+        | '\u{aa60}'..='\u{aadf}')
+}
+
 /// Byte offsets of each boundary after the start, ending with the length.
 fn icu(kind: usize, text: &str) -> Vec<usize> {
     // Shaping loads ICU's data on Windows, and empty text is never shaped.
@@ -71,8 +80,8 @@ fn icu(kind: usize, text: &str) -> Vec<usize> {
         return Vec::new();
     }
     thread_local! {
-        static ITERATORS: [Iterator; 2] =
-            const { [const { Iterator(Cell::new(ptr::null_mut())) }; 2] };
+        static ITERATORS: [Iterator; 3] =
+            const { [const { Iterator(Cell::new(ptr::null_mut())) }; 3] };
     }
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut offsets = Vec::with_capacity(units.len() + 1);
@@ -170,7 +179,25 @@ pub fn upright(text: &str) -> Vec<usize> {
 pub fn words(text: &str) -> Vec<usize> {
     let mut boundaries = icu(WORD, text);
     boundaries.pop();
-    allowed(text, boundaries)
+    boundaries = allowed(text, boundaries);
+
+    // Words end before a full stop, a hyphen or a quote too, but lines do not.
+    let mut lines = None;
+    boundaries.retain(|&at| {
+        let previous = text[..at].chars().next_back().unwrap_or(' ');
+        let next = text[at..].chars().next().unwrap_or(' ');
+        if previous.is_whitespace() || next.is_whitespace() {
+            return true;
+        }
+        let straight = |c: char| c == '"' || c == '\'';
+        // Unicode's rules expect a space outside of quotes, which these lack.
+        if (is_unspaced(previous) || is_unspaced(next)) && !straight(previous) && !straight(next) {
+            return !NOT_FIRST_UPRIGHT.contains(next) && !NOT_LAST_UPRIGHT.contains(previous);
+        }
+        let lines: &Vec<usize> = lines.get_or_insert_with(|| icu(LINE, text));
+        lines.binary_search(&at).is_ok()
+    });
+    boundaries
 }
 
 fn allowed(text: &str, mut boundaries: Vec<usize>) -> Vec<usize> {
@@ -317,6 +344,36 @@ mod tests {
             assert!(!"。、」）ー".contains(next), "{next} at {at}");
             assert!(!"「（￥".contains(previous), "{previous} at {at}");
         }
+    }
+
+    #[test]
+    fn punctuation_stays_with_its_word() {
+        for text in [
+            "apart.",
+            "wait...",
+            "what…",
+            "“all”",
+            "\"all\"",
+            "‘none’",
+            "'single'",
+            "users’",
+            "name@site.com",
+            "(perhaps),",
+            "50%",
+            "$100",
+            "v2.0,",
+            "i.e.",
+            "1/2",
+            "-5",
+            "{x}",
+            "„Haus“",
+        ] {
+            assert_eq!(pieces(text), [text]);
+        }
+        assert_eq!(pieces("well-known"), ["well-", "known"]);
+        assert_eq!(pieces("and/or"), ["and/", "or"]);
+        assert_eq!(pieces("他说“你好”吗"), ["他", "说", "“你好”", "吗"]);
+        assert_eq!(pieces("ខ្មែរ“ខ្មែរ”ខ្មែរ."), ["ខ្មែរ", "“ខ្មែរ”", "ខ្មែរ."]);
     }
 
     #[test]
