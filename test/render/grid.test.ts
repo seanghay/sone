@@ -269,6 +269,42 @@ test("children can share a cell", async () => {
   ]);
 });
 
+test("a child can span columns or rows wherever there is room", async () => {
+  const wide = box(undefined).gridColumn("span 2");
+  const grid = Grid(box(undefined), wide, box(undefined), box(undefined))
+    .columns("repeat(3, 1fr)")
+    .width(300);
+  expect((await cells(grid)).map(([x, , width]) => [x, width])).toEqual([
+    [0, 100],
+    [100, 200],
+    [0, 100],
+    [100, 100],
+  ]);
+
+  const tall = Grid(Column().gridRow("span 2"), box(10), box(10))
+    .columns("1fr", "1fr")
+    .rows(20, 30)
+    .width(200);
+  expect((await cells(tall)).map(([x, y]) => [x, y])).toEqual([
+    [0, 0],
+    [100, 0],
+    [100, 20],
+  ]);
+  expect((await cells(tall))[0][3]).toBe(50);
+
+  // The last call counts, whichever form it has.
+  const { props } = box(10).gridColumn(2, 3).gridColumn("span 4");
+  expect([props.gridColumnStart, props.gridColumnSpan]).toEqual([undefined, 4]);
+  for (const value of ["2", "span", "span two", "span 2 / 4", "auto"]) {
+    expect(() => box(10).gridColumn(value as "span 2")).toThrow(
+      `.gridColumn() takes a number or for example "span 2", not "${value}".`,
+    );
+  }
+  await expect(cells(Grid(box(10).gridRow("span 0")))).rejects.toThrow(
+    "must be greater than 0",
+  );
+});
+
 test("a wide child does not take space from other fr columns", async () => {
   const grid = Grid(box(300), box(undefined)).columns("1fr", "1fr").width(200);
   expect((await cells(grid)).map(([x]) => x)).toEqual([0, 100]);

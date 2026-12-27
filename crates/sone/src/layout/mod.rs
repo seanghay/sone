@@ -248,6 +248,10 @@ impl<'c, 'f> Tree<'c, 'f> {
     fn add(&mut self, node: &Rc<Node>, inherited: Direction) -> Result<NodeId> {
         let props = &node.props;
         let mut style = style(props, inherited);
+        if node.kind == Kind::Text {
+            // Its size is that of the lines, without the padding and border.
+            style.box_sizing = taffy::BoxSizing::ContentBox;
+        }
         if node.kind == Kind::Path {
             if let [left, top, right, bottom] = props.nums("bounds")[..] {
                 let scale = props.num("scalePath").unwrap_or(1.);

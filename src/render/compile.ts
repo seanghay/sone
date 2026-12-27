@@ -468,7 +468,6 @@ export async function compile(
     props: CompiledNode["props"],
   ): CompiledNode["children"] => {
     props.flexShrink ??= 1;
-    props.boxSizing ??= "content-box";
     const own = { ...props };
     Object.assign(props, defaults);
     assignPresent(props, own);

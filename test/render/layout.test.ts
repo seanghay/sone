@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { Column, Row } from "../../src/index.ts";
-import type { SoneNode } from "../../src/nodes/index.ts";
+import { Column, Row, Text } from "../../src/index.ts";
+import type { ColumnNode, SoneNode, TextNode } from "../../src/nodes/index.ts";
 import { type Metadata, renderExpanded } from "../fixtures/metadata.ts";
 
 /** Position and size of the root's children, and of the root itself. */
@@ -22,6 +22,23 @@ test("alignItems and alignSelf", async () => {
   expect(items).toEqual([
     [0, 20, 10, 10],
     [10, 40, 10, 10],
+  ]);
+});
+
+test("only the size of a text is without its padding and border", async () => {
+  const sized = (node: ColumnNode | TextNode) =>
+    node.width(50).height(30).padding(5).borderWidth(1);
+  const { items } = await layout(
+    Column(
+      sized(Column()),
+      sized(Text("a").font("GeistMono")),
+      sized(Column(Text("a").font("GeistMono"))),
+    ).alignItems("flex-start"),
+  );
+  expect(items.map(([, , ...size]) => size)).toEqual([
+    [50, 30],
+    [62, 42],
+    [50, 30],
   ]);
 });
 

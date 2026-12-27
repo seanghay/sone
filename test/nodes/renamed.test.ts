@@ -31,6 +31,14 @@ test("old names say what to use instead", () => {
     expect(() => call(node, "textDir", "rtl")).toThrow(".direction()");
   }
   expect(() => call(Table(), "spacing", 8)).toThrow(".cellSpacing()");
+  for (const node of [Column(), Text(), Path("M0 0"), Photo("a.png")]) {
+    expect(() => call(node, "apply", { width: 8 })).toThrow(
+      "Call the method of each property",
+    );
+    expect(() => call(node, "boxSizing", "border-box")).toThrow(
+      "put it in a Column with the size and the padding",
+    );
+  }
   expect(() => call(Photo("a.png"), "preserveAspectRatio")).toThrow(
     "leave out .preserveAspectRatio()",
   );

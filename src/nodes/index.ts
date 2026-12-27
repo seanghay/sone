@@ -23,6 +23,7 @@ export type {
   BorderStyle,
   ColorValue,
   FlexDirection,
+  GridSpan,
   JustifyContent,
   LayoutPositionType,
   LayoutProps,

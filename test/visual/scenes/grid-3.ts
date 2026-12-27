@@ -81,9 +81,7 @@ const areas = half(
 const wide = () =>
   cells(7).map((item, i) => (i % 3 === 1 ? item.gridColumn(1, 2) : item));
 const spanning = () =>
-  cells(6).map((item, i) =>
-    i % 2 === 1 ? item.apply({ gridColumnSpan: 2 }) : item,
-  );
+  cells(6).map((item, i) => (i % 2 === 1 ? item.gridColumn("span 2") : item));
 
 const flow = half(
   heading("Flow"),

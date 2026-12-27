@@ -35,6 +35,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.pdf({ pdfA: true })` writes PDF/A-2b, for archives.
 - Grids have the tracks of CSS: `minmax()`, `repeat()`, `auto-fill`, `auto-fit`, `min-content`, `max-content`, `fit-content()` and percentages, as in `.columns("repeat(auto-fill, minmax(120px, 1fr))")`.
 - `.areas("head head", "side main")` names the cells of a grid, and `.gridArea("main")` puts a node there. `.autoFlow()` fills columns first, or goes back to fill gaps with `dense`.
+- `.gridColumn("span 2")` and `.gridRow("span 2")` cover two columns or rows wherever there is room.
 - `.justifyItems()`, `.justifySelf()`, `.alignItems()` and `.alignSelf()` align nodes in their cells, `.justifyContent()` and `.alignContent()` the grid itself. `start` and `end` work wherever `flex-start` and `flex-end` do.
 - Pages break between the rows of a grid or a table, not through them.
 - Text flows around a box in it that has `.float("left")` or `.float("right")`, as in `Text(Photo("lake.jpg").width(120).float("left"), article)`.
@@ -110,6 +111,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 ### Removed
 
 - **Breaking:** hyphenation, including `.hyphenate()`.
+- **Breaking:** `.apply()` and `.boxSizing()`. Call the method of each property instead of `.apply({ … })`, and `.gridColumn("span 2")` for `.apply({ gridColumnSpan: 2 })`. The size of a `Text` is still without its padding and border, and that of anything else still includes them. For a text in a box of an exact size, put it in a `Column` with the size and the padding.
 - **Breaking:** internal functions that were exported by accident, such as `compile`, `calculateLayout`, `renderer`, `findFonts`, `fontBuilder` and `defaultLineBreakerIterator`.
 
 ### Fixed

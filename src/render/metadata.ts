@@ -139,7 +139,6 @@ export interface SoneMetadata extends SoneMetadataNode {
 /** What text props are when metadata does not have them. */
 export const TEXT_DEFAULTS = {
   flexShrink: 1,
-  boxSizing: "content-box",
   ...DEFAULT_TEXT_PROPS,
 } as const satisfies TextProps;
 

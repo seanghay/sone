@@ -2,7 +2,7 @@
 //! (Yoga's): columns, no shrinking, and no automatic minimum size.
 use serde_json::Value;
 use taffy::{
-    AlignContent, AlignItems, BoxSizing, Dimension, Direction, Display, FlexDirection, FlexWrap,
+    AlignContent, AlignItems, Dimension, Direction, Display, FlexDirection, FlexWrap,
     LengthPercentage, LengthPercentageAuto, Overflow, Point, Position, Rect, Size, Style,
 };
 
@@ -159,10 +159,6 @@ pub fn style(props: &Props, inherited: Direction) -> Style {
             _ => Display::Flex,
         },
         direction,
-        box_sizing: match props.str("boxSizing") {
-            Some("content-box") => BoxSizing::ContentBox,
-            _ => BoxSizing::BorderBox,
-        },
         position: match props.str("position") {
             Some("absolute") => Position::Absolute,
             Some("static") => Position::Static,

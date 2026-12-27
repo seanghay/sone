@@ -636,8 +636,6 @@ pub struct TextOptions {
     pub paragraph_spacing: f32,
     pub orientation: i32,
     pub vertical: Option<Vertical>,
-    /// Offset text by the node's padding (the default for text nodes).
-    pub inset: bool,
 }
 
 impl TextOptions {
@@ -673,7 +671,6 @@ impl TextOptions {
             paragraph_spacing: props.num("paragraphSpacing").unwrap_or(0.),
             orientation: props.num("orientation").unwrap_or(0.) as i32,
             vertical: Vertical::new(props)?,
-            inset: props.str("boxSizing") == Some("content-box"),
         })
     }
 

@@ -32,6 +32,19 @@ export const RENAMED_IN_TEXT = renamed({
   wrap: '.textWrap("wrap"), or .textWrap("nowrap") for .wrap(false)',
 });
 
+export const REMOVED_ANYWHERE: Record<string, () => never> = {
+  apply() {
+    throw new Error(
+      ".apply() is gone in Sone 2. Call the method of each property, such as .width(100).padding(8).",
+    );
+  },
+  boxSizing() {
+    throw new Error(
+      ".boxSizing() is gone in Sone 2. The size of a Text is without its padding and border, and that of anything else includes them. For a text in a box of an exact size, put it in a Column with the size and the padding.",
+    );
+  },
+};
+
 export const REMOVED_FROM_PHOTOS: Record<string, () => never> = {
   preserveAspectRatio() {
     throw new Error(

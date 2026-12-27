@@ -6,7 +6,7 @@ import { checkLink } from "../css/link.ts";
 import type { CssShadowProperties } from "../css/shadow.ts";
 import type { Length, LengthPercentage } from "../css/units.ts";
 import type { BackgroundValue } from "./background.ts";
-import { RENAMED_ANYWHERE } from "./renamed.ts";
+import { REMOVED_ANYWHERE, RENAMED_ANYWHERE } from "./renamed.ts";
 
 /**
  * Utility type to ensure non-undefined values
@@ -117,7 +117,6 @@ export interface LayoutProps {
   borderInlineWidth?: Length;
   borderBlockWidth?: Length;
   bottom?: LengthPercentage;
-  boxSizing?: "border-box" | "content-box";
   direction?: "ltr" | "rtl";
   display?: "none" | "flex" | "contents";
   end?: LengthPercentage;
@@ -224,14 +223,30 @@ export interface LayoutProps {
   justifySelf?: AlignItems | "auto";
 }
 
+/** How many columns or rows to cover, without saying which. */
+export type GridSpan = `span ${number}`;
+
+function gridPlace(
+  method: string,
+  start: number | string,
+  span: number,
+): [start: number | undefined, span: number] {
+  if (typeof start !== "string") return [start, span];
+  const count = /^\s*span\s+(\d+)\s*$/i.exec(start)?.[1];
+  if (count == null) {
+    throw new Error(
+      `.${method}() takes a number or for example "span 2", not ${JSON.stringify(start)}.`,
+    );
+  }
+  return [undefined, Number(count)];
+}
+
 /**
  * Fluent API builder for layout properties
  */
 export interface LayoutPropsBuilder<T, P = LayoutProps> {
   props: P;
 
-  /** Apply multiple properties at once */
-  apply(value: LayoutProps): T;
   /** Set debug tag */
   tag(value: NonUndefined<LayoutProps["tag"]>): T;
 
@@ -335,7 +350,6 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   paddingLeft(value: NonUndefined<LayoutProps["paddingLeft"]>): T;
   paddingRight(value: NonUndefined<LayoutProps["paddingRight"]>): T;
 
-  boxSizing(value: NonUndefined<LayoutProps["boxSizing"]>): T;
   display(value: NonUndefined<LayoutProps["display"]>): T;
   flex(value: NonUndefined<LayoutProps["flex"]>): T;
   basis(value: NonUndefined<LayoutProps["flexBasis"]>): T;
@@ -352,14 +366,21 @@ export interface LayoutPropsBuilder<T, P = LayoutProps> {
   shrink(value: NonUndefined<LayoutProps["flexShrink"]>): T;
   wrap(value: NonUndefined<LayoutProps["flexWrap"]>): T;
   justifyContent(value: NonUndefined<LayoutProps["justifyContent"]>): T;
+  /**
+   * The column to start in, and how many to cover. `"span 2"` covers two
+   * wherever there is room, as in CSS.
+   */
   gridColumn(
     start: NonUndefined<LayoutProps["gridColumnStart"]>,
     span?: NonUndefined<LayoutProps["gridColumnSpan"]>,
   ): T;
+  gridColumn(span: GridSpan): T;
+  /** The row to start in, and how many to cover, or for example `"span 2"`. */
   gridRow(
     start: NonUndefined<LayoutProps["gridRowStart"]>,
     span?: NonUndefined<LayoutProps["gridRowSpan"]>,
   ): T;
+  gridRow(span: GridSpan): T;
   /** The place with this name in the `.areas()` of the grid. */
   gridArea(name: string): T;
   /** Align a child of a grid across its cell. */
@@ -636,14 +657,11 @@ export function layoutPropsBuilder<T>(
     props.background.push(...values);
   };
   return {
+    ...REMOVED_ANYWHERE,
     ...RENAMED_ANYWHERE,
     props,
     tag(value) {
       props.tag = value;
-      return this as unknown as T;
-    },
-    apply(value) {
-      Object.assign(props, value);
       return this as unknown as T;
     },
     alignContent(value: NonUndefined<LayoutProps["alignContent"]>): T {
@@ -745,10 +763,6 @@ export function layoutPropsBuilder<T>(
       props.paddingRight = value;
       return this as unknown as T;
     },
-    boxSizing(value: NonUndefined<LayoutProps["boxSizing"]>): T {
-      props.boxSizing = value;
-      return this as unknown as T;
-    },
     display(value: NonUndefined<LayoutProps["display"]>): T {
       props.display = value;
       return this as unknown as T;
@@ -799,19 +813,19 @@ export function layoutPropsBuilder<T>(
       return this as unknown as T;
     },
     gridColumn(
-      start: NonUndefined<LayoutProps["gridColumnStart"]>,
+      start: number | GridSpan,
       span: NonUndefined<LayoutProps["gridColumnSpan"]> = 1,
     ): T {
-      props.gridColumnStart = start;
-      props.gridColumnSpan = span;
+      const place = gridPlace("gridColumn", start, span);
+      [props.gridColumnStart, props.gridColumnSpan] = place;
       return this as unknown as T;
     },
     gridRow(
-      start: NonUndefined<LayoutProps["gridRowStart"]>,
+      start: number | GridSpan,
       span: NonUndefined<LayoutProps["gridRowSpan"]> = 1,
     ): T {
-      props.gridRowStart = start;
-      props.gridRowSpan = span;
+      const place = gridPlace("gridRow", start, span);
+      [props.gridRowStart, props.gridRowSpan] = place;
       return this as unknown as T;
     },
     gridArea(name: string): T {

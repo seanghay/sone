@@ -511,29 +511,19 @@ pub fn frame(item: &Boxed, text: &Text, orientation: i32, origin: (f32, f32)) ->
         _ => (rect.left, rect.right, rect.top),
     };
     let (border, padding) = (sides(item.border), sides(item.padding));
-    let inset = if text.options.inset {
-        padding
-    } else {
-        (0., 0., 0.)
-    };
-    let vertical = vertical.map(|first| {
-        let mut around = item.border.left + item.border.right;
-        if text.options.inset {
-            around += item.padding.left + item.padding.right;
-        }
-        Upright {
-            corner: (origin.0 + item.width, origin.1),
-            room: item.width - around,
-            first,
-        }
+    let around = item.border.left + item.border.right + item.padding.left + item.padding.right;
+    let vertical = vertical.map(|first| Upright {
+        corner: (origin.0 + item.width, origin.1),
+        room: item.width - around,
+        first,
     });
     let origin = match orientation {
         0 => origin,
         _ => (0., 0.),
     };
     Frame {
-        x: origin.0 + border.0 + inset.0,
-        y: origin.1 + border.2 + inset.2,
+        x: origin.0 + border.0 + padding.0,
+        y: origin.1 + border.2 + padding.2,
         extent: match orientation {
             90 | 270 => item.height,
             _ => item.width,

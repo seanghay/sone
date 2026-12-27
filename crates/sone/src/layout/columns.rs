@@ -317,9 +317,7 @@ impl Scissors {
 impl TextLayout {
     /// Where the first line begins in its box.
     fn start(&self, boxed: &Boxed) -> f32 {
-        let text = boxed.node.text.as_ref();
-        let inset = text.is_some_and(|text| text.options.inset);
-        boxed.border.top + if inset { boxed.padding.top } else { 0. }
+        boxed.border.top + boxed.padding.top
     }
 
     fn height(&self) -> f32 {
