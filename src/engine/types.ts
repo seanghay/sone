@@ -132,17 +132,16 @@ export interface NativeEngine {
   parseLength(source: string): number[];
   /** Left, top, right and bottom. */
   pathBounds(source: string): number[];
-  parseSvgPath(source: string): Float32Array | null;
   decodeImage(bytes: Uint8Array): NativeImage | null;
   /**
    * Up to 8192 pixels a side. SVGs that would take too much work are refused.
    */
   decodeSvg(markup: string): NativeImage;
-  record(
-    commands: Float32Array,
-    bounds: Float32Array,
-    images: NativeImage[],
+  /** One picture with all of these, the first at the bottom. */
+  stack(
     pictures: NativePicture[],
+    width: number,
+    height: number,
   ): NativePicture;
   /** One page per picture. `options` is `NativePdfOptions` as JSON. */
   picturesToPdf(

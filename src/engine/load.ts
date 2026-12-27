@@ -1,13 +1,12 @@
 /**
  * Engine lifecycle.
  *
- * The engine loads asynchronously, but much of Sone's surface is synchronous
- * (`new SoneCanvas()`, `new SonePath()`). `ready()` bridges that: rendering and
- * font loading await it once, and every synchronous call happens after that, so
- * `engine()` is always safe by then.
+ * The engine loads asynchronously, but some of Sone is synchronous, such as
+ * `canvas.toBuffer()` and `SoneImage.decode()`. `ready()` bridges that: rendering
+ * and font loading await it once, and every synchronous call happens after that,
+ * so `engine()` is always safe by then.
  */
 
-import { createKit, type SkiaKit } from "../canvas/kit.ts";
 import type { NativeEngine } from "./types.ts";
 import type { WasmSource } from "./wasm.ts";
 
@@ -15,7 +14,6 @@ import type { WasmSource } from "./wasm.ts";
 export type Engine = "native" | "wasm";
 
 let instance: NativeEngine | null = null;
-let namespace: SkiaKit | null = null;
 let pending: Promise<NativeEngine> | null = null;
 let wasmFile: WasmSource | undefined;
 let requested: Engine | undefined;
@@ -87,30 +85,8 @@ export function ready(): Promise<NativeEngine> {
 export function engine(): NativeEngine {
   if (instance == null) {
     throw new Error(
-      "Sone's engine is not loaded yet. Await a render, Font.load() or getSkia() first.",
+      "Sone's engine is not loaded yet. Await a render or Font.load() first.",
     );
   }
   return instance;
-}
-
-/** The namespace for drawing by hand; needs a loaded engine. */
-export function kit(): SkiaKit {
-  namespace ??= createKit(engine());
-  return namespace;
-}
-
-/**
- * Load the engine and get what is needed to draw on `SoneCanvas.getCanvas()`:
- * paints, paths, gradients and filters, named as in CanvasKit.
- *
- * @example
- * const skia = await getSkia();
- * const canvas = await sone(node).canvas();
- * const paint = new skia.Paint();
- * paint.setColor(skia.Color(255, 0, 0));
- * canvas.getCanvas().drawRect(skia.LTRBRect(0, 0, 10, 10), paint);
- */
-export async function getSkia(): Promise<SkiaKit> {
-  await ready();
-  return kit();
 }

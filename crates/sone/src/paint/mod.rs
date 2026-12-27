@@ -9,7 +9,6 @@ pub mod images;
 pub mod layer;
 pub mod pdf;
 pub mod shape;
-pub mod stream;
 pub mod svg;
 pub mod text;
 
@@ -65,6 +64,23 @@ pub fn record(bounds: Rect, draw: impl FnOnce(&Canvas) -> Result<()>) -> Result<
     recorder
         .finish_recording_as_picture(None)
         .ok_or_else(|| "Failed to record.".into())
+}
+
+/// One drawing with all of these, the first at the bottom.
+pub fn stack(drawings: &[&Drawing], width: f32, height: f32) -> Result<Drawing> {
+    let version = |svg| {
+        record(Rect::from_wh(width, height), |canvas| {
+            for drawing in drawings {
+                canvas.draw_picture(drawing.version(svg), None, None);
+            }
+            Ok(())
+        })
+    };
+    let differs = drawings.iter().any(|d| d.svg.is_some());
+    Ok(Drawing {
+        picture: version(false)?,
+        svg: differs.then(|| version(true)).transpose()?,
+    })
 }
 
 /// The band of a page that is the only one.

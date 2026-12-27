@@ -4,7 +4,7 @@ Thanks for helping. For anything larger than a small fix, please open an issue f
 
 ## Setup
 
-You need Node.js 20 or later, [rustup](https://rustup.rs), Ninja, Python 3 and Clang. rustup installs the Rust version that `rust-toolchain.toml` names.
+You need Node.js 22.12 or later, [rustup](https://rustup.rs), Ninja, Python 3 and Clang. rustup installs the Rust version that `rust-toolchain.toml` names.
 
 ```shell
 npm ci

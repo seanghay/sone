@@ -6,7 +6,7 @@ export default defineConfig({
   clean: true,
   minify: false,
   dts: true,
-  format: ["esm", "cjs"],
+  format: "esm",
   target: false,
   // The engine, which package.json's "imports" finds next to the built files.
   external: [/^#/],

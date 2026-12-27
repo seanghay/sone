@@ -140,8 +140,8 @@ jobs:
           - windows-latest
           - ubuntu-22.04
         node:
-          - 20
-          - 22
+          # The oldest version in package.json's "engines".
+          - 22.12.0
           - 24
         include:
           - { os: macos-latest, addon: darwin-arm64 }
@@ -167,7 +167,7 @@ jobs:
       - run: cp prebuilt/npm/*/sone.node prebuilt/sone.node
         shell: bash
 
-      # npm 10 (bundled with Node 20/22) crashes resolving tsdown's optional
+      # npm 10 (bundled with Node 22) crashes resolving tsdown's optional
       # `@vitejs/devtools: *` peer with "Cannot read properties of null
       # (reading 'edgesOut')". npm 11 handles it, so upgrade before installing.
       - run: npm install -g npm@11
@@ -179,6 +179,13 @@ jobs:
           SONE_ENGINE: native
       - run: npm run test:wasm
       - run: npm run build
+      # The package is an ES module that CommonJS can load as well.
+      - run: |
+          for entry in sone sone/shiki sone/dataset sone/qrcode; do
+            node -e "require('$entry')"
+          done
+          node -e "const { sone, Column } = require('sone'); sone(Column().size(9, 9)).png()"
+        shell: bash
 
   visual:
     name: Visual tests

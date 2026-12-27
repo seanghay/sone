@@ -45,7 +45,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 npm install sone
 ```
 
-Sone needs Node.js 18 or later, or a browser with WebAssembly SIMD (Chrome 91, Firefox 89, Safari 16.4).
+Sone needs Node.js 22.12 or later, or a browser with WebAssembly SIMD (Chrome 91, Firefox 89, Safari 16.4). It is an ES module, and `require("sone")` works too.
 On macOS, Windows and glibc-based Linux, npm installs a prebuilt native engine. Everywhere else, the same engine runs as WebAssembly.
 
 ## Quick start

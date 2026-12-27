@@ -20,12 +20,11 @@ const WASM_EXPORTS: &[&str] = &[
     "gradients",
     "path_bounds",
     "length",
-    "svg_path",
     "image",
     "image_width",
     "image_height",
     "svg_image",
-    "record",
+    "stack",
     "export",
     "pdf",
 ];

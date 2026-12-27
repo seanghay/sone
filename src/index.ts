@@ -18,14 +18,13 @@ export type {
   ExportOptions,
   OutputFormat,
   PdfOptions,
+  SoneCanvas,
 } from "./canvas/canvas.ts";
-export { SoneCanvas } from "./canvas/canvas.ts";
 export { SoneImage } from "./canvas/image.ts";
-export { SonePath } from "./canvas/path.ts";
 export type { PageSize, PaperName } from "./css/page.ts";
 export type { CssShadowProperties } from "./css/shadow.ts";
 export type { Length, LengthPercentage, LengthUnit } from "./css/units.ts";
-export { configureSkia, getSkia } from "./engine/load.ts";
+export { configureSkia } from "./engine/load.ts";
 export * from "./nodes/index.ts";
 export * from "./renamed.ts";
 export type {

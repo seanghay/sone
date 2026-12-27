@@ -43,16 +43,18 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `Path().trim()`, `.roundCorners()` and `.roughen()`.
 - `transform` in metadata, for nodes that are drawn through one.
 - `Photo().imageRendering("pixelated")` keeps the edges of QR codes and pixel art sharp.
-- `configureSkia()` to choose an engine or say where `sone.wasm` is, and `getSkia()` for drawing by hand.
-- `SoneCanvas` and `SonePath`, and the `ExportOptions`, `OutputFormat`, `FontSource`, `FontFile` and `PageSize` types.
+- `configureSkia()` to choose an engine or say where `sone.wasm` is.
+- The `SoneCanvas`, `ExportOptions`, `OutputFormat`, `FontSource`, `FontFile` and `PageSize` types.
 
 ### Changed
 
+- **Breaking:** Node.js 22.12 or later is needed.
+- **Breaking:** the package is only an ES module. `require("sone")` still works in Node.js, which loads ES modules that way since 22.12. Node.js 22.12 itself prints a warning about it, and later versions do not. TypeScript that compiles to CommonJS needs `"module": "nodenext"` and TypeScript 5.8, and tools that load modules in their own way, such as Jest, may need `import`.
 - **Breaking:** system fonts are never used and none are bundled. Rendering text before calling `Font.load()` throws an error.
 - **Breaking:** text in a font that is not loaded is an error that names the font. It used to be a warning, with the text drawn in another font. `sans-serif`, `monospace` and the other generic names still mean the first font loaded.
 - **Breaking:** a photo with only a width or only a height keeps the shape of its image, also with sizes such as `"100%"`. It used to be as high or as wide as the image itself. Leave out `.preserveAspectRatio()`, which is an error now, and set both sides to stretch a photo.
 - **Breaking:** `sone/shiki` needs `npm install shiki`, version 3 or 4. It used to be installed for everyone, which took 21 MB.
-- **Breaking:** `.canvas()` and `.pages()` return a `SoneCanvas` instead of a `skia-canvas` one.
+- **Breaking:** `.canvas()` and `.pages()` return a `SoneCanvas` instead of a `skia-canvas` one. It can be exported in every format, but not drawn on by hand: `getContext()` is an error. Put a `Path` in the document instead, or a `Photo` with an SVG.
 - **Breaking:** everything has one name. The others throw an error that says what to use:
 
   | 1.4 | 2.0 |

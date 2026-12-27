@@ -1,20 +1,11 @@
 /**
- * Drawing by hand and output formats: `SoneCanvas`, `SonePath` and `getSkia()`.
+ * Fonts, and what a canvas can be exported as.
  */
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { combineToPdfAsync } from "../../src/canvas/canvas.ts";
-import type { SkiaKit } from "../../src/canvas/kit.ts";
-import {
-  Column,
-  Font,
-  getSkia,
-  SoneCanvas,
-  SonePath,
-  sone,
-  Text,
-} from "../../src/index.ts";
+import { Column, Font, Row, sone, Text } from "../../src/index.ts";
 import type { TextProps } from "../../src/nodes/index.ts";
 import { layoutText, measureText } from "../fixtures/paragraph.ts";
 
@@ -24,22 +15,6 @@ const font = async (name: string) =>
       fileURLToPath(new URL(`../fixtures/fonts/${name}`, import.meta.url)),
     ),
   );
-
-let skia: SkiaKit;
-beforeAll(async () => {
-  skia = await getSkia();
-});
-
-const paint = (red: number, green: number, blue: number) => {
-  const result = new skia.Paint();
-  result.setColor(skia.Color(red, green, blue));
-  return result;
-};
-
-const pixel = (canvas: SoneCanvas, x: number, y: number) => {
-  const at = (y * canvas.width + x) * 4;
-  return Array.from(canvas.toBuffer("raw").subarray(at, at + 4));
-};
 
 describe("fonts", () => {
   const width = async (text: string, props: Partial<TextProps> = {}) =>
@@ -124,92 +99,12 @@ describe("fonts", () => {
   });
 });
 
-describe("paths", () => {
-  test("builds from SVG strings and imperatively", () => {
-    const canvas = new SoneCanvas(20, 20);
-    canvas
-      .getCanvas()
-      .drawPath(new SonePath("M0 0 L10 0 L10 10 Z").path, paint(255, 0, 0));
-    const built = new SonePath()
-      .moveTo(20, 20)
-      .lineTo(10, 20)
-      .lineTo(20, 10)
-      .closePath();
-    canvas.getCanvas().drawPath(built.path, paint(0, 0, 255));
-    expect(pixel(canvas, 8, 2)).toEqual([255, 0, 0, 255]);
-    expect(pixel(canvas, 18, 18)).toEqual([0, 0, 255, 255]);
-    expect(pixel(canvas, 2, 15)).toEqual([0, 0, 0, 0]);
-    expect(() => new SonePath("definitely not a path")).toThrow();
-  });
-
-  test("withFillType copies rather than changing the shared path", () => {
-    const squares = new SonePath().rect(0, 0, 20, 20).rect(5, 5, 10, 10);
-    const draw = (path: SonePath) => {
-      const canvas = new SoneCanvas(20, 20);
-      canvas.getCanvas().drawPath(path.path, paint(0, 0, 0));
-      return pixel(canvas, 10, 10)[3];
-    };
-    const evenOdd = squares.withFillType("evenodd");
-    expect(draw(evenOdd)).toBe(0);
-    expect(draw(squares)).toBe(255);
-  });
-});
-
 describe("canvas", () => {
-  function sample(): SoneCanvas {
-    const canvas = new SoneCanvas(300, 120);
-    const target = canvas.getCanvas();
-    target.drawRect(skia.LTRBRect(0, 0, 300, 120), paint(255, 255, 255));
-    target.drawRect(skia.LTRBRect(10, 10, 80, 40), paint(26, 102, 230));
-    return canvas;
-  }
+  const sample = () =>
+    sone(Row(Column().size(70, 30).bg("#1a66e6")).padding(10).bg("white"));
 
-  test("draws over a rendered document, and again after exporting", async () => {
-    const canvas = await sone(Column().size(20, 20).bg("red")).canvas();
-    canvas.getCanvas().drawRect(skia.XYWHRect(0, 0, 10, 20), paint(0, 255, 0));
-    expect(pixel(canvas, 5, 5)).toEqual([0, 255, 0, 255]);
-    expect(pixel(canvas, 15, 5)).toEqual([255, 0, 0, 255]);
-    canvas.getCanvas().drawRect(skia.XYWHRect(10, 0, 10, 20), paint(0, 0, 255));
-    expect(pixel(canvas, 5, 5)).toEqual([0, 255, 0, 255]);
-    expect(pixel(canvas, 15, 5)).toEqual([0, 0, 255, 255]);
-    canvas.delete();
-    expect(() => canvas.getCanvas()).toThrow(/disposed/);
-  });
-
-  test("transforms, clips, gradients and filters", () => {
-    const canvas = new SoneCanvas(40, 40);
-    const target = canvas.getCanvas();
-    target.save();
-    target.translate(20, 0);
-    target.clipRect(skia.LTRBRect(0, 0, 10, 40), skia.ClipOp.Intersect, true);
-    const fill = new skia.Paint();
-    fill.setShader(
-      skia.Shader.MakeLinearGradient(
-        [0, 0],
-        [0, 40],
-        [skia.Color(255, 0, 0), skia.Color(0, 0, 255)],
-        [0, 1],
-        skia.TileMode.Clamp,
-      ),
-    );
-    target.drawRect(skia.LTRBRect(0, 0, 20, 40), fill);
-    target.restore();
-    expect(pixel(canvas, 25, 0)[0]).toBeGreaterThan(240);
-    expect(pixel(canvas, 25, 39)[2]).toBeGreaterThan(240);
-    expect(pixel(canvas, 35, 20)[3]).toBe(0);
-    expect(pixel(canvas, 5, 20)[3]).toBe(0);
-
-    const soft = paint(0, 0, 0);
-    soft.setImageFilter(
-      skia.ImageFilter.MakeBlur(3, 3, skia.TileMode.Decal, null),
-    );
-    // Exporting finished the first recording, so ask for the canvas again.
-    canvas.getCanvas().drawRect(skia.LTRBRect(0, 0, 8, 40), soft);
-    expect(pixel(canvas, 10, 20)[3]).toBeGreaterThan(0);
-  });
-
-  test("encodes every raster format", () => {
-    const canvas = sample();
+  test("encodes every raster format", async () => {
+    const canvas = await sample().canvas();
     for (const format of ["png", "jpg", "webp"] as const) {
       const bytes = canvas.toBuffer(format, { quality: 0.9 });
       expect(bytes.length, `${format} produced no bytes`).toBeGreaterThan(0);
@@ -219,12 +114,48 @@ describe("canvas", () => {
     canvas.delete();
   });
 
-  test("density re-renders at that scale", () => {
-    const canvas = sample();
+  test("density re-renders at that scale", async () => {
+    const canvas = await sample().canvas();
     const once = canvas.toBuffer("raw", { density: 1 });
     const twice = canvas.toBuffer("raw", { density: 2 });
     expect(twice.length).toBe(once.length * 4);
     canvas.delete();
+  });
+
+  test("puts drawings on top of each other, also after exporting", async () => {
+    const canvas = await sone(Column().size(20, 20).bg("red")).canvas();
+    const pixel = (x: number) => {
+      const at = (5 * canvas.width + x) * 4;
+      return Array.from(canvas.toBuffer("raw").subarray(at, at + 4));
+    };
+    const cover = async (width: number, color: string) => {
+      const node = Column().size(width, 20).bg(color);
+      canvas.add((await sone(node).canvas()).picture());
+    };
+    expect(pixel(5)).toEqual([255, 0, 0, 255]);
+    await cover(15, "lime");
+    await cover(10, "blue");
+    expect([5, 12, 17].map(pixel)).toEqual([
+      [0, 0, 255, 255],
+      [0, 255, 0, 255],
+      [255, 0, 0, 255],
+    ]);
+  });
+
+  test("a layer keeps the version of it that is for SVG", async () => {
+    const page = Text("Faded").font("GeistMono").opacity(0.5);
+    const footer = Text("End").font("GeistMono");
+    const [canvas] = await sone(page, { pageHeight: 99, footer }).pages();
+    const svg = Buffer.from(canvas.toBuffer("svg")).toString();
+    expect(svg).toContain("opacity");
+    expect(svg).toContain("End");
+  });
+
+  test("cannot be drawn on, or used once it is deleted", async () => {
+    const canvas = await sample().canvas();
+    expect(() => canvas.getContext()).toThrow(/Put a Path in the document/);
+    canvas.delete();
+    expect(() => canvas.toBuffer("png")).toThrow(/disposed/);
   });
 });
 

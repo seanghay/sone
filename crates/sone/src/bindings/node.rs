@@ -12,10 +12,10 @@ use crate::{
     error,
     highlight::Highlighter,
     paint::{
+        self,
         export::{self, Format, Page},
         images::{self, Graphic},
         pdf::{to_pdf, Output},
-        stream::{self, Resources},
         Drawing,
     },
     text::look::Look,
@@ -283,12 +283,6 @@ pub fn parse_length(source: String) -> Result<Vec<f64>> {
     Ok(vec![px.into(), percent.into()])
 }
 
-/// Returns null when the path data is invalid.
-#[napi]
-pub fn parse_svg_path(source: String) -> Option<Float32Array> {
-    stream::svg_path(&source).map(Into::into)
-}
-
 #[napi]
 pub struct NativeImage {
     image: Option<Graphic>,
@@ -453,24 +447,18 @@ pub fn pictures_to_pdf_async(
     }))
 }
 
+/// One picture with all of these, the first at the bottom.
 #[napi]
-pub fn record(
-    commands: &[f32],
-    bounds: &[f32],
-    images: Vec<ClassInstance<'_, NativeImage>>,
+pub fn stack(
     pictures: Vec<ClassInstance<'_, NativePicture>>,
+    width: f64,
+    height: f64,
 ) -> Result<NativePicture> {
-    let resources = Resources {
-        images: images
-            .iter()
-            .map(|i| i.image.as_ref().ok_or_else(deleted)?.pixels().map_err(fail))
-            .collect::<Result<_>>()?,
-        pictures: pictures
-            .iter()
-            .map(|p| p.0.as_ref().ok_or_else(deleted))
-            .collect::<Result<_>>()?,
-    };
-    stream::record(commands, bounds, &resources)
+    let drawings: Vec<_> = pictures
+        .iter()
+        .map(|p| p.0.as_ref().ok_or_else(deleted))
+        .collect::<Result<_>>()?;
+    paint::stack(&drawings, width as f32, height as f32)
         .map(|picture| NativePicture(Some(picture)))
         .map_err(fail)
 }

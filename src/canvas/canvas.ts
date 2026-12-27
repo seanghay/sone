@@ -1,15 +1,14 @@
 /**
  * Output surface.
  *
- * A canvas holds recorded drawing at logical size, independent of density. Each
+ * A canvas holds what was drawn at logical size, independent of density. Each
  * export replays it as pixels, PDF or SVG. Text stays glyphs rather than pixels,
  * so PDF and SVG come out as vectors with selectable text.
  */
 
-import { engine, kit } from "../engine/load.ts";
+import { engine } from "../engine/load.ts";
 import type { NativePdfOptions, NativePicture } from "../engine/types.ts";
 import { hasHeadings, type Tag } from "../render/tags.ts";
-import type { Picture, SkiaCanvas } from "./kit.ts";
 
 export type OutputFormat =
   | "png"
@@ -66,26 +65,20 @@ export class SoneCanvas {
   /** Pixel density for raster export. */
   density = 1;
 
-  /** Drawn in order, below anything drawn by hand. */
+  /** The first is at the bottom. */
   private layers: NativePicture[] = [];
-  private recording: {
-    canvas: SkiaCanvas;
-    finish(): Picture;
-  } | null = null;
   private deleted = false;
   private missing: Missing = {};
   /** What the parts of the document are, for a tagged PDF. */
   tags?: Tag;
 
   constructor(width: number, height: number) {
-    engine();
     this.width = width;
     this.height = height;
   }
 
-  /** Add a recorded drawing on top. The canvas takes ownership of it. */
+  /** Add a drawing on top. The canvas takes ownership of it. */
   add(picture: NativePicture, missing?: Missing): void {
-    this.flatten();
     this.layers.push(picture);
     Object.assign(this.missing, missing);
   }
@@ -100,44 +93,20 @@ export class SoneCanvas {
     console.warn(message);
   }
 
-  /**
-   * A canvas to draw on, over what is already there. `getSkia()` has the paints
-   * and paths to use with it.
-   */
-  getCanvas(): SkiaCanvas {
-    if (this.deleted) throw new Error("SoneCanvas has been disposed.");
-    if (this.recording == null) {
-      const skia = kit();
-      const recorder = new skia.PictureRecorder();
-      this.recording = {
-        canvas: recorder.beginRecording(
-          skia.LTRBRect(0, 0, this.width, this.height),
-        ),
-        finish: () => recorder.finishRecordingAsPicture(),
-      };
-    }
-    return this.recording.canvas;
+  /** @deprecated Draw with `Path` or an SVG in a `Photo`. */
+  getContext(): never {
+    throw new Error(
+      "Nothing can be drawn on a canvas by hand in Sone 2. Put a Path in the document, or a Photo with an SVG.",
+    );
   }
 
-  /** Turn drawing done by hand into a layer. */
-  private flatten(): void {
-    if (this.deleted) throw new Error("SoneCanvas has been disposed.");
-    const recording = this.recording;
-    if (recording == null) return;
-    this.recording = null;
-    this.layers.push(recording.finish().native);
-  }
-
-  /** Everything drawn so far as one picture. */
+  /** Everything as one picture. */
   picture(): NativePicture {
-    this.flatten();
+    if (this.deleted) throw new Error("SoneCanvas has been disposed.");
     if (this.layers.length !== 1) {
-      const layers = this.layers;
-      const canvas = this.getCanvas();
-      for (const layer of layers) canvas.drawPicture({ native: layer });
-      this.layers = [];
-      this.flatten();
-      for (const layer of layers) layer.dispose();
+      const all = engine().stack(this.layers, this.width, this.height);
+      for (const layer of this.layers) layer.dispose();
+      this.layers = [all];
     }
     return this.layers[0];
   }
@@ -176,11 +145,10 @@ export class SoneCanvas {
     ] as const;
   }
 
-  /** Release the recorded drawing. */
+  /** Release the drawing. */
   delete(): void {
     for (const layer of this.layers) layer.dispose();
     this.layers = [];
-    this.recording = null;
     this.deleted = true;
   }
 }

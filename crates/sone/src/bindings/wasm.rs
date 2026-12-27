@@ -12,10 +12,10 @@ use crate::{
     document::{self, Document},
     error::Result,
     paint::{
+        self,
         export::{self, Format, Page},
         images::{self, Graphic},
         pdf::{to_pdf, Output},
-        stream::{self, Resources},
         Drawing,
     },
     text::{fonts::Fonts, look::Look},
@@ -332,13 +332,6 @@ pub unsafe extern "C" fn sone_length(source: *const u8, count: usize) -> i32 {
     with(|s| s.length(length.map(|l| floats(&[l.px, l.percent]))))
 }
 
-/// -1 when the path data is invalid.
-#[no_mangle]
-pub unsafe extern "C" fn sone_svg_path(source: *const u8, count: usize) -> i32 {
-    let verbs = text(source, count).ok().and_then(stream::svg_path);
-    with(|s| s.length(verbs.map(|v| floats(&v)).ok_or_else(String::new)))
-}
-
 #[no_mangle]
 pub unsafe extern "C" fn sone_image(bytes: *const u8, count: usize) -> u32 {
     let image = images::decode(view(bytes, count));
@@ -364,33 +357,21 @@ pub unsafe extern "C" fn sone_svg_image(markup: *const u8, count: usize) -> u32 
     })
 }
 
-/// `handles` lists the images, then the pictures.
+/// One picture with all of these, the first at the bottom.
 #[no_mangle]
-pub unsafe extern "C" fn sone_record(
-    commands: *const f32,
+pub unsafe extern "C" fn sone_stack(
+    pictures: *const u32,
     count: usize,
-    bounds: *const f32,
-    handles: *const u32,
-    images: usize,
-    pictures: usize,
+    width: f32,
+    height: f32,
 ) -> u32 {
     with(|s| {
-        let outcome = (|| {
-            let all = view(handles, images + pictures);
-            let (first, second) = all.split_at(images);
-            let resources = Resources {
-                images: first
-                    .iter()
-                    .map(|h| s.images.get(*h)?.pixels())
-                    .collect::<Result<_>>()?,
-                pictures: second
-                    .iter()
-                    .map(|h| s.pictures.get(*h))
-                    .collect::<Result<_>>()?,
-            };
-            stream::record(view(commands, count), view(bounds, 4), &resources)
-        })()
-        .map(|picture| s.pictures.insert(picture));
+        let outcome = view(pictures, count)
+            .iter()
+            .map(|handle| s.pictures.get(*handle))
+            .collect::<Result<Vec<_>>>()
+            .and_then(|drawings| paint::stack(&drawings, width, height))
+            .map(|picture| s.pictures.insert(picture));
         s.handle(outcome)
     })
 }

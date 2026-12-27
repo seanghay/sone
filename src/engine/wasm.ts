@@ -265,13 +265,6 @@ function adapt(m: WasmModule): NativeEngine {
         bytes(m._sone_pdf(list, size, count, ...text)),
     );
 
-  /** Null instead of an error for input that is merely unrecognised. */
-  const optional = (length: number) => {
-    if (length >= 0) return new Float32Array(result().buffer);
-    m._sone_result_clear();
-    return null;
-  };
-
   return {
     NativeFonts: WasmFonts,
     parseGradients: (source) =>
@@ -286,8 +279,6 @@ function adapt(m: WasmModule): NativeEngine {
       withInputs([source], (text) =>
         Array.from(floats(m._sone_length(...text))),
       ),
-    parseSvgPath: (source) =>
-      withInputs([source], (text) => optional(m._sone_svg_path(...text))),
     decodeImage: (data) =>
       withInputs([data], (input) => {
         const value = m._sone_image(...input);
@@ -298,21 +289,11 @@ function adapt(m: WasmModule): NativeEngine {
         [markup],
         (text) => new WasmImage(handle(m._sone_svg_image(...text))),
       ),
-    record: (commands, bounds, images, pictures) =>
+    stack: (pictures, width, height) =>
       withInputs(
-        [commands, bounds, handles([...images, ...pictures])],
-        (stream, [area], [list]) =>
-          new WasmPicture(
-            handle(
-              m._sone_record(
-                ...stream,
-                area,
-                list,
-                images.length,
-                pictures.length,
-              ),
-            ),
-          ),
+        [handles(pictures)],
+        (list) =>
+          new WasmPicture(handle(m._sone_stack(...list, width, height))),
       ),
     picturesToPdf,
     picturesToPdfAsync: async (pictures, sizes, options) =>
