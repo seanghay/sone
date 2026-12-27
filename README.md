@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="test/fixtures/images/sone.svg" width="72" alt="">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="test/fixtures/images/sone-white.svg">
+  <img src="test/fixtures/images/sone.svg" width="72" alt="">
+</picture>
 
 # Sone
 
