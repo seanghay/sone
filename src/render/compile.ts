@@ -311,22 +311,16 @@ function resolveMarker(
 
 function configurePhotoProps(node: PhotoNode, image: SoneImage) {
   const props = node.props;
-  const ratio = image.width / image.height;
   props.width = absolute(props.width);
   props.height = absolute(props.height);
-
-  if (props.preserveAspectRatio) {
-    if (typeof props.width === "number" && typeof props.height !== "number") {
-      props.height = Math.round(props.width / ratio);
-    }
-
-    if (typeof props.height === "number" && typeof props.width !== "number") {
-      props.width = Math.round(props.height * ratio);
-    }
+  const isSet = (side: unknown) => side != null && side !== "auto";
+  if (!isSet(props.width) && !isSet(props.height)) {
+    props.width = image.width;
+    if (props.aspectRatio == null) props.height = image.height;
+  } else if (!isSet(props.width) || !isSet(props.height)) {
+    // The engine finds the other one, as this one may depend on the parent.
+    props.aspectRatio ??= image.width / image.height;
   }
-
-  if (props.width == null) props.width = image.width;
-  if (props.height == null) props.height = image.height;
   props.image = image;
 }
 
@@ -599,43 +593,19 @@ export async function compile(
   return compiled;
 }
 
-/**
- * Extract all fonts used in a node tree for preloading
- * @param node - node to scan for font usage
- * @returns set of font names used
- */
-export function findFonts(node: SoneNode): Set<FontValue> | undefined {
-  if (node == null) return;
-  if (node.type === "photo") return;
-  if (node.type === "path") return;
-
-  if (node.type === "text") {
-    const fonts = new Set<FontValue>();
-
-    for (const child of node.children) {
-      if (typeof child === "string") continue;
-      const own = child.type === "span" ? child.props.font : findFonts(child);
-      for (const font of own ?? []) fonts.add(font);
-    }
-
-    if (node.props.font != null) {
-      for (const font of node.props.font) {
-        fonts.add(font);
-      }
-    }
-
-    return fonts;
-  }
-
-  const fonts = new Set<FontValue>();
-
+/** The names of all fonts that the text in a compiled tree asks for. */
+export function findFonts(
+  node: CompiledNode,
+  found = new Set<FontValue>(),
+): Set<FontValue> {
+  const add = (fonts: FontValue[] = []) => {
+    for (const font of fonts) found.add(font);
+  };
+  if (node.type === "text") add(node.props.font);
   for (const child of node.children) {
-    const values = findFonts(child);
-    if (values == null) continue;
-    for (const value of values) {
-      fonts.add(value);
-    }
+    if (typeof child === "string") continue;
+    if (child.type === "span") add(child.props.font);
+    else findFonts(child as CompiledNode, found);
   }
-
-  return fonts;
+  return found;
 }

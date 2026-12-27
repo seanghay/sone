@@ -7,7 +7,7 @@ import { type Missing, SoneCanvas } from "../canvas/canvas.ts";
 import type { SoneImage } from "../canvas/image.ts";
 import { type PageSize, pageSize } from "../css/page.ts";
 import { type AbsoluteLength, lengthOf } from "../css/units.ts";
-import { FontRegistry, GENERIC_FAMILIES } from "../engine/fonts.ts";
+import { FontRegistry } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
 import {
   type NativeDocument,
@@ -128,12 +128,6 @@ async function layoutNode(
   config: SoneRenderConfig | undefined,
 ): Promise<Layout> {
   await ready();
-  for (const font of findFonts(node) ?? []) {
-    if (!GENERIC_FAMILIES.has(font) && !fonts.has(font)) {
-      console.warn(`${JSON.stringify(font)} font has not been registered!`);
-    }
-  }
-
   // Photos sharing a source share one decoded image, in this render and, with
   // a cache in the config, across renders.
   const pending = new Map<string | Uint8Array, Promise<SoneImage>>();
@@ -153,6 +147,7 @@ async function layoutNode(
 
   const root = await compile(node, load);
   if (root == null) throw new Error("Unable to create canvas!");
+  fonts.check(findFonts(root));
   const source = serialize(root);
   const document = await fonts
     .engine()

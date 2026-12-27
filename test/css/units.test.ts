@@ -122,7 +122,7 @@ test("page sizes and margins take units", async () => {
 });
 
 test("a photo's height follows a width with a unit", async () => {
-  const photo = Photo(qrcode("sone")).width("1in").preserveAspectRatio();
+  const photo = Photo(qrcode("sone")).width("1in");
   expect(await sizeOf(photo)).toEqual([96, 96]);
 });
 

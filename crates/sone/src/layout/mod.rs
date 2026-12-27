@@ -9,11 +9,11 @@ use std::{collections::HashMap, rc::Rc};
 
 use taffy::{
     compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout,
-    compute_leaf_layout, compute_oof_layout, compute_root_layout, AvailableSpace, Cache, CacheTree,
-    DetailedGridInfo, DetailedLayoutInfo, Dimension, Direction, Display, FlexDirection, Layout,
-    LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput, LayoutOutput,
-    LayoutPartialTree, LengthPercentageAuto, NodeId, Overflow, Position, Rect, RunMode, Size,
-    Style, TraversePartialTree, TraverseTree,
+    compute_leaf_layout, compute_oof_layout, compute_root_layout, AlignItems, AvailableSpace,
+    Cache, CacheTree, DetailedGridInfo, DetailedLayoutInfo, Dimension, Direction, Display,
+    FlexDirection, Layout, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer,
+    LayoutInput, LayoutOutput, LayoutPartialTree, LengthPercentageAuto, MaybeResolve, NodeId,
+    Overflow, Position, Rect, RunMode, Size, Style, TraversePartialTree, TraverseTree,
 };
 
 use crate::{
@@ -176,11 +176,13 @@ impl<'a> Context<'a> {
         columns: &Columns,
         style: &Style,
         available: Size<AvailableSpace>,
-        height: Option<f32>,
+        known: Size<Option<f32>>,
     ) -> Result<(f32, f32)> {
         let count = columns.count as f32;
         let gap = |width: Option<f32>| spacing(style.gap.width, width.unwrap_or(0.)) * (count - 1.);
         let width = match available.width {
+            // Heights can depend on it, as that of a photo as wide as a column.
+            _ if known.width.is_some() => known.width.unwrap_or(0.),
             AvailableSpace::MinContent => {
                 let mut tree = Tree::new(self);
                 let root = tree.add(&columns.strip, style.direction)?;
@@ -193,7 +195,7 @@ impl<'a> Context<'a> {
                 limit.map_or(natural, |limit| natural.min(limit))
             }
         };
-        let room = height.map_or(Room::Free, Room::Fixed);
+        let room = known.height.map_or(Room::Free, Room::Fixed);
         let (_, sets, _) = self.columns(node, columns, style, width, room)?;
         Ok((width, columns::height(&sets)))
     }
@@ -257,6 +259,11 @@ impl<'c, 'f> Tree<'c, 'f> {
                 }
             }
         }
+        if node.kind == Kind::Photo {
+            // Taffy applies it before the smallest and largest size, and so
+            // reserves room that is not used. See `leaf`.
+            style.aspect_ratio = None;
+        }
         if node.kind == Kind::Grid {
             grid::container(props, &mut style)?;
         }
@@ -291,6 +298,34 @@ impl<'c, 'f> Tree<'c, 'f> {
                 grid::item(&entry.node.props, areas.as_ref(), &mut entry.style)?;
             }
             self.entry_mut(id).style.grid_template_areas = areas;
+        }
+        let parent = &self.entry(id).style;
+        let stretches = |items| [AlignItems::NORMAL, AlignItems::STRETCH].contains(&items);
+        let is_row = matches!(
+            parent.flex_direction,
+            FlexDirection::Row | FlexDirection::RowReverse
+        );
+        let is_grid = node.kind == Kind::Grid;
+        let lines = stretches(parent.align_items);
+        let cells = is_grid && stretches(parent.justify_items);
+        for item in &items {
+            let Entry { node, style, .. } = self.entry_mut(*item);
+            if node.kind != Kind::Photo {
+                continue;
+            }
+            // Its shape gives it this side, so it is not stretched.
+            let size = style.size.map(|side| side.is_auto());
+            let across = if is_grid || is_row {
+                size.height
+            } else {
+                size.width
+            };
+            if lines && across && style.align_self.is_none() {
+                style.align_self = Some(AlignItems::FLEX_START);
+            }
+            if cells && size.width && style.justify_self.is_none() {
+                style.justify_self = Some(AlignItems::START);
+            }
         }
         let entry = self.entry_mut(id);
         entry.children = children;
@@ -548,10 +583,36 @@ impl<'c, 'f> Tree<'c, 'f> {
             ..
         } = self;
         let Entry { node, style, .. } = &nodes[usize::from(id)];
+        let (given, parent) = (inputs.known_dimensions, inputs.parent_size);
         compute_leaf_layout(inputs, style, calc::resolve, |known, available| {
+            let is_known = |given: Option<f32>, side: Dimension, basis: Option<f32>| {
+                given.is_some() || side.maybe_resolve(basis, calc::resolve).is_some()
+            };
+            if let (Kind::Photo, Some(ratio)) = (node.kind, node.props.num("aspectRatio")) {
+                let basis = parent.width.unwrap_or(0.);
+                let around = |a, b| spacing(a, basis) + spacing(b, basis);
+                let (padding, border) = (&style.padding, &style.border);
+                let x = around(padding.left, padding.right) + around(border.left, border.right);
+                let y = around(padding.top, padding.bottom) + around(border.top, border.bottom);
+                // What is available is already what the photo has, within its
+                // smallest and largest size.
+                let width = available.width.into_option();
+                let width = width.filter(|_| is_known(given.width, style.size.width, parent.width));
+                let height = available.height.into_option();
+                let height =
+                    height.filter(|_| is_known(given.height, style.size.height, parent.height));
+                return Size {
+                    width: width.or(height.map(|h| (h + y) * ratio - x)).unwrap_or(0.),
+                    height: height.or(width.map(|w| (w + x) / ratio - y)).unwrap_or(0.),
+                };
+            }
             if let Some(columns) = &node.columns {
-                let fixed = known.height.and(available.height.into_option());
-                let size = context.columns_size(node, columns, style, available, fixed);
+                let width = available.width.into_option();
+                let known = Size {
+                    width: width.filter(|_| is_known(given.width, style.size.width, parent.width)),
+                    height: known.height.and(available.height.into_option()),
+                };
+                let size = context.columns_size(node, columns, style, available, known);
                 let (width, height) = size.unwrap_or_else(|message| {
                     error.get_or_insert(message);
                     (0., 0.)

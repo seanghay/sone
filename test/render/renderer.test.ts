@@ -4,7 +4,6 @@ import {
   Column,
   Photo,
   Row,
-  type SoneNode,
   Span,
   Text,
   TextDefault,
@@ -61,16 +60,14 @@ test("resolve async photo loading", async () => {
   expect(node!.props.height).toEqual(283);
 });
 
-test("resolve async photo with preserveAspectRatio", async () => {
-  const node = await compile(
-    Photo(sampleImageFile).preserveAspectRatio().width(100),
-    loadImage,
-  );
+test("a photo with only a width has the shape of its image", async () => {
+  const node = await compile(Photo(sampleImageFile).width(100), loadImage);
 
   expect(node).not.toBeNull();
   expect(node!.props.image).toBeDefined();
   expect(node!.props.width).toEqual(100);
-  expect(node!.props.height).toEqual(60);
+  expect(node!.props.height).toBeUndefined();
+  expect(node!.props.aspectRatio).toBeCloseTo(473 / 283);
 });
 
 test("compile a simple Row node with direction override", async () => {
@@ -178,7 +175,7 @@ test("find fonts recursively", async () => {
     loadImage,
   );
 
-  const fonts = findFonts(node as unknown as SoneNode);
+  const fonts = findFonts(node!);
   expect(fonts).toBeDefined();
   expect(Array.from(fonts!).sort()).toStrictEqual([
     "abc",

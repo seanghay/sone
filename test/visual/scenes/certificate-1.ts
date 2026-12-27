@@ -24,7 +24,7 @@ function CertificateHeader() {
     Text("SONE CERTIFIED ACADEMY")
       .size(42)
       .weight("bold")
-      .font("Inter Khmer")
+      .font("sans-serif")
       .color("linear-gradient(45deg, #d4af37, #ffd700, #b8860b)")
       .align("center")
       .dropShadow("3px 3px 6px rgba(0,0,0,0.3)")
@@ -36,7 +36,7 @@ function CertificateHeader() {
     Text("CERTIFICATE OF ACHIEVEMENT")
       .size(16)
       .weight("500")
-      .font("Inter Khmer")
+      .font("sans-serif")
       .color("#8b4513")
       .align("center")
       .letterSpacing(3)
@@ -46,7 +46,7 @@ function CertificateHeader() {
     Text("2025")
       .size(20)
       .weight("bold")
-      .font("Inter Khmer")
+      .font("sans-serif")
       .color("white")
       .bg("linear-gradient(135deg, #8b4513, #a0522d)")
       .padding(8, 16)
@@ -74,7 +74,7 @@ function CertificateSeal() {
     Text("SONE")
       .size(18)
       .weight("bold")
-      .font("Inter Khmer")
+      .font("sans-serif")
       .color("#8b4513")
       .align("center")
       .offsetY(-45),
@@ -82,7 +82,7 @@ function CertificateSeal() {
     Text("ACADEMY")
       .size(10)
       .weight("500")
-      .font("Inter Khmer")
+      .font("sans-serif")
       .color("#8b4513")
       .align("center")
       .offsetY(-40)
@@ -96,7 +96,7 @@ function CertificateContent() {
     // "This is to certify that" text
     Text("This is to certify that")
       .size(18)
-      .font("Inter Khmer")
+      .font("sans-serif")
       .color("#2c2c2c")
       .align("center")
       .style("italic")
@@ -107,7 +107,7 @@ function CertificateContent() {
       Text("LEAV CHANDARA")
         .size(36)
         .weight("bold")
-        .font("Inter Khmer")
+        .font("sans-serif")
         .color("linear-gradient(45deg, #1e3a8a, #3b82f6)")
         .align("center")
         .dropShadow("2px 2px 4px rgba(0,0,0,0.2)")
@@ -140,7 +140,7 @@ function CertificateContent() {
       ", and leadership skills required for senior-level software engineering roles.",
     )
       .size(16)
-      .font("Inter Khmer")
+      .font("sans-serif")
       .color("#2c2c2c")
       .align("center")
       .lineHeight(1.5)
@@ -153,7 +153,7 @@ function CertificateContent() {
       Text("CORE COMPETENCIES ACHIEVED:")
         .size(14)
         .weight("bold")
-        .font("Inter Khmer")
+        .font("sans-serif")
         .color("#8b4513")
         .align("center")
         .letterSpacing(1)
@@ -246,7 +246,7 @@ function CertificateFooter() {
       .color("#999")
       .align("center")
       .marginTop(20)
-      .font("Inter Khmer"),
+      .font("sans-serif"),
 
     // Bottom decorative border
     Row(

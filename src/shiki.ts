@@ -1,5 +1,6 @@
 /**
- * Shiki syntax highlighting integration for Sone
+ * Shiki syntax highlighting integration for Sone. It needs the `shiki` package,
+ * version 3 or 4, which is not installed with Sone.
  *
  * Grammars and themes come from the `shiki` package. The native engine tokenizes
  * them where its result is known to be the same as Shiki's, and Shiki itself

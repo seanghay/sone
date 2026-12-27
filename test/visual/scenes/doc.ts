@@ -953,7 +953,7 @@ const visualSection = Column(
   card(
     h3("Photo — image display"),
     codeBlock(
-      `Photo("./image.jpg").size(200, 120).scaleType("cover")\nPhoto(buffer).scaleType("contain").preserveAspectRatio()\nPhoto("icon.svg").size(32).fill("gray")  // fallback color`,
+      `Photo("./image.jpg").size(200, 120).scaleType("cover")\nPhoto(buffer).width("50%")  // as high as its shape needs\nPhoto("icon.svg").size(32).fill("gray")  // fallback color`,
     ).marginTop(8),
     Row(
       ...(["cover", "contain", "fill"] as const).map((t) =>
@@ -978,7 +978,7 @@ const visualSection = Column(
         body("Photo props:"),
         body("· src: url | Buffer"),
         body("· scaleType: cover | contain | fill"),
-        body("· preserveAspectRatio"),
+        body("· width or height: keeps its shape"),
         body("· flipHorizontal / flipVertical"),
         body("· clipPath: SVG path string"),
         body("· fill: placeholder color"),

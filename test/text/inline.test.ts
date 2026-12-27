@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   Column,
   Path,
@@ -46,10 +46,6 @@ const placed = async (text: TextNode) => {
     height: line?.height ?? 0,
   };
 };
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe("boxes in text", () => {
   test("take their place between the letters", async () => {
@@ -280,9 +276,7 @@ describe("boxes and lines", () => {
   });
 });
 
-test("boxes among text have fonts, photos and callbacks of their own", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+test("boxes among text have fonts of their own", async () => {
   const text = Text("a ", Row(Text("b").font("Nowhere")), Span(" c"));
-  await sone(text.font("GeistMono")).png();
-  expect(warn.mock.calls.flat().join(" ")).toContain("Nowhere");
+  await expect(sone(text.font("GeistMono")).png()).rejects.toThrow("Nowhere");
 });

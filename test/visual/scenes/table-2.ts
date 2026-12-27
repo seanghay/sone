@@ -63,7 +63,7 @@ const root = Column(
       .cellSpacing(30, 20),
   )
     .size(32)
-    .font("Arial")
+    .font("sans-serif")
     .color("#333"),
 )
   .bg("#eee")

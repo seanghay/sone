@@ -16,11 +16,11 @@ function TextDesc(text: string) {
 const root = Column(
   Text("Sone.js ", Span("Table").highlight("lightgray"))
     .size(56)
-    .font("Inter Khmer")
+    .font("sans-serif")
     .weight("bold"),
   Text("Table កម្រិតខ្ពស់ដែលបានបង្កើតរួចហើយ។ ត្រៀមចំពោះការបង្កើត invoice!")
     .size(32)
-    .font("Inter Khmer")
+    .font("sans-serif")
     .color("slategray")
     .marginBottom(20),
   TextDefault(
@@ -129,7 +129,7 @@ const root = Column(
       .cellSpacing(32, 12),
   )
     .size(22)
-    .font("Inter Khmer")
+    .font("sans-serif")
     .color("black"),
 )
   .bg("#fff")

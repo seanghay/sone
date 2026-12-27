@@ -416,7 +416,7 @@ const khmerDemo = card(
     .weight("bold")
     .color(INK)
     .marginTop(6)
-    .font("Inter Khmer"),
+    .font("sans-serif"),
   Text(
     "Sone supports custom font loading via ",
     code("Font.load()"),
@@ -433,7 +433,7 @@ const khmerDemo = card(
         .size(20)
         .weight("bold")
         .color(INK)
-        .font("Inter Khmer")
+        .font("sans-serif")
         .lineHeight(1.4),
       Text("Canvas Layout Engine").size(11).color(DIM).marginTop(4),
     )
@@ -448,7 +448,7 @@ const khmerDemo = card(
       )
         .size(11)
         .color(SUB)
-        .font("Inter Khmer")
+        .font("sans-serif")
         .lineHeight(1.8),
     )
       .flex(1)

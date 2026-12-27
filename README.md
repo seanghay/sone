@@ -33,7 +33,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 - **Every script:** right-to-left text, and line breaking for languages without spaces, such as Khmer
 - **Multi-page PDF:** automatic page breaks, repeating headers and footers, selectable text, links, bookmarks, tags for screen readers, and PDF/A
 - **Graphics:** photos, SVG paths, clipping, filters, smooth corners, and QR codes through `sone/qrcode`
-- **Syntax highlighting** with [Shiki](https://shiki.style), through `sone/shiki`
+- **Syntax highlighting** with [Shiki](https://shiki.style), through `sone/shiki` after `npm install shiki`
 - **Layout metadata:** the position of every node and word, with YOLO and COCO dataset export
 - **Fast:** a Rust engine on [Skia](https://skia.org), with no browser involved
 - **Runs anywhere:** Node.js, browsers and edge runtimes
@@ -85,7 +85,7 @@ await writeFile("card.pdf", await sone(card).pdf());
 
 Style a node by chaining methods such as `.padding(24)`, `.bg("white")` and `.rounded(12)`. `sone(node, options)` then gives you `.pdf()`, `.png()`, `.jpg()`, `.webp()` or `.svg()`.
 
-**Fonts.** List the files of a family together, and `.weight()` and `.style()` pick between them. Any other font you load is a fallback for letters the first one lacks. If a file is wrong about its own weight or style, say what it is: `{ src: "OldBold.ttf", weight: 700 }`.
+**Fonts.** List the files of a family together, and `.weight()` and `.style()` pick between them. Any other font you load is a fallback for letters the first one lacks, and a name that is not loaded is an error. If a file is wrong about its own weight or style, say what it is: `{ src: "OldBold.ttf", weight: 700 }`.
 
 ```javascript
 await Font.load("Inter", ["Inter-Regular.ttf", "Inter-Bold.ttf"]);

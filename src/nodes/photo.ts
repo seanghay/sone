@@ -12,13 +12,12 @@ import {
   type PositionY,
   positionOf,
 } from "./layout.ts";
+import { REMOVED_FROM_PHOTOS } from "./renamed.ts";
 
 /**
  * Image display properties
  */
 export interface PhotoProps extends LayoutProps {
-  /** maintain original width/height ratio */
-  preserveAspectRatio?: boolean;
   /** how image fits container */
   scaleType?: "cover" | "fill" | "contain";
   scaleAlignment?: number;
@@ -50,9 +49,6 @@ export interface PhotoPropsBuilder<T>
     alignment?: "center" | "end" | "start",
   ): T;
 
-  preserveAspectRatio(
-    value?: NonUndefined<PhotoProps["preserveAspectRatio"]>,
-  ): T;
   flipHorizontal(value?: NonUndefined<PhotoProps["flipHorizontal"]>): T;
   flipVertical(value?: NonUndefined<PhotoProps["flipVertical"]>): T;
   fill(value: NonUndefined<PhotoProps["fill"]>): T;
@@ -75,8 +71,11 @@ export interface PhotoNode extends PhotoPropsBuilder<PhotoNode> {
 }
 
 /**
- * Creates an image display node
+ * Creates an image display node. With only a width or only a height, the other
+ * follows from the shape of the image, or from `.aspectRatio()`. Without both, it
+ * is as large as the image.
  * @param src - image URL or buffer data, resolved before rendering
+ * @example Photo("./image.jpg").width("100%")
  * @example Photo("./image.jpg").size(200, 100).scaleType("cover")
  */
 export function Photo(src: string | Uint8Array): PhotoNode {
@@ -86,6 +85,7 @@ export function Photo(src: string | Uint8Array): PhotoNode {
     id: -1,
     type: "photo",
     ...layoutPropsBuilder(props),
+    ...REMOVED_FROM_PHOTOS,
     scaleType(value, alignment) {
       props.scaleType = value;
       if (typeof alignment === "string") {
@@ -103,10 +103,6 @@ export function Photo(src: string | Uint8Array): PhotoNode {
       } else {
         props.scaleAlignment = alignment;
       }
-      return this;
-    },
-    preserveAspectRatio(value = true) {
-      props.preserveAspectRatio = value;
       return this;
     },
     flipVertical(value = true) {

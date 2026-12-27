@@ -39,7 +39,6 @@ const root = Column(
   // image
   Photo(imageUrl)
     .width(300)
-    .preserveAspectRatio()
     .rounded(30)
     .cornerSmoothing(0.7)
     .flipVertical()
@@ -64,7 +63,7 @@ const root = Column(
   Photo(imageUrl)
     .size(150, 220)
     .scaleType("cover"),
-  Photo(svgUrl).width(400).preserveAspectRatio(),
+  Photo(svgUrl).width(400),
   Photo(qrcode("hello")),
 )
   .bg("tan")

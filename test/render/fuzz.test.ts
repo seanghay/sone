@@ -7,21 +7,16 @@
  *
  * Sections:
  *   1. CSS values
- *   2. defaultLineBreakerIterator
- *   3. fontBuilder
- *   4. CSS gradients
- *   5. Corner radii
- *   6. Layout rendering (Column / Row / Grid / Text / transforms)
- *   7. YOLO dataset
- *   8. COCO dataset
+ *   2. CSS gradients
+ *   3. Corner radii
+ *   4. Layout rendering (Column / Row / Grid / Text / transforms)
+ *   5. YOLO dataset
+ *   6. COCO dataset
  */
 import { expect, test } from "vitest";
 import { colors } from "../../src/css/colors.ts";
-import { fontBuilder } from "../../src/css/font.ts";
 import { toCocoDataset, toYoloDataset } from "../../src/dataset.ts";
 import { Column, Grid, Row, Span, sone, Text } from "../../src/index.ts";
-import type { SpanProps } from "../../src/nodes/index.ts";
-import { defaultLineBreakerIterator } from "../../src/tools/linebreak.ts";
 import { pixelsOf } from "../fixtures/pixels.ts";
 
 // ── Deterministic PRNG (xorshift32) ──────────────────────────────────────────
@@ -135,135 +130,7 @@ test("CSS values: every named color draws as its hex value", async () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §2  defaultLineBreakerIterator
-// ═══════════════════════════════════════════════════════════════════════════════
-
-test("defaultLineBreakerIterator: never throws on arbitrary strings", () => {
-  const rng = makePrng(0xabcdef);
-  for (let i = 0; i < 200; i++) {
-    const text = rng.str(60);
-    expect(() => Array.from(defaultLineBreakerIterator(text))).not.toThrow();
-  }
-});
-
-test("defaultLineBreakerIterator: all indices are valid positions in the string", () => {
-  const inputs = [
-    "hello world",
-    "foo\u2060bar",
-    "foo\u00a0bar",
-    "visit https://example.com today",
-    "555-1234",
-    "well-known compound-word",
-    "foo,bar;baz:qux",
-    "#hashtag @mention",
-    "",
-    "single",
-    "   spaces   ",
-    "\t\ttabs\t\t",
-    "Khmer: \u1780\u17d2\u1798\u17a2",
-  ];
-
-  for (const text of inputs) {
-    const indices = Array.from(defaultLineBreakerIterator(text));
-    for (const i of indices) {
-      expect(i, `index ${i} out of range for "${text}"`).toBeGreaterThanOrEqual(
-        0,
-      );
-      expect(i, `index ${i} out of range for "${text}"`).toBeLessThanOrEqual(
-        text.length,
-      );
-    }
-  }
-});
-
-test("defaultLineBreakerIterator: indices are sorted ascending (no duplicates)", () => {
-  const samples = [
-    "hello world foo bar",
-    "one two three four five",
-    "a b c d e f g h i j k",
-    "mix of words and 555-1234 phone",
-    "url https://example.com/path in text",
-  ];
-  for (const text of samples) {
-    const indices = Array.from(defaultLineBreakerIterator(text));
-    for (let i = 1; i < indices.length; i++) {
-      expect(indices[i]).toBeGreaterThan(indices[i - 1]!);
-    }
-    // No duplicates
-    expect(new Set(indices).size).toBe(indices.length);
-  }
-});
-
-test("defaultLineBreakerIterator: empty string yields no indices", () => {
-  expect(Array.from(defaultLineBreakerIterator(""))).toHaveLength(0);
-});
-
-test("defaultLineBreakerIterator: protected chars reduce break count vs plain spaces", () => {
-  const plain = Array.from(defaultLineBreakerIterator("a b c d e")).length;
-  const nbsps = Array.from(
-    defaultLineBreakerIterator("a\u00a0b\u00a0c\u00a0d\u00a0e"),
-  ).length;
-  // Non-breaking spaces suppress breaks, so fewer indices expected
-  expect(nbsps).toBeLessThan(plain);
-});
-
-test("defaultLineBreakerIterator: URL interior positions are protected", () => {
-  const text = "go to https://example.com/foo?q=1 now";
-  const indices = Array.from(defaultLineBreakerIterator(text));
-  const urlStart = text.indexOf("https://");
-  const urlEnd = text.indexOf(" now");
-  // No index should fall inside the URL interior (start+1 .. urlEnd-1)
-  for (const i of indices) {
-    const insideUrl = i > urlStart && i < urlEnd;
-    expect(insideUrl, `break inside URL at index ${i}`).toBe(false);
-  }
-});
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// §3  fontBuilder / indicesOf / isWhitespace
-// ═══════════════════════════════════════════════════════════════════════════════
-
-test("fontBuilder: never throws on any SpanProps combination", () => {
-  const weights = [undefined, "bold", "normal", "lighter", 100, 400, 600, 900];
-  const styles = [undefined, "italic", "normal", "oblique"];
-  const sizes = [undefined, 0, 8, 12, 16, 24, 72, 999];
-  const fonts = [undefined, [], ["Arial"], ["Arial", "sans-serif"]];
-
-  for (const weight of weights) {
-    for (const style of styles) {
-      for (const size of sizes.slice(0, 3)) {
-        for (const font of fonts.slice(0, 2)) {
-          const props: SpanProps = { weight, style, size, font } as SpanProps;
-          expect(() => fontBuilder(props)).not.toThrow();
-          expect(typeof fontBuilder(props)).toBe("string");
-        }
-      }
-    }
-  }
-});
-
-test("fontBuilder: output contains '{size}px' when size is set", () => {
-  for (const size of [8, 12, 14, 16, 24, 48]) {
-    const result = fontBuilder({ size, font: ["Arial"] });
-    expect(result).toContain(`${size}px`);
-  }
-});
-
-test("fontBuilder: same props produce same output (deterministic)", () => {
-  const sizes = [10, 12, 14, 16];
-  for (const size of sizes) {
-    const props: SpanProps = { size, weight: "bold", font: ["Arial"] };
-    expect(fontBuilder(props)).toBe(fontBuilder(props));
-  }
-});
-
-test("fontBuilder: empty props returns a string (not throws)", () => {
-  expect(() => fontBuilder({})).not.toThrow();
-  expect(typeof fontBuilder({})).toBe("string");
-});
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// §4  CSS gradients
+// §2  CSS gradients
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("gradients: random linear gradients cover the whole box", async () => {
@@ -301,7 +168,7 @@ test("gradients: malformed input rejects instead of crashing", async () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §5  Corner radii
+// §3  Corner radii
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("radii: any values keep the middle filled and stay in the box", async () => {
@@ -322,7 +189,7 @@ test("radii: any values keep the middle filled and stay in the box", async () =>
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §6  Layout rendering — Column / Row / Grid / Text / transforms
+// §4  Layout rendering — Column / Row / Grid / Text / transforms
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("rendering: empty Column does not crash", async () => {
@@ -622,7 +489,7 @@ test("rendering: many random Text nodes do not crash and produce finite layout",
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §7  YOLO dataset invariants
+// §5  YOLO dataset invariants
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("YOLO: cx/cy/w/h always in [0,1] across all granularities", async () => {
@@ -775,7 +642,7 @@ test("YOLO: random scenes never crash, all bbox invariants hold", async () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// §8  COCO dataset invariants
+// §6  COCO dataset invariants
 // ═══════════════════════════════════════════════════════════════════════════════
 
 test("COCO: category IDs are 1-based and match annotation category_id", async () => {

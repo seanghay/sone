@@ -11,7 +11,7 @@ const root = Column(
       .color("red")
       .font("Moul"),
   )
-    .font("Khmer")
+    .font("sans-serif")
     .color("brown")
     .size(44)
     .align("center")
@@ -26,9 +26,9 @@ const root = Column(
       "\nសម្តេចតេជោ បានសរសេរលើបណ្តាញសង្គម នៅមុននេះ ដែលមានខ្លឹមយ៉ាងដូច្នេះថា ៖ យើងគ្មានពេលអប់រំមន្ត្រីដែលគ្មានវិន័យ ក្នុងពេលដែលកិច្ចការជាតិកំពុងទាមទារយើងដោះស្រាយនោះឡើយ។",
     )
       .color("red")
-      .font("Khmer"),
+      .font("sans-serif"),
   )
-    .font("Hanuman")
+    .font("sans-serif")
     .size(44)
     .maxWidth(1000)
     .padding(44)

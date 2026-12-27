@@ -35,14 +35,14 @@ const root = Column(
       .color("blue"),
   )
     .size(69)
-    .font("Hanuman")
+    .font("sans-serif")
     .color("black"),
   //
   Text("Dynamic Generation by Sone.js")
     .marginTop(100)
     .size(56)
     .color("white")
-    .font("Kantumruy Pro")
+    .font("sans-serif")
     .bg("black")
     .weight(500)
     .padding(8, 30)

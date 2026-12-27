@@ -49,6 +49,9 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 ### Changed
 
 - **Breaking:** system fonts are never used and none are bundled. Rendering text before calling `Font.load()` throws an error.
+- **Breaking:** text in a font that is not loaded is an error that names the font. It used to be a warning, with the text drawn in another font. `sans-serif`, `monospace` and the other generic names still mean the first font loaded.
+- **Breaking:** a photo with only a width or only a height keeps the shape of its image, also with sizes such as `"100%"`. It used to be as high or as wide as the image itself. Leave out `.preserveAspectRatio()`, which is an error now, and set both sides to stretch a photo.
+- **Breaking:** `sone/shiki` needs `npm install shiki`, version 3 or 4. It used to be installed for everyone, which took 21 MB.
 - **Breaking:** `.canvas()` and `.pages()` return a `SoneCanvas` instead of a `skia-canvas` one.
 - **Breaking:** everything has one name. The others throw an error that says what to use:
 
@@ -105,7 +108,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 ### Removed
 
 - **Breaking:** hyphenation, including `.hyphenate()`.
-- **Breaking:** internal functions that were exported by accident, such as `compile`, `calculateLayout`, `renderer` and `findFonts`.
+- **Breaking:** internal functions that were exported by accident, such as `compile`, `calculateLayout`, `renderer`, `findFonts`, `fontBuilder` and `defaultLineBreakerIterator`.
 
 ### Fixed
 

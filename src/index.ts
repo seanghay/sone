@@ -22,7 +22,6 @@ export type {
 export { SoneCanvas } from "./canvas/canvas.ts";
 export { SoneImage } from "./canvas/image.ts";
 export { SonePath } from "./canvas/path.ts";
-export { fontBuilder } from "./css/font.ts";
 export type { PageSize, PaperName } from "./css/page.ts";
 export type { CssShadowProperties } from "./css/shadow.ts";
 export type { Length, LengthPercentage, LengthUnit } from "./css/units.ts";
@@ -50,4 +49,3 @@ export type {
 } from "./render/render.ts";
 export type { Sone, SoneFonts, SoneOutputs } from "./sone.ts";
 export { createSone, Font, sone } from "./sone.ts";
-export * from "./tools/linebreak.ts";

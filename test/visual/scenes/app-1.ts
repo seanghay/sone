@@ -15,7 +15,7 @@ function Button(text: string) {
       .color("black")
       .align("center")
       .weight("bold")
-      .font("Inter Khmer"),
+      .font("sans-serif"),
   )
     .bg("orange")
     .margin(44)
@@ -27,14 +27,13 @@ function Button(text: string) {
 
 function Selector(icon: string, text: string, check?: boolean) {
   return Row(
-    Photo(icon).preserveAspectRatio().width(64),
-    Text(text).font("Inter Khmer").size(40).weight(500).flex(1),
+    Photo(icon).width(64),
+    Text(text).font("sans-serif").size(40).weight(500).flex(1),
     Photo(
       check
         ? "./test/fixtures/images/check-orange.svg"
         : "./test/fixtures/images/check.svg",
     )
-      .preserveAspectRatio()
       .width(44)
       .fill("blue"),
   )
@@ -77,7 +76,7 @@ const root = Column(
   )
     .size(40)
     .align("center")
-    .font("Inter Khmer"),
+    .font("sans-serif"),
 
   Column(
     Selector("./test/fixtures/images/cambodia.svg", "ភាសាខ្មែរ"),

@@ -96,7 +96,7 @@ describe("engine", () => {
       // has fonts for them, so a fallback would embed a second font.
       const pdf = Buffer.from(
         await sone(
-          Text("Latin 漢字 ខ្មែរ العربية 😀").font("Arial", "Geist"),
+          Text("Latin 漢字 ខ្មែរ العربية 😀").font("sans-serif", "Geist"),
         ).pdf(),
       ).toString("latin1");
       const names = [...pdf.matchAll(/\/FontName\s*\/(\S+)/g)].map((m) => m[1]);

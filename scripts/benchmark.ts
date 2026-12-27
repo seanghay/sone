@@ -102,7 +102,7 @@ function richText() {
     )
       .size(15)
       .lineHeight(1.6)
-      .font("Inter")
+      .font("sans-serif")
       .align("justify")
       .maxWidth(700),
     Text(body.repeat(2))

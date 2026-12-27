@@ -43,7 +43,7 @@ const CHARACTER: usize = 0;
 const WORD: usize = 1;
 
 /// Punctuation and small kana that must not start a line, and what must not end
-/// one. `src/tools/linebreak.ts` has the same.
+/// one.
 const NOT_FIRST: &str = "\
     ។៕)]?!»៖$រៗ%,;:、。，．・：；？！゛゜ヽヾゝゞ々〻ー）］｝｠〕〉》」』】〙〗〟〜～゠‼⁇⁈⁉％‰℃\
     ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";

@@ -94,11 +94,11 @@ describe("fonts", () => {
     await Font.unload("TwoFace");
   });
 
-  test("generic and unknown families mean the first registered one", async () => {
+  test("generic families mean the first registered one", async () => {
     const draw = (family: string) =>
       sone(Text("Family").font(family).size(20)).raw();
     const first = Buffer.from(await draw("GoogleSans"));
-    for (const family of ["sans-serif", "monospace", "NoSuchFont"]) {
+    for (const family of ["sans-serif", "monospace", "system-ui"]) {
       expect(first.equals(Buffer.from(await draw(family))), family).toBe(true);
     }
   });

@@ -31,6 +31,9 @@ test("old names say what to use instead", () => {
     expect(() => call(node, "textDir", "rtl")).toThrow(".direction()");
   }
   expect(() => call(Table(), "spacing", 8)).toThrow(".cellSpacing()");
+  expect(() => call(Photo("a.png"), "preserveAspectRatio")).toThrow(
+    "leave out .preserveAspectRatio()",
+  );
 });
 
 test("names that still mean something keep working", () => {
@@ -82,6 +85,11 @@ test("old functions say where they went", () => {
   ]) {
     expect(() => call(sone, name, Column())).toThrow(use);
   }
+});
+
+test("internal helpers are gone", () => {
+  expect(sone).not.toHaveProperty("fontBuilder");
+  expect(sone).not.toHaveProperty("defaultLineBreakerIterator");
 });
 
 test("jpg takes its quality as the other formats do", async () => {

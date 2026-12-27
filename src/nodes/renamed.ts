@@ -32,4 +32,12 @@ export const RENAMED_IN_TEXT = renamed({
   wrap: '.textWrap("wrap"), or .textWrap("nowrap") for .wrap(false)',
 });
 
+export const REMOVED_FROM_PHOTOS: Record<string, () => never> = {
+  preserveAspectRatio() {
+    throw new Error(
+      "Photos keep their shape in Sone 2, so leave out .preserveAspectRatio(). To stretch one, set both its width and height.",
+    );
+  },
+};
+
 export const RENAMED_IN_TABLES = renamed({ spacing: ".cellSpacing()" });

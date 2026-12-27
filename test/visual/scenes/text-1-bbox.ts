@@ -25,10 +25,10 @@ const root = Column(
       .strokeWidth(8),
     " កុំសៀមដាក់ខ្ញុំ",
     " ",
-    Span("កុំសៀមដាក់ខ្ញុំ").font("Noto Serif Khmer").color("burlywood").underline(),
+    Span("កុំសៀមដាក់ខ្ញុំ").font("sans-serif").color("burlywood").underline(),
   )
     .size(100)
-    .font("Noto Serif Khmer")
+    .font("sans-serif")
     .bg("white")
     .color("black")
     .alignSelf("center"),
@@ -41,7 +41,7 @@ const root = Column(
       "-8px 8px 0px black",
     )
     .weight("bold")
-    .font("Inter Khmer")
+    .font("sans-serif")
     .bg("seagreen")
     .color("beige")
     .alignSelf("flex-end")
@@ -60,7 +60,7 @@ const root = Column(
       .size(32)
       .tag("block")
       .weight(500)
-      .font("Inter Khmer")
+      .font("sans-serif")
       .maxWidth(700)
       .bg("saddlebrown")
       .bg(
@@ -85,7 +85,7 @@ const root = Column(
     )
       .size(32)
       .weight(500)
-      .font("Inter Khmer")
+      .font("sans-serif")
       .maxWidth(600)
       .bg("black")
       .bg(Photo(imageUrl).scaleType("fill").opacity(0.4).scale(1))
@@ -121,7 +121,7 @@ const root = Column(
       .padding(20),
   )
     .size(90)
-    .font("Noto Serif Khmer")
+    .font("sans-serif")
     .color("red")
     .weight(500),
   Text(
@@ -143,7 +143,7 @@ const root = Column(
     Span("២០២៥").font("Moul").weight(600).color("red").underline(),
     "។",
   )
-    .font("Noto Serif Khmer")
+    .font("sans-serif")
     .size(36)
     .alignSelf("center")
     .borderColor("rgba(0,0,0,.2)")
