@@ -1,7 +1,6 @@
 ---
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
-import Navigation from "../components/Navigation.astro";
 import { copyIcon, fileIcon } from "../lib/icons.ts";
 import { type Heading, type PageId, pages } from "../lib/site.ts";
 import Base from "./Base.astro";
@@ -17,7 +16,6 @@ const page = pages.find(({ id }) => id === current)!;
 
 <Base title={page.title} description={page.description} markdown={markdown}>
   <Header current={current} headings={headings} />
-  <Navigation class="sidebar" current={current} headings={headings} />
   <main id="top" class="layout">
     <header class="title">
       <h1>{page.title}</h1>
@@ -30,6 +28,6 @@ const page = pages.find(({ id }) => id === current)!;
       )}
     </header>
     <article class:list={["prose", `prose-${current}`]}><slot /></article>
-    <Footer />
+    <Footer current={current} />
   </main>
 </Base>

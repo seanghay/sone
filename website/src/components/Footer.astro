@@ -1,14 +1,22 @@
 ---
-import { pageHref, pages, repositoryUrl } from "../lib/site.ts";
+import { type PageId, pageHref, pages, repositoryUrl } from "../lib/site.ts";
+
+interface Props {
+  current: PageId;
+}
+const index = pages.findIndex(({ id }) => id === Astro.props.current);
+const previous = pages[index - 1];
+const next = pages[index + 1];
 ---
 
+<nav class="steps" aria-label="Previous and next page">
+  {previous && <a href={pageHref(previous.id)} rel="prev"><small>Previous</small>{previous.title}</a>}
+  {next && <a href={pageHref(next.id)} rel="next"><small>Next</small>{next.title}</a>}
+</nav>
 <footer class="footer">
-  <nav aria-label="Pages">
-    {pages.map(({ id, title }) => <a href={pageHref(id)}>{title}</a>)}
-    <a href="/playground">Playground</a>
-  </nav>
   <p>
-    Sone is <a href={repositoryUrl}>open source</a> under the Apache 2.0 license, by <a href="https://github.com/seanghay">Seanghay Yath</a>.
+    <a href={repositoryUrl}>Open source</a> under the Apache 2.0 license, by <a href="https://github.com/seanghay">Seanghay Yath</a>.
     This website is modelled on that of <a href="https://pele.run">Pele</a>.
   </p>
+  <p><a href={`${repositoryUrl}/blob/main/CHANGELOG.md`}>Changelog</a> · <a href="https://www.npmjs.com/package/sone">npm</a></p>
 </footer>

@@ -7,16 +7,19 @@ export const packageName = "sone@next";
 export const pages = [
   {
     id: "introduction",
+    group: "start",
     title: "Introduction",
     description: siteDescription,
   },
   {
     id: "examples",
+    group: "start",
     title: "Examples",
     description: "What Sone can draw, and the code of each picture.",
   },
   {
     id: "fonts",
+    group: "guides",
     title: "Fonts",
     description:
       "Load fonts, mix languages, and find letters that are missing.",
@@ -24,6 +27,7 @@ export const pages = [
   },
   {
     id: "pages",
+    group: "guides",
     title: "Pages and PDF",
     description:
       "Page sizes, headers and footers, page breaks, links and bookmarks.",
@@ -31,6 +35,7 @@ export const pages = [
   },
   {
     id: "tables",
+    group: "guides",
     title: "Tables",
     description:
       "Column widths, lines, cells over several columns, and long tables.",
@@ -38,18 +43,21 @@ export const pages = [
   },
   {
     id: "browsers",
+    group: "guides",
     title: "Browsers and edge",
     description: "WebAssembly, bundlers, Next.js and Cloudflare Workers.",
     source: "docs/browsers.md",
   },
   {
     id: "api",
+    group: "reference",
     title: "API",
     description: "Every function, method and option.",
     source: "docs/api.md",
   },
   {
     id: "migration",
+    group: "reference",
     title: "From 1.4 to 2.0",
     description:
       "What to change in your code, and what looks different without an error.",

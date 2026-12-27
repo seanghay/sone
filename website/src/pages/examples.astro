@@ -2,9 +2,9 @@
 import ExampleCard from "../components/ExampleCard.astro";
 import Docs from "../layouts/Docs.astro";
 import { documents, groups } from "../lib/examples.ts";
+import { getImage } from "../lib/images.ts";
 import { repositoryUrl } from "../lib/site.ts";
 
-const images = import.meta.glob<{ default: ImageMetadata }>("../../../examples/output/*.{png,jpg}", { eager: true });
 const headings = [
   { depth: 2, slug: "documents", text: "Documents" },
   ...groups.flatMap(({ slug, title, examples }) => [
@@ -19,7 +19,7 @@ const headings = [
   <p>Whole documents to start from, with the code on GitHub.</p>
   <div class="documents">
     {documents.map(({ file, image, title, text }) => {
-      const { src, width, height } = images[`../../../examples/output/${image}`].default;
+      const { src, width, height } = getImage(image);
       return (
         <a href={`${repositoryUrl}/blob/main/examples/${file}.js`}>
           <span class="document-image"><img src={src} width={width} height={height} alt="" /></span>

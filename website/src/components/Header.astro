@@ -1,6 +1,8 @@
 ---
-import { closeIcon, menuIcon, playIcon } from "../lib/icons.ts";
-import type { Heading, PageId } from "../lib/site.ts";
+/** The name, tools and pages: a column beside the text, or a bar on phones. */
+import { version } from "../../../package.json";
+import { closeIcon, githubIcon, menuIcon, playIcon } from "../lib/icons.ts";
+import { type Heading, type PageId, repositoryUrl } from "../lib/site.ts";
 import Navigation from "./Navigation.astro";
 import Search from "./Search.astro";
 
@@ -9,16 +11,24 @@ interface Props {
   headings?: Heading[];
 }
 const { current, headings } = Astro.props;
+const label = version.replace(/^(\d+\.\d+)\.\d+(?:-([a-z]+).*)?$/, "$1 $2").trim();
 ---
 
-<header class="header">
-  <a class="wordmark" href="/" aria-label="Sone home">Sone</a>
-  <Search />
-  <a class="header-link header-playground" href="/playground"><Fragment set:html={playIcon} /><span>Playground</span></a>
-  <button type="button" class="menu-button" popovertarget="menu" aria-label="Menu"><Fragment set:html={menuIcon} /></button>
-</header>
+<div class="side">
+  <header class="header">
+    <p class="name"><a class="wordmark" href="/" aria-label="Sone home">Sone</a> <span>{label}</span></p>
+    <Search />
+    <a class="tool" href="/playground"><Fragment set:html={playIcon} /><span>Playground</span></a>
+    <a class="tool" href={repositoryUrl}><Fragment set:html={githubIcon} /><span>GitHub</span></a>
+    <button type="button" class="menu-button" popovertarget="menu" aria-label="Menu"><Fragment set:html={menuIcon} /></button>
+  </header>
+  <Navigation class="sidebar" current={current} headings={headings} />
+</div>
 <div id="menu" class="menu" popover>
   <button type="button" class="menu-button" popovertarget="menu" popovertargetaction="hide" aria-label="Close menu"><Fragment set:html={closeIcon} /></button>
-  <a class="menu-playground" href="/playground">Playground</a>
   <Navigation class="menu-navigation" current={current} headings={headings} />
+  <div class="menu-tools">
+    <a class="tool" href="/playground"><Fragment set:html={playIcon} /><span>Playground</span></a>
+    <a class="tool" href={repositoryUrl}><Fragment set:html={githubIcon} /><span>GitHub</span></a>
+  </div>
 </div>

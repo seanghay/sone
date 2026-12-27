@@ -3,9 +3,10 @@ import Code from "../components/Code.astro";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import Live from "../components/Live.astro";
-import Navigation from "../components/Navigation.astro";
 import SkiaLogo from "../components/SkiaLogo.astro";
 import Base from "../layouts/Base.astro";
+import { documents } from "../lib/examples.ts";
+import { getImage } from "../lib/images.ts";
 import { packageName, pages, repositoryUrl } from "../lib/site.ts";
 
 const headings = [
@@ -30,7 +31,6 @@ await writeFile("card.pdf", await sone(card).pdf());`;
 
 <Base>
   <Header current="introduction" headings={headings} />
-  <Navigation class="sidebar" current="introduction" headings={headings} />
   <main id="top" class="layout home">
     <img class="home-logo" src="/sone.svg" alt="" width="303" height="353" />
     <h1 class="lede">
@@ -41,9 +41,14 @@ await writeFile("card.pdf", await sone(card).pdf());`;
     <section>
       <h2 id="how-it-works">How it works</h2>
       <p>Describe what you want to see, and Sone works out where everything goes. Try editing the code.</p>
-      <Live name="weather" alt="A yellow card with the weather in Phnom Penh, in English and Khmer" />
-      <p>Set a paper size, and a long text becomes a document with pages. The same code draws images and PDFs.</p>
-      <Live name="story" alt="Two pages of a text, with page numbers" />
+      <Live name="weather" alt="A yellow card that says Kampot, in English and Khmer, and 31 degrees" />
+      <p>Set a paper size, and it becomes a document with pages, headers and page numbers. These are all drawn by Sone:</p>
+      <div class="shelf">
+        {documents.map(({ file, image, title }) => {
+          const { src, width, height } = getImage(image);
+          return <a href={`${repositoryUrl}/blob/main/examples/${file}.js`} aria-label={`${title}, code on GitHub`}><img src={src} width={width} height={height} alt="" /></a>;
+        })}
+      </div>
     </section>
 
     <section>
@@ -95,7 +100,7 @@ await writeFile("card.pdf", await sone(card).pdf());`;
         <a href="/playground"><h3>Playground</h3><p>Write code and see what Sone draws.</p></a>
       </nav>
     </section>
-    <Footer />
+    <Footer current="introduction" />
   </main>
 </Base>
 

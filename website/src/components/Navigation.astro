@@ -7,15 +7,31 @@ interface Props {
   headings?: Heading[];
 }
 const { class: name, current, headings = [] } = Astro.props;
+
+/** Each section with those inside it, which only show while it is read. */
+const sections: { heading: Heading; inside: Heading[] }[] = [];
+for (const heading of headings) {
+  if (heading.depth > 2) sections.at(-1)?.inside.push(heading);
+  else sections.push({ heading, inside: [] });
+}
 ---
 
 <nav class:list={["navigation", name]} aria-label="Documentation">
-  {pages.map(({ id, title }) => (
+  {pages.map(({ id, title, group }, i) => (
     <>
-      <a href={id === current ? "#top" : pageHref(id)} aria-current={id === current ? "page" : undefined}>{title}</a>
-      {id === current && headings.length > 0 && (
+      <a
+        class:list={[i > 0 && pages[i - 1].group !== group && "new-group"]}
+        href={id === current ? "#top" : pageHref(id)}
+        aria-current={id === current ? "page" : undefined}
+      >{title}</a>
+      {id === current && sections.length > 0 && (
         <div class="outline">
-          {headings.map(({ slug, text, depth }) => <a href={`#${slug}`} data-depth={depth}>{text}</a>)}
+          {sections.map(({ heading, inside }) => (
+            <div>
+              <a href={`#${heading.slug}`}>{heading.text}</a>
+              {inside.length > 0 && <div class="inside">{inside.map(({ slug, text }) => <a href={`#${slug}`}>{text}</a>)}</div>}
+            </div>
+          ))}
         </div>
       )}
     </>

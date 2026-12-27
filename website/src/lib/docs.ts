@@ -22,20 +22,12 @@ export const getDoc = (id: PageId) => {
   return doc;
 };
 
-/** Sections for the sidebar. The reference has too many types to list them all. */
-export function outline(id: PageId) {
-  let section = "";
-  return getDoc(id)
+/** Sections for the sidebar, without the parameters of functions. */
+export const outline = (id: PageId) =>
+  getDoc(id)
     .module.getHeadings()
-    .flatMap((heading) => {
-      if (heading.depth === 2) section = heading.text;
-      if (heading.depth > 3) return [];
-      if (
-        heading.depth === 3 &&
-        id === "api" &&
-        /^(Metadata|Types)$/.test(section)
-      )
-        return [];
-      return [{ ...heading, text: heading.text.replace(/\(.*$/, "") }];
-    });
-}
+    .filter(({ depth }) => depth === 2 || depth === 3)
+    .map((heading) => ({
+      ...heading,
+      text: heading.text.replace(/\(.*$/, ""),
+    }));
