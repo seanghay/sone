@@ -19,8 +19,8 @@
   --syn-function: light-dark(#1f5c99, #8cb8e6);
   --syn-key: light-dark(#1a1916, #dcd9ce);
   --syn-punctuation: light-dark(#65625a, #969286);
-  --sans: "Google Sans Variable", "Noto Sans Khmer Variable", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Khmer Variable", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Inter Variable", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius: 12px;
   --side: 190px;
   --column: 680px;
@@ -92,7 +92,7 @@ kbd { font: 12px/1 var(--sans); color: var(--muted); }
   margin: 0 auto; padding: 56px 0 40px;
 }
 .title { margin-bottom: 40px; }
-.title h1 { font-size: clamp(2rem, 4vw, 2.5rem); line-height: 1.1; letter-spacing: -0.03em; }
+.title h1 { font-size: clamp(2rem, 4vw, 2.5rem); line-height: 1.1; letter-spacing: -0.02em; }
 .title p { margin-top: 12px; color: var(--muted); font-size: 18px; line-height: 1.5; text-wrap: pretty; }
 .title-actions { display: flex; gap: 18px; margin-top: 18px; }
 .action {
@@ -103,7 +103,7 @@ kbd { font: 12px/1 var(--sans); color: var(--muted); }
 .action[aria-disabled] { opacity: 0.5; pointer-events: none; }
 
 .prose > * + *, .home section > * + * { margin-top: 18px; }
-.prose h2, .home h2 { font-size: 1.375rem; letter-spacing: -0.02em; }
+.prose h2, .home h2 { font-size: 1.375rem; letter-spacing: -0.012em; }
 .prose > * + h2 { margin-top: 56px; }
 .prose > * + h3 { margin-top: 36px; }
 .prose > * + h4 { margin-top: 28px; }
@@ -139,7 +139,7 @@ pre code { font-size: inherit; }
 
 /* Home */
 .home-logo { display: block; width: 58px; margin-bottom: 28px; }
-.lede { font-size: clamp(1.5rem, 3.4vw, 1.875rem); font-weight: 500; line-height: 1.32; letter-spacing: -0.022em; text-wrap: pretty; }
+.lede { font-size: clamp(1.5rem, 3.4vw, 1.875rem); font-weight: 500; line-height: 1.32; letter-spacing: -0.012em; text-wrap: pretty; }
 .powered { margin-top: 18px; color: var(--muted); }
 .powered a { color: var(--ink); text-decoration: none; }
 /* Its letters stand on the line of the text. */
