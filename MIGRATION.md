@@ -112,7 +112,7 @@ The type `SoneMetadata` describes all of it. `toYoloDataset()` and `toCocoDatase
 
 1.4 needed a renderer that you wrote. In 2.0 the same `sone()` and `Font` work in a browser, with every format, on WebAssembly. If your bundler does not find `sone.wasm`, say where it is before the first render:
 
-```javascript
+```js
 import { configureSkia } from "sone";
 
 configureSkia({ wasmFile: "https://example.com/sone.wasm" });

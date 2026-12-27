@@ -45,6 +45,16 @@ export interface TableRowNode extends TableRowPropsBuilder<TableRowNode> {
   children: Array<TextDefaultNode | TableCellNode | null | undefined>;
 }
 
+/**
+ * Creates a table. Columns are as wide as their widest cell, unless cells have a
+ * width.
+ * @param children - rows
+ * @example
+ * Table(
+ *   TableRow(TableCell(Text("Item")), TableCell(Text("Price"))),
+ *   TableRow(TableCell(Text("Tea")), TableCell(Text("$2"))),
+ * ).cellSpacing(12, 6).borderWidth(1).borderColor("silver")
+ */
 export function Table(...children: TableRowNode[]): TableNode {
   const props: TableProps = {};
   return {
@@ -60,6 +70,11 @@ export function Table(...children: TableRowNode[]): TableNode {
   };
 }
 
+/**
+ * Creates a row of a table. Pages break between rows, not through them.
+ * @param children - cells, or a `TextDefault` with cells
+ * @example TableRow(TableCell(Text("Tea")), TableCell(Text("$2"))).bg("ivory")
+ */
 export function TableRow(
   ...children: Array<TextDefaultNode | TableCellNode | null | undefined>
 ): TableRowNode {
@@ -99,6 +114,11 @@ export interface TableCellNode extends TableCellPropsBuilder<TableCellNode> {
   children: SoneNode[];
 }
 
+/**
+ * Creates a cell of a table.
+ * @param children - content nodes
+ * @example TableCell(Text("Total").weight("bold")).colspan(2).padding(8)
+ */
 export function TableCell(...children: SoneNode[]): TableCellNode {
   const props: TableCellProps = {};
 

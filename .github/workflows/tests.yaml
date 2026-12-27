@@ -28,6 +28,7 @@ jobs:
       - run: npm install -g npm@11
       - run: npm ci
       - run: npm run lint
+      - run: npm run docs -- --check
 
   # Skia is compiled from source where there is no prebuilt binary with the
   # features Sone uses. The cache makes that a one-time cost.
@@ -188,6 +189,7 @@ jobs:
           done
           node -e "const { sone, Column } = require('sone'); sone(Column().size(9, 9)).png()"
         shell: bash
+      - run: npm run test:docs
 
   runtimes:
     name: Chrome and Workers

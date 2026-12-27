@@ -67,10 +67,12 @@
     "test:wasm": "node scripts/test-wasm.mjs",
     "test:visual": "tsx scripts/visual.ts",
     "test:runtimes": "node scripts/test-runtimes.mjs",
+    "test:docs": "node scripts/test-docs.mjs",
     "test:dev": "vitest",
     "lint": "biome ci && tsc --noEmit",
     "bench": "tsx scripts/benchmark.ts",
     "format": "biome check --write && cargo fmt",
+    "docs": "node scripts/api.mjs",
     "prepublishOnly": "node scripts/release.mjs check",
     "prepack": "npm run build"
   },

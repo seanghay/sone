@@ -187,6 +187,12 @@ async function shikiTokenizer(
 /**
  * Create a Sone-compatible syntax highlighter backed by Shiki.
  * Pre-loads the given themes and languages so that `Code()` is synchronous.
+ * @example
+ * const { Code } = await createSoneHighlighter({
+ *   themes: ["github-dark"],
+ *   langs: ["typescript"],
+ * });
+ * const png = await sone(Code("const a = 1;", { lang: "typescript" })).png();
  */
 export async function createSoneHighlighter(
   options: SoneHighlighterOptions,

@@ -11,7 +11,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 [![Tests](https://github.com/seanghay/sone/actions/workflows/tests.yaml/badge.svg?branch=main)](https://github.com/seanghay/sone/actions/workflows/tests.yaml)
 [![License](https://img.shields.io/npm/l/sone)](LICENSE)
 
-[Documentation](https://sone.seanghay.com) · [API](#api-at-a-glance) · [Changelog](CHANGELOG.md) · [From 1.4 to 2.0](MIGRATION.md)
+[Documentation](docs) · [Examples](examples) · [API](docs/api.md) · [Changelog](CHANGELOG.md) · [From 1.4 to 2.0](MIGRATION.md)
 
 </div>
 
@@ -99,7 +99,7 @@ Text("Total សរុប").font("Inter").weight("bold");
 ```javascript
 Grid(...cards).columns("repeat(auto-fill, minmax(160px, 1fr))").gap(16);
 
-Grid(menu.gridArea("menu"), article.gridArea("main"))
+Grid(sidebar.gridArea("menu"), main.gridArea("main"))
   .areas("menu main")
   .columns("200px 1fr");
 ```
@@ -168,7 +168,7 @@ for (const [lines] of text.paragraphs) {
 }
 ```
 
-New documentation for 2.0 is being written. Until it is ready, the [old reference](https://github.com/seanghay/sone/blob/872af8e5/docs/reference.md) covers every method, and [sone.seanghay.com](https://sone.seanghay.com) describes 1.4. The [visual tests](test/visual/scenes) are over 60 small scenes to copy from, with [what they draw](test/visual/expected).
+The [documentation](docs) has guides for fonts, pages and PDF, tables, and browsers, and a [reference](docs/api.md) of every method. The [examples](examples) are whole documents to start from, and the [visual tests](test/visual/scenes) over 60 small scenes, with [what they draw](test/visual/expected). The website, [sone.seanghay.com](https://sone.seanghay.com), still describes 1.4.
 
 <details>
 <summary><strong>More output samples</strong></summary>
@@ -205,7 +205,7 @@ Built for real-world document generation: **invoices, letters, open graph images
 
 **Flexbox for layout.** Powered by [Taffy](https://github.com/DioxusLabs/taffy), a Rust layout engine. If you know CSS flexbox, you already know Sone's layout model.
 
-**Rich text as a first-class citizen.** Mixed-style spans, justification, tab stops, decorations, drop shadows, and per-glyph gradients — all within a single `Text()` node.
+**Rich text as a first-class citizen.** Mixed-style spans, justification, tab stops, decorations, drop shadows, and gradients — all within a single `Text()` node.
 
 **Pages are just layout.** `page` slices the same node tree into pages. Headers, footers, and page breaks are ordinary nodes. No special mode, no different API.
 

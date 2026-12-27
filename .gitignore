@@ -172,5 +172,8 @@ target/
 /prebuilt/*
 !/prebuilt/sone.d.mts
 
+# The images are in the repository, to look at
+/examples/output/*.pdf
+
 # What scripts/visual.ts draws
 /test/visual/actual/

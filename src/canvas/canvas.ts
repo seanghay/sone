@@ -34,6 +34,7 @@ export interface ExportOptions {
 }
 
 export interface PdfOptions extends ExportOptions {
+  /** The name of the document, which viewers show instead of the file name. */
   title?: string;
   author?: string;
   subject?: string;
@@ -42,6 +43,7 @@ export interface PdfOptions extends ExportOptions {
   lang?: string;
   /** Left out unless given, so the same document always gives the same file. */
   created?: Date;
+  /** The same for when it was last changed. */
   modified?: Date;
   /**
    * Say what is a heading, paragraph, list, table or image, for screen readers.

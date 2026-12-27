@@ -9,7 +9,7 @@
     "lineEnding": "lf"
   },
   "files": {
-    "includes": ["src/**/*", "test/**/*", "scripts/**/*"]
+    "includes": ["src/**/*", "test/**/*", "scripts/**/*", "examples/*.js"]
   },
   "assist": {
     "actions": {

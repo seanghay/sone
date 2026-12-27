@@ -70,6 +70,7 @@ function outputs(
     raw: (options?: ExportOptions) => encode("raw", options),
     /** The rendered canvas, for custom export. */
     canvas: () => renderer.render(node, config),
+    /** The canvas, and where every node, line and word is on it. */
     canvasWithMetadata: () => renderer.renderWithMetadata(node, config),
     /** One canvas per page, for `page` or `pageHeight` in the config. */
     pages: () => renderer.renderPages(node, config),

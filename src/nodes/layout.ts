@@ -14,7 +14,8 @@ import { REMOVED_ANYWHERE, RENAMED_ANYWHERE } from "./renamed.ts";
 export type NonUndefined<T> = T extends undefined ? never : T;
 
 /**
- * Color values - predefined color names or CSS color strings
+ * A color as in CSS: a name, a hex number, `rgb()`, `oklch()` and all others.
+ * Backgrounds, fills and texts also take a gradient.
  */
 export type ColorValue = keyof typeof colors | "transparent" | (string & {});
 

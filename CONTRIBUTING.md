@@ -29,9 +29,11 @@ The WebAssembly build also needs [Emscripten](https://emscripten.org) 4.0.23, ex
 | `npm run test:wasm` | Run the same tests on WebAssembly |
 | `npm run test:visual` | Draw the scenes in `test/visual/scenes/` and compare them with `test/visual/expected/` |
 | `npm run test:runtimes` | Check that the package works in Chrome and Cloudflare Workers; needs `npm install --no-save miniflare@4` and `npm run build` |
+| `npm run test:docs` | Run the examples and the code in the documentation; needs `npm run build` |
 | `cargo test --release` | Run the Rust tests |
 | `npm run lint` | Check formatting, lint rules and types |
 | `npm run format` | Format TypeScript and Rust |
+| `npm run docs` | Write `docs/api.md` from the types and comments in `src/` |
 | `npm run bench` | Run the benchmarks |
 
 On macOS, run the Rust tests with `PATH="/usr/bin:$PATH"`, because Skia's build needs Apple's `libtool`.
@@ -42,6 +44,7 @@ On macOS, run the Rust tests with `PATH="/usr/bin:$PATH"`, because Skia's build 
 |---|---|
 | `src/` | The TypeScript package: public API, tree preparation and engine loading |
 | `crates/sone/` | The Rust engine: layout, text, drawing and export |
+| `docs/`, `examples/` | The documentation, and whole documents to start from |
 | `prebuilt/` | Where engine builds are written |
 | `scripts/` | Build, release, benchmark and test runners |
 | `test/` | Tests, in folders that mirror `src/` |
@@ -59,7 +62,7 @@ The engine has two bindings, `node.rs` and `wasm.rs` in `crates/sone/src/binding
 
 - Add a test for each bug fix or new feature.
 - If the output changes on purpose, run `npm run test:visual -- --update` and include the new images. CI fails when a scene no longer looks as expected; it attaches the images that differ.
-- Update `CHANGELOG.md` when users would notice the change.
+- Update `CHANGELOG.md` when users would notice the change, and the guides in `docs/` when they say something else. If you change a type or its comment, run `npm run docs`.
 - Start commit messages with a [conventional](https://www.conventionalcommits.org) prefix such as `feat:` or `fix:`.
 
 Two rules protect users:

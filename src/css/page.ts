@@ -17,6 +17,7 @@ const PAPER = {
   Ledger: [279.4, 431.8],
 } as const;
 
+/** The papers of `@page` in CSS. */
 export type PaperName = keyof typeof PAPER;
 
 /**
