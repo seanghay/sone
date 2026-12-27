@@ -2,6 +2,18 @@
 
 Notable changes to Sone. Versions follow [semantic versioning](https://semver.org). For versions before 2.0, see the [GitHub releases](https://github.com/seanghay/sone/releases).
 
+## Unreleased
+
+### Changed
+
+- Vite, webpack, Next.js and Wrangler find the engine without configuration, in development and in builds. `configureSkia({ wasmFile })` is no longer needed on Cloudflare Workers.
+- Next.js uses the native engine on the server when it bundles Sone, and deploys it. It used the slower WebAssembly before.
+
+### Fixed
+
+- webpack, Rspack and esbuild failed to build for browsers with `node:fs/promises` or `node:module` not found.
+- Edge routes in Next.js could not load the engine.
+
 ## 2.0.0-beta.1 (2026-12-27)
 
 Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canvas` and Yoga. [MIGRATION.md](MIGRATION.md) has the steps from 1.4.

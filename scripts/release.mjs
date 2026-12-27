@@ -54,7 +54,7 @@ if (command === "tag") {
   }
   console.log(sone.version.includes("-") ? "next" : "latest");
 } else if (command === "platform") {
-  // Must match `platformPackage()` in src/engine/native.ts.
+  // Must match `installedAddon()` in src/platform/node.ts.
   const suffix = libc === "glibc" ? "-gnu" : "";
   const name = `sone-${platform}-${arch}${suffix}`;
   if (!PLATFORMS.includes(name)) throw new Error(`Unknown package ${name}`);
@@ -64,6 +64,11 @@ if (command === "tag") {
   for (const license of LICENSES) {
     copyFileSync(join(root, license), join(directory, license));
   }
+  // Bundlers copy a file named like this, but few can import an addon.
+  writeFileSync(
+    join(directory, "index.js"),
+    'export default new URL("./sone.node", import.meta.url);\n',
+  );
   writeFileSync(
     join(directory, "README.md"),
     `# ${name}\n\nThe native engine of [Sone](https://www.npmjs.com/package/sone) for ${platform} ${arch}. npm installs it with \`sone\` where it fits, so there is no need to install it yourself.\n`,
@@ -74,9 +79,10 @@ if (command === "tag") {
     description: `Sone's engine for ${platform} ${arch}`,
     repository: sone.repository,
     license: sone.license,
-    main: "sone.node",
+    type: "module",
+    exports: "./index.js",
     engines: sone.engines,
-    files: ["sone.node", "THIRD_PARTY_LICENSES.txt"],
+    files: ["index.js", "sone.node", "THIRD_PARTY_LICENSES.txt"],
     os: [platform],
     cpu: [arch],
     ...(libc && { libc: [libc] }),

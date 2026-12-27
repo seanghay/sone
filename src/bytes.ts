@@ -1,5 +1,12 @@
-export const isNode =
-  typeof process !== "undefined" && process.versions?.node != null;
+const isNode = typeof process !== "undefined" && process.versions?.node != null;
+
+export async function fetchBytes(src: string | URL): Promise<Uint8Array> {
+  const response = await fetch(src);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${String(src)} (HTTP ${response.status})`);
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
 
 /** Node preserves its historical `Buffer` output; other runtimes get bytes. */
 const NodeBuffer = (

@@ -2,10 +2,11 @@
  * Reads fonts and images, from the file system or with `fetch`.
  */
 
-import { isNode } from "../bytes.ts";
+import { fetchBytes } from "../bytes.ts";
 import { SoneImage } from "../canvas/image.ts";
 import { type FontRegistry, SoneFontError } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
+import { platform } from "../platform/node.ts";
 
 /** A font file: a path, a URL, or its bytes. */
 export type FontData = string | URL | Uint8Array | ArrayBuffer;
@@ -21,36 +22,11 @@ export interface FontFile {
 /** The file of a font family, or all of them. */
 export type FontSource = FontData | FontFile | Array<FontData | FontFile>;
 
-const isHttp = (src: string) => /^https?:\/\//.test(src);
+const isHttp = (src: string) => /^https?:\/\//i.test(src);
 
-async function fetchBytes(src: string | URL): Promise<Uint8Array> {
-  const response = await fetch(src);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch ${String(src)} (HTTP ${response.status})`);
-  }
-  return new Uint8Array(await response.arrayBuffer());
-}
-
-async function readFileBytes(src: string | URL): Promise<Uint8Array> {
-  const { readFile } = await import(/* @vite-ignore */ "node:fs/promises");
-  return new Uint8Array(await readFile(src));
-}
-
-/** Read bytes from a file path (Node) or an `http(s)` URL string. */
-function readBytes(src: string): Promise<Uint8Array> {
-  if (isHttp(src)) return fetchBytes(src);
-  if (isNode) return readFileBytes(src);
-  // In the browser a bare string is a URL relative to the document.
-  return fetchBytes(src);
-}
-
-/** Read bytes from a `URL`, honouring `file:` on Node. */
-function readUrl(url: URL): Promise<Uint8Array> {
-  if (url.protocol === "file:") {
-    if (isNode) return readFileBytes(url);
-    throw new Error("file: URLs are only supported on Node.js");
-  }
-  return fetchBytes(url);
+/** Read bytes from an `http(s)` URL, or what else the platform can read. */
+function readBytes(src: string | URL): Promise<Uint8Array> {
+  return isHttp(String(src)) ? fetchBytes(src) : platform.readFile(src);
 }
 
 const isData = (source: unknown): source is FontData =>
@@ -62,7 +38,7 @@ const isData = (source: unknown): source is FontData =>
 async function readFont(source: FontData): Promise<Uint8Array> {
   if (source instanceof Uint8Array) return source;
   if (source instanceof ArrayBuffer) return new Uint8Array(source);
-  return source instanceof URL ? readUrl(source) : readBytes(source);
+  return readBytes(source);
 }
 
 /** What `FontRegistry.register()` takes after the name. */

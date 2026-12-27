@@ -87,9 +87,9 @@ Choose how the engine loads. Must be called before the first render or
 `Font.load()`; afterwards it throws rather than silently having no effect.
 
 - `wasmFile`: a URL for `sone.wasm`, or a compiled `WebAssembly.Module`. Needed
-  where the file is not served next to the code, such as edge runtimes. It
-  must come from the installed version of Sone. Node.js uses the native addon
-  when there is one, so it does not need this.
+  only if your bundler does not find the file by itself, or to serve it from
+  somewhere else. It must come from the installed version of Sone. Node.js uses
+  the native addon when there is one, so it does not need this.
 - `engine`: `"native"` or `"wasm"` instead of picking automatically, as does
   the `SONE_ENGINE` environment variable.
 

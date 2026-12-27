@@ -70,6 +70,7 @@
     "test:wasm": "node scripts/test-wasm.mjs",
     "test:visual": "tsx scripts/visual.ts",
     "test:runtimes": "node scripts/test-runtimes.mjs",
+    "test:bundlers": "node scripts/test-bundlers.mjs",
     "test:docs": "node scripts/test-docs.mjs",
     "test:dev": "vitest",
     "lint": "biome ci && tsc --noEmit",
@@ -113,8 +114,13 @@
     ]
   },
   "imports": {
+    "#platform": {
+      "workerd": "./dist/platform/workerd.mjs",
+      "edge-light": "./dist/platform/edge-light.mjs",
+      "node": "./dist/platform/node.mjs",
+      "default": "./dist/platform/browser.mjs"
+    },
     "#native": "./prebuilt/sone.node",
-    "#wasm": "./prebuilt/sone.mjs",
-    "#sone.wasm": "./prebuilt/sone.wasm"
+    "#wasm": "./prebuilt/sone.mjs"
   }
 }

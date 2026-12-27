@@ -26,20 +26,19 @@ const decoder = new TextDecoder();
 
 type Input = string | Uint8Array | Float32Array | Uint32Array;
 
-async function readBundledBinary(): Promise<Uint8Array> {
-  const [{ createRequire }, { readFile }] = await Promise.all([
-    import(/* @vite-ignore */ "node:module"),
-    import(/* @vite-ignore */ "node:fs/promises"),
-  ]);
-  return readFile(createRequire(import.meta.url).resolve("#sone.wasm"));
-}
-
-export async function loadWasm(source?: WasmSource): Promise<NativeEngine> {
+export async function loadWasm(
+  source: WasmSource | Uint8Array,
+): Promise<NativeEngine> {
   const { default: create } = await import("#wasm");
   const options: Record<string, unknown> = {};
   // Emscripten would wait forever for a module that fails to start.
   let failed: Promise<never> | undefined;
-  if (source instanceof WebAssembly.Module) {
+  if (typeof source === "string") {
+    options.locateFile = () => source;
+  } else if (ArrayBuffer.isView(source)) {
+    options.wasmBinary = source;
+  } else {
+    // Not `instanceof`: in Next.js's edge runtime it is from another realm.
     failed = new Promise((_, reject) => {
       options.instantiateWasm = (
         imports: WebAssembly.Imports,
@@ -49,10 +48,6 @@ export async function loadWasm(source?: WasmSource): Promise<NativeEngine> {
         return {};
       };
     });
-  } else if (source != null) {
-    options.locateFile = () => source;
-  } else if (typeof process !== "undefined" && process.versions?.node) {
-    options.wasmBinary = await readBundledBinary();
   }
   const created = create(options) as Promise<WasmModule>;
   const module = await (failed ? Promise.race([created, failed]) : created);

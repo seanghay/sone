@@ -29,6 +29,7 @@ The WebAssembly build also needs [Emscripten](https://emscripten.org) 4.0.23, ex
 | `npm run test:wasm` | Run the same tests on WebAssembly |
 | `npm run test:visual` | Draw the scenes in `test/visual/scenes/` and compare them with `test/visual/expected/` |
 | `npm run test:runtimes` | Check that the package works in Chrome and Cloudflare Workers; needs `npm install --no-save miniflare@4` and `npm run build` |
+| `npm run test:bundlers` | Check that apps made with Vite, webpack, Next.js and Wrangler work without configuration; needs both engines and `npm run build` |
 | `npm run test:docs` | Run the examples and the code in the documentation; needs `npm run build` |
 | `cargo test --release` | Run the Rust tests |
 | `npm run lint` | Check formatting, lint rules and types |
