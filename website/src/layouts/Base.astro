@@ -1,0 +1,43 @@
+---
+import "@fontsource-variable/google-sans/wght.css";
+import "@fontsource-variable/google-sans/wght-italic.css";
+import "@fontsource-variable/noto-sans-khmer/wght.css";
+import "@fontsource/moul/khmer-400.css";
+import "../styles/site.css";
+import { siteDescription } from "../lib/site.ts";
+
+interface Props {
+  title?: string;
+  description?: string;
+  markdown?: string;
+}
+const { title, description = siteDescription, markdown } = Astro.props;
+const name = title ? `${title} · Sone` : "Sone · A layout engine for JavaScript";
+const url = new URL(Astro.url.pathname.replace(/(?:\/index)?\.html$/, "") || "/", Astro.site);
+const image = new URL("/social.png", Astro.site);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/sone.svg" />
+    <link rel="canonical" href={url} />
+    {markdown && <link rel="alternate" type="text/markdown" href={markdown} />}
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={name} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={image} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <title>{name}</title>
+  </head>
+  <body><slot /></body>
+</html>
+
+<script>
+  import "../scripts/site.ts";
+</script>

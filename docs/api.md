@@ -1,6 +1,8 @@
 # API reference
 
-Generated from the types in `src` by `node scripts/api.mjs`. Every method returns its node, so calls can be chained. Lengths are pixels, or CSS lengths such as `"10mm"` and `"50%"`.
+<!-- Generated from the types in `src` by `npm run docs`. -->
+
+Every method returns its node, so calls can be chained. Lengths are pixels, or CSS lengths such as `"10mm"` and `"50%"`.
 
 [Rendering](#rendering) · [Nodes](#nodes) · [Methods of every node](#methods-of-every-node) · [Methods of text](#methods-of-text) · [Other entries](#other-entries) · [Metadata](#metadata) · [Types](#types)
 

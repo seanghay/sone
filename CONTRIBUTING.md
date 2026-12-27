@@ -46,6 +46,7 @@ On macOS, run the Rust tests with `PATH="/usr/bin:$PATH"`, because Skia's build 
 | `src/` | The TypeScript package: public API, tree preparation and engine loading |
 | `crates/sone/` | The Rust engine: layout, text, drawing and export |
 | `docs/`, `examples/` | The documentation, and whole documents to start from |
+| `website/` | [sone.seanghay.com](https://sone.seanghay.com), which shows the guides in `docs/`. See its README |
 | `prebuilt/` | Where engine builds are written |
 | `scripts/` | Build, release, benchmark and test runners |
 | `test/` | Tests, in folders that mirror `src/` |

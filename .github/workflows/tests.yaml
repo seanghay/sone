@@ -235,6 +235,27 @@ jobs:
       - run: npm run build
       - run: npm run test:bundlers
 
+  website:
+    name: Website
+    needs: wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm
+          path: prebuilt
+      # See the note in run-tests.
+      - run: npm install -g npm@11
+      - run: npm ci
+      - run: npm run build
+      # Draws every example, and checks that links lead somewhere.
+      - run: npm ci && npm run check && npm run build
+        working-directory: website
+
   visual:
     name: Visual tests
     needs: wasm

@@ -1,0 +1,56 @@
+---
+import Search from "../components/Search.astro";
+import Base from "../layouts/Base.astro";
+import { groups, source } from "../lib/examples.ts";
+import { downloadIcon, linkIcon, playIcon } from "../lib/icons.ts";
+
+const samples = Object.fromEntries(["weather", ...groups.flatMap((group) => group.examples.map(({ name }) => name))].map((name) => [name, source(name)]));
+const formats = { image: "Image", pdf: "PDF", svg: "SVG", metadata: "Metadata" };
+---
+
+<Base title="Playground" description="Write code and see what Sone draws, in your browser.">
+  <div class="playground" id="playground" data-shown="code">
+    <header class="playground-header">
+      <a class="wordmark" href="/" aria-label="Sone home">Sone</a>
+      <h1>Playground</h1>
+      <Search />
+      <button type="button" class="header-link" id="share"><Fragment set:html={linkIcon} /><span>Share</span></button>
+    </header>
+    <div class="tabs playground-panels" role="group" aria-label="Panel">
+      <button type="button" data-panel="code" aria-pressed="true">Code</button>
+      <button type="button" data-panel="output" aria-pressed="false">Output</button>
+    </div>
+    <section class="panel panel-code" aria-label="Code">
+      <header>
+        <select id="sample" aria-label="Example">
+          <option value="" hidden>Your code</option>
+          <option value="weather">Weather</option>
+          {groups.map((group) => <optgroup label={group.title}>{group.examples.map(({ name, title }) => <option value={name}>{title}</option>)}</optgroup>)}
+        </select>
+        <button type="button" class="run" id="run" hidden><Fragment set:html={playIcon} /><span>Run</span></button>
+      </header>
+      <div id="editor"></div>
+      <footer><p id="status" role="status"></p></footer>
+    </section>
+    <section class="panel panel-output" aria-label="Output">
+      <header>
+        <div class="tabs" role="group" aria-label="Format">
+          {Object.entries(formats).map(([name, title], i) => <button type="button" data-format={name} aria-pressed={i === 0}>{title}</button>)}
+        </div>
+        <a class="action" id="download" aria-disabled="true"><Fragment set:html={downloadIcon} /><span>Download</span></a>
+      </header>
+      <div class="view">
+        <div id="view-image" class="view-image"></div>
+        <iframe id="view-pdf" title="PDF" hidden></iframe>
+        <pre id="view-text" hidden></pre>
+      </div>
+      <footer><p id="time"></p></footer>
+    </section>
+    <noscript>The playground needs JavaScript.</noscript>
+    <script is:inline type="application/json" id="samples" set:html={JSON.stringify(samples).replaceAll("<", "\\u003c")} />
+  </div>
+</Base>
+
+<script>
+  import "../scripts/playground.ts";
+</script>

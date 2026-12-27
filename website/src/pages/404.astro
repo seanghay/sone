@@ -1,0 +1,13 @@
+---
+import Header from "../components/Header.astro";
+import Navigation from "../components/Navigation.astro";
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Not found">
+  <Header />
+  <Navigation class="sidebar" />
+  <main class="layout">
+    <header class="title"><h1>This page does not exist</h1><p>It may have been part of the website for 1.4. The <a href="/">introduction</a> is a good place to start.</p></header>
+  </main>
+</Base>

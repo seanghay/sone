@@ -1,0 +1,102 @@
+---
+import Code from "../components/Code.astro";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import Live from "../components/Live.astro";
+import Navigation from "../components/Navigation.astro";
+import Base from "../layouts/Base.astro";
+import { packageName, pages, repositoryUrl } from "../lib/site.ts";
+
+const headings = [
+  { depth: 2, slug: "how-it-works", text: "How it works" },
+  { depth: 2, slug: "install", text: "Sone in your app" },
+  { depth: 2, slug: "why-sone", text: "Why Sone?" },
+  { depth: 2, slug: "new", text: "New in 2.0" },
+  { depth: 2, slug: "explore", text: "Explore" },
+];
+const managers = { npm: "npm install", pnpm: "pnpm add", yarn: "yarn add", bun: "bun add" };
+const usage = `import { writeFile } from "node:fs/promises";
+import { Column, Font, sone, Text } from "sone";
+
+// Sone never uses system fonts, so load at least one.
+await Font.load("Inter", "fonts/Inter.ttf");
+
+const card = Column(Text("Hello").size(44)).padding(24).bg("white");
+
+await writeFile("card.png", await sone(card).png());
+await writeFile("card.pdf", await sone(card).pdf());`;
+---
+
+<Base>
+  <Header current="introduction" headings={headings} />
+  <Navigation class="sidebar" current="introduction" headings={headings} />
+  <main id="top" class="layout home">
+    <img class="home-logo" src="/sone.svg" alt="" width="303" height="353" />
+    <h1 class="lede">
+      Sone is an <a href={repositoryUrl}>open source</a> layout engine for JavaScript. It turns plain functions into <a href="/pages">PDF</a>, PNG, JPG, WebP and SVG, without a browser.
+    </h1>
+
+    <section>
+      <h2 id="how-it-works">How it works</h2>
+      <p>Describe what you want to see, and Sone works out where everything goes. Try editing the code.</p>
+      <Live name="weather" alt="A yellow card with the weather in Phnom Penh, in English and Khmer" />
+      <p>Set a paper size, and a long text becomes a document with pages. The same code draws images and PDFs.</p>
+      <Live name="story" alt="Two pages of a text, with page numbers" />
+    </section>
+
+    <section>
+      <h2 id="install">Sone in your app</h2>
+      <div class="tabs" role="group" aria-label="Package manager" data-tabs>
+        {Object.keys(managers).map((name, i) => <button type="button" aria-pressed={i === 0}>{name}</button>)}
+      </div>
+      <div class="tab-panels">
+        {Object.values(managers).map((command, i) => <div hidden={i > 0}><Code language="shell" code={`${command} ${packageName}`} /></div>)}
+      </div>
+      <p>2.0 is in beta. Without <code>@next</code> you get 1.4. Then load a font and draw something:</p>
+      <Code language="js" code={usage} />
+      <p>In browsers and on edge runtimes, the same code runs on <a href="/browsers">WebAssembly</a>.</p>
+    </section>
+
+    <section>
+      <h2 id="why-sone">Why Sone?</h2>
+      <ul class="reasons">
+        <li><strong>Layout you know.</strong> Flexbox and grid as in CSS, tables, floats and newspaper columns.</li>
+        <li><strong>Text done well.</strong> Mixed styles, balanced lines, right-to-left scripts, and line breaks for Khmer and other languages without spaces.</li>
+        <li><strong>Real PDFs.</strong> Text you can select, links, bookmarks, and tags for screen readers.</li>
+        <li><strong>The same everywhere.</strong> Only fonts that you load are used, so a document looks alike on every computer.</li>
+        <li><strong>No browser to run.</strong> A Rust engine on Skia draws an invoice in about 10 milliseconds.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2 id="new">New in 2.0</h2>
+      <p>A new engine, written in Rust, replaces the one in JavaScript. <a href="/migration">Moving from 1.4</a> takes a few new names.</p>
+      <div class="table" role="region" aria-label="Sone 2.0 and 1.4" tabindex="0">
+        <table>
+          <thead><tr><td></td><th scope="col">2.0</th><th scope="col">1.4</th></tr></thead>
+          <tbody>
+            <tr><td>Invoice as PDF</td><td>12 ms</td><td>26 ms</td></tr>
+            <tr><td>Invoice as PNG</td><td>6 ms</td><td>28 ms</td></tr>
+            <tr><td>Start Node.js and draw a first PDF</td><td>66 ms</td><td>241 ms</td></tr>
+            <tr><td>60 sections of justified text as PDF</td><td>23 ms</td><td>1,380 ms</td></tr>
+            <tr><td>Installed size <small>macOS</small></td><td>23 MB</td><td>67 MB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Median times on an Apple M3 Max with Node.js 24.</p>
+    </section>
+
+    <section>
+      <h2 id="explore">Explore</h2>
+      <nav class="cards" aria-label="Documentation">
+        {pages.slice(1).map(({ id, title, description }) => <a href={`/${id}`}><h3>{title}</h3><p>{description}</p></a>)}
+        <a href="/playground"><h3>Playground</h3><p>Write code and see what Sone draws.</p></a>
+      </nav>
+    </section>
+    <Footer />
+  </main>
+</Base>
+
+<script>
+  import "../scripts/live.ts";
+</script>

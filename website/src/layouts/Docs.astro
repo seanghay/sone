@@ -1,0 +1,35 @@
+---
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import Navigation from "../components/Navigation.astro";
+import { copyIcon, fileIcon } from "../lib/icons.ts";
+import { type Heading, type PageId, pages } from "../lib/site.ts";
+import Base from "./Base.astro";
+
+interface Props {
+  current: PageId;
+  headings: Heading[];
+  markdown?: string;
+}
+const { current, headings, markdown } = Astro.props;
+const page = pages.find(({ id }) => id === current)!;
+---
+
+<Base title={page.title} description={page.description} markdown={markdown}>
+  <Header current={current} headings={headings} />
+  <Navigation class="sidebar" current={current} headings={headings} />
+  <main id="top" class="layout">
+    <header class="title">
+      <h1>{page.title}</h1>
+      <p>{page.description}</p>
+      {markdown && (
+        <div class="title-actions">
+          <button type="button" class="action" data-copy-page={markdown} aria-live="polite"><Fragment set:html={copyIcon} /><span>Copy Markdown</span></button>
+          <a class="action" href={markdown}><Fragment set:html={fileIcon} /><span>View Markdown</span></a>
+        </div>
+      )}
+    </header>
+    <article class:list={["prose", `prose-${current}`]}><slot /></article>
+    <Footer />
+  </main>
+</Base>

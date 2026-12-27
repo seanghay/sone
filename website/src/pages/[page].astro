@@ -1,0 +1,13 @@
+---
+import Docs from "../layouts/Docs.astro";
+import { docs, getDoc, outline } from "../lib/docs.ts";
+import type { PageId } from "../lib/site.ts";
+
+export const getStaticPaths = () => docs.map(({ id }) => ({ params: { page: id } }));
+
+const id = Astro.params.page as PageId;
+const { module } = getDoc(id);
+const Content = module.Content;
+---
+
+<Docs current={id} headings={outline(id)} markdown={`/${id}.md`}><Content /></Docs>

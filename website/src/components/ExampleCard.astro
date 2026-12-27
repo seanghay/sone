@@ -1,0 +1,26 @@
+---
+import { drawExample, type Example, imageHref, source } from "../lib/examples.ts";
+import { highlight } from "../lib/highlight.ts";
+import { copyButton, playIcon } from "../lib/icons.ts";
+
+const { name, title, text } = Astro.props as Example;
+const pages = await drawExample(name);
+const html = text.replace(/`([^`]+)`/g, "<code>$1</code>");
+---
+
+<section class="example" id={name}>
+  <h3>{title}</h3>
+  <p set:html={html} />
+  <div class="example-card">
+    <div class:list={["example-figure", pages.length > 1 && "live-pages"]}>
+      {pages.map(({ width, height }, i) => <img src={imageHref(name, i)} width={width} height={height} loading="lazy" alt={`${title}, drawn by Sone`} />)}
+    </div>
+    <div class="example-source">
+      <details data-code>
+        <summary class="action">Code</summary>
+        <div class="example-code"><Fragment set:html={copyButton} /><pre><code set:html={highlight(source(name), "js")} /></pre></div>
+      </details>
+      <a class="action" href={`/playground#${name}`}><Fragment set:html={playIcon} /><span>Open in Playground</span></a>
+    </div>
+  </div>
+</section>

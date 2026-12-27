@@ -1,0 +1,11 @@
+---
+import { codeFigure } from "../lib/markdown.ts";
+
+interface Props {
+  code: string;
+  language: string;
+}
+const { code, language } = Astro.props;
+---
+
+<Fragment set:html={codeFigure(code, language)} />

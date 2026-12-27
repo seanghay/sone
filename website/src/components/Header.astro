@@ -1,0 +1,24 @@
+---
+import { closeIcon, menuIcon, playIcon } from "../lib/icons.ts";
+import type { Heading, PageId } from "../lib/site.ts";
+import Navigation from "./Navigation.astro";
+import Search from "./Search.astro";
+
+interface Props {
+  current?: PageId;
+  headings?: Heading[];
+}
+const { current, headings } = Astro.props;
+---
+
+<header class="header">
+  <a class="wordmark" href="/" aria-label="Sone home">Sone</a>
+  <Search />
+  <a class="header-link header-playground" href="/playground"><Fragment set:html={playIcon} /><span>Playground</span></a>
+  <button type="button" class="menu-button" popovertarget="menu" aria-label="Menu"><Fragment set:html={menuIcon} /></button>
+</header>
+<div id="menu" class="menu" popover>
+  <button type="button" class="menu-button" popovertarget="menu" popovertargetaction="hide" aria-label="Close menu"><Fragment set:html={closeIcon} /></button>
+  <a class="menu-playground" href="/playground">Playground</a>
+  <Navigation class="menu-navigation" current={current} headings={headings} />
+</div>

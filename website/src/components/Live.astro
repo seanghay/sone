@@ -1,0 +1,32 @@
+---
+/** Code beside what it draws. The code can be edited. */
+import { drawExample, imageHref, source } from "../lib/examples.ts";
+import { highlight } from "../lib/highlight.ts";
+import { copyButton, playIcon } from "../lib/icons.ts";
+
+interface Props {
+  name: string;
+  alt: string;
+}
+const { name, alt } = Astro.props;
+const code = source(name);
+const pages = await drawExample(name);
+---
+
+<div class="live" data-live>
+  <div class="live-code" data-code>
+    <div class="live-label"><span>JavaScript</span><Fragment set:html={copyButton} /></div>
+    <pre><span class="live-text"><code set:html={highlight(code, "js")} /></span></pre>
+    <p class="live-status" role="status"></p>
+  </div>
+  <div class="live-output">
+    <div class="live-label">
+      <span>Sone</span>
+      <a class="action" href={`/playground#${name}`} data-playground><Fragment set:html={playIcon} /><span>Open in Playground</span></a>
+    </div>
+    <div class:list={["live-figure", pages.length > 1 && "live-pages"]} role="img" aria-label={alt}>
+      {pages.map(({ width, height }, i) => <img src={imageHref(name, i)} width={width} height={height} alt="" />)}
+    </div>
+    <p class="live-time"></p>
+  </div>
+</div>

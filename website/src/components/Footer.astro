@@ -1,0 +1,14 @@
+---
+import { pageHref, pages, repositoryUrl } from "../lib/site.ts";
+---
+
+<footer class="footer">
+  <nav aria-label="Pages">
+    {pages.map(({ id, title }) => <a href={pageHref(id)}>{title}</a>)}
+    <a href="/playground">Playground</a>
+  </nav>
+  <p>
+    Sone is <a href={repositoryUrl}>open source</a> under the Apache 2.0 license, by <a href="https://github.com/seanghay">Seanghay Yath</a>.
+    This website is modelled on that of <a href="https://pele.run">Pele</a>.
+  </p>
+</footer>

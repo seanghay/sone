@@ -1,0 +1,15 @@
+---
+import { closeIcon, searchIcon } from "../lib/icons.ts";
+---
+
+<button type="button" class="header-link search-button" aria-haspopup="dialog" data-search-open>
+  <Fragment set:html={searchIcon} /><span>Search</span><kbd>⌘K</kbd>
+</button>
+<dialog class="search" aria-label="Search" data-search>
+  <div class="search-field">
+    <Fragment set:html={searchIcon} />
+    <input type="search" role="combobox" aria-expanded="true" aria-controls="search-results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search the documentation" aria-label="Search the documentation" />
+    <button type="button" aria-label="Close search" data-search-close set:html={closeIcon} />
+  </div>
+  <div id="search-results" class="search-results" role="listbox" aria-label="Results"></div>
+</dialog>

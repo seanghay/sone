@@ -1,0 +1,23 @@
+---
+import { type Heading, type PageId, pageHref, pages } from "../lib/site.ts";
+
+interface Props {
+  class: string;
+  current?: PageId;
+  headings?: Heading[];
+}
+const { class: name, current, headings = [] } = Astro.props;
+---
+
+<nav class:list={["navigation", name]} aria-label="Documentation">
+  {pages.map(({ id, title }) => (
+    <>
+      <a href={id === current ? "#top" : pageHref(id)} aria-current={id === current ? "page" : undefined}>{title}</a>
+      {id === current && headings.length > 0 && (
+        <div class="outline">
+          {headings.map(({ slug, text, depth }) => <a href={`#${slug}`} data-depth={depth}>{text}</a>)}
+        </div>
+      )}
+    </>
+  ))}
+</nav>
