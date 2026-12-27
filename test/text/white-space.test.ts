@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, test } from "vitest";
 import {
   Column,
@@ -12,8 +13,9 @@ import { metadataOf } from "../fixtures/metadata.ts";
 beforeAll(() =>
   Font.load(
     "NotoSansJP",
-    new URL("../fixtures/fonts/NotoSansJP-subset.ttf", import.meta.url)
-      .pathname,
+    fileURLToPath(
+      new URL("../fixtures/fonts/NotoSansJP-subset.ttf", import.meta.url),
+    ),
   ),
 );
 

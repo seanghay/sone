@@ -31,6 +31,7 @@ Lines now end in the same places as in Chrome, and the text properties of CSS th
 - `.textWrap("balance")` could divide a word that fits on a line.
 - Text after `"\u2028"` was not drawn. It ends a line now, and so does `"\r"`.
 - Text next to floats could begin further down than it had to.
+- On Windows, lines could end in the wrong places if the first text of a program was vertical.
 
 ## 2.0.0-beta.3 (2026-12-27)
 

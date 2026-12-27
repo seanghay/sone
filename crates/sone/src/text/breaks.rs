@@ -397,7 +397,6 @@ fn protected(text: &str) -> Vec<bool> {
 
 /// Byte offsets of each boundary after the start, ending with the length.
 fn icu(kind: usize, text: &str, strictness: Strictness) -> Vec<usize> {
-    // Shaping loads ICU's data on Windows, and empty text is never shaped.
     if text.is_empty() {
         return Vec::new();
     }
@@ -418,7 +417,7 @@ fn icu(kind: usize, text: &str, strictness: Strictness) -> Vec<usize> {
         let slot = &iterators[kind].0;
         let mut status = 0;
         if slot.get().is_null() {
-            skia_safe::shaper::icu::init();
+            load();
             let (what, locale) = KINDS[kind];
             // SAFETY: plain ICU calls; the iterator lives as long as the thread.
             let opened = unsafe { ubrk_open(what, locale.as_ptr(), ptr::null(), 0, &mut status) };
@@ -445,6 +444,15 @@ fn icu(kind: usize, text: &str, strictness: Strictness) -> Vec<usize> {
         }
         out
     })
+}
+
+/// Load ICU's data, which is a file of its own on Windows. Skia only does so when
+/// it first needs it, and ICU remembers what it did not find before that.
+fn load() {
+    skia_safe::shaper::icu::init();
+    if cfg!(windows) {
+        drop(skia_safe::Shaper::new_icu_bidi_run_iterator("a", 0));
+    }
 }
 
 /// Without ICU data: break around whitespace, or between any two characters.
@@ -682,7 +690,7 @@ mod tests {
         let icu = |locale: &CStr, text: &str| -> Vec<usize> {
             let units: Vec<u16> = text.encode_utf16().collect();
             let (mut status, mut out) = (0, Vec::new());
-            skia_safe::shaper::icu::init();
+            load();
             // SAFETY: `units` lives longer than the iterator.
             unsafe {
                 let length = units.len() as i32;
