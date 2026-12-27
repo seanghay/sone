@@ -1,9 +1,9 @@
-//! Where a line may break. Word boundaries come from the ICU inside Skia, the
-//! same one Chrome uses, and so do the rules for punctuation between them. The
-//! rules on top keep Khmer, URLs and phone numbers together.
+//! Where a line may break: at the places that Unicode's rules and dictionaries
+//! give, from the ICU inside Skia, with the changes that Chrome makes to them.
+//! The rules on top know more about Khmer, and keep URLs and phone numbers whole.
 use std::{
     cell::Cell,
-    ffi::{c_char, c_void},
+    ffi::{c_char, c_void, CStr},
     ptr,
 };
 
@@ -25,6 +25,60 @@ extern "C" {
     fn ubrk_next(iterator: *mut c_void) -> i32;
     #[cfg_attr(windows, link_name = "ubrk_close_78")]
     fn ubrk_close(iterator: *mut c_void);
+    #[cfg_attr(windows, link_name = "u_getIntPropertyValue_78")]
+    fn u_getIntPropertyValue(char: i32, property: i32) -> i32;
+}
+
+/// Where words can be divided, as with CSS `word-break`.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Words {
+    #[default]
+    Normal,
+    BreakAll,
+    /// Only at spaces and punctuation. Unlike in CSS, that goes for Khmer too.
+    KeepAll,
+}
+
+/// How strict to be about punctuation and small kana, as with CSS `line-break`.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Strictness {
+    #[default]
+    Auto,
+    Loose,
+    Normal,
+    Strict,
+    /// Between any two letters, and at spaces too.
+    Anywhere,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rules {
+    pub words: Words,
+    pub strictness: Strictness,
+    /// Whether lines never end at a soft hyphen.
+    pub unhyphenated: bool,
+    /// Whether spaces are like letters, which lines can end after each of.
+    pub every_space: bool,
+}
+
+impl Rules {
+    /// Tells them apart, in front of a text.
+    pub fn key(self) -> [char; 2] {
+        let flags = self.unhyphenated as u8 * 2 + self.every_space as u8;
+        [
+            char::from(self.words as u8 * 8 + self.strictness as u8 + 1),
+            char::from(flags + 1),
+        ]
+    }
+}
+
+/// Byte offsets in a text, without its start and end.
+#[derive(Default)]
+pub struct Breaks {
+    pub at: Vec<usize>,
+    /// Also those to use in a part that is too long for a line, if there are any
+    /// more.
+    pub finer: Vec<usize>,
 }
 
 /// An open iterator, or null before its first use.
@@ -39,54 +93,304 @@ impl Drop for Iterator {
     }
 }
 
+/// Iterators of ICU by their index: what they look for, and the locale.
+/// With any others, the data in WebAssembly has no rules to open.
+const KINDS: [(i32, &CStr); 3] = [(0, c"en"), (1, c"en"), (2, c"en")];
 const CHARACTER: usize = 0;
 const WORD: usize = 1;
 const LINE: usize = 2;
 
-/// Punctuation and small kana that must not start a line, and what must not end
-/// one.
-const NOT_FIRST: &str = "\
-    ។៕)]?!»៖$រៗ%,;:、。，．・：；？！゛゜ヽヾゝゞ々〻ー）］｝｠〕〉》」』】〙〗〟〜～゠‼⁇⁈⁉％‰℃\
-    ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
-const NOT_LAST: &str = "([«$#@（［｛｟〔〈《「『【〘〖〝￥＄￡＃";
-
-/// More of these for lines from top to bottom, where a line can end after nearly
-/// every letter, and next to letters of [`is_unspaced`].
-const NOT_FIRST_UPRIGHT: &str = "–…‥.'’”}›";
-const NOT_LAST_UPRIGHT: &str = "‘“{‹";
-/// Dashes are not split either.
-const DASHES: &str = "—―─";
-
-/// Letters that are not written in words with spaces between them, but Korean is.
-pub fn is_upright(c: char) -> bool {
-    matches!(c,
-        '\u{2e80}'..='\u{312f}' | '\u{3190}'..='\u{a4cf}' | '\u{f900}'..='\u{faff}'
-        | '\u{fe30}'..='\u{fe4f}' | '\u{ff01}'..='\u{ff9f}' | '\u{1b000}'..='\u{1b16f}'
-        | '\u{20000}'..='\u{3ffff}')
+/// What to look at instead of a character. ICU has rules for these too, but
+/// not in WebAssembly, and all they do is to count a few characters as others.
+fn stand_in(c: char, strictness: Strictness) -> char {
+    match strictness {
+        // Small kana and the mark for long vowels.
+        Strictness::Strict if class_of(c) == class::SMALL_KANA => '\u{309d}',
+        // Marks that repeat what is before them.
+        Strictness::Loose
+            if matches!(
+                c,
+                '\u{3005}' | '\u{303b}' | '\u{309d}' | '\u{309e}' | '\u{30fd}' | '\u{30fe}'
+            ) =>
+        {
+            '\u{3042}'
+        }
+        _ => c,
+    }
 }
 
 /// Letters of languages in South East Asia that are written without spaces.
-pub fn is_unspaced(c: char) -> bool {
+fn is_unspaced(c: char) -> bool {
     matches!(c,
         '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
         | '\u{1950}'..='\u{19ff}' | '\u{1a20}'..='\u{1aad}' | '\u{a9e0}'..='\u{a9ff}'
         | '\u{aa60}'..='\u{aadf}')
 }
 
+/// What must not begin a line or end one next to these. Unicode's rules expect a
+/// space outside of quotes, which such text lacks.
+fn is_never_first(c: char) -> bool {
+    matches!(
+        c,
+        '។' | '៕'
+            | '៖'
+            | 'ៗ'
+            | '៛'
+            | ')'
+            | ']'
+            | '}'
+            | '»'
+            | '›'
+            | '”'
+            | '’'
+            | '?'
+            | '!'
+            | '%'
+            | ','
+            | ';'
+            | ':'
+            | '.'
+            | '…'
+    )
+}
+fn is_never_last(c: char) -> bool {
+    matches!(c, '(' | '[' | '{' | '«' | '‹' | '“' | '‘' | '$' | '#' | '@')
+}
+/// Joins the consonant after it to the one before.
+const SUBSCRIPT: char = '\u{17d2}';
+
+/// What separates words without being a letter: also the wide space of Chinese
+/// and Japanese.
+pub fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\u{3000}')
+}
+
+/// The classes of [Unicode's rules](https://www.unicode.org/reports/tr14/) that
+/// `break-all` is about, as numbered by ICU.
+mod class {
+    pub const AMBIGUOUS: i32 = 1;
+    pub const LETTER: i32 = 2;
+    pub const BREAK_AFTER: i32 = 4;
+    pub const CLOSE: i32 = 8;
+    pub const MARK: i32 = 9;
+    pub const EXCLAMATION: i32 = 11;
+    pub const HYPHEN: i32 = 13;
+    pub const IDEOGRAPH: i32 = 14;
+    pub const ELLIPSIS: i32 = 15;
+    pub const INFIX: i32 = 16;
+    pub const NUMBER: i32 = 19;
+    pub const OPEN: i32 = 20;
+    pub const POSTFIX: i32 = 21;
+    pub const PREFIX: i32 = 22;
+    pub const UNSPACED: i32 = 24;
+    pub const SLASH: i32 = 27;
+    pub const CLOSE_ROUND: i32 = 36;
+    pub const SMALL_KANA: i32 = 37;
+    pub const HEBREW: i32 = 38;
+}
+
+fn class_of(c: char) -> i32 {
+    const LINE_BREAK: i32 = 0x1008;
+    if c == '+' {
+        return class::LETTER;
+    }
+    // SAFETY: a plain lookup, for any number.
+    unsafe { u_getIntPropertyValue(c as i32, LINE_BREAK) }
+}
+
+/// Where `break-all` divides what the usual rules keep together: words and
+/// numbers, but not in front of the punctuation after them.
+fn divides(before: i32, after: i32, c: char, loose: bool) -> bool {
+    use class::*;
+    let word = matches!(after, AMBIGUOUS | LETTER | HYPHEN | HEBREW)
+        || (after == BREAK_AFTER && (c == '|' || loose));
+    match before {
+        AMBIGUOUS | LETTER | BREAK_AFTER | NUMBER | UNSPACED | SLASH | HEBREW => {
+            word || matches!(after, NUMBER | OPEN | PREFIX | UNSPACED)
+        }
+        CLOSE => word || matches!(after, NUMBER | PREFIX),
+        CLOSE_ROUND => word || matches!(after, NUMBER | PREFIX | UNSPACED),
+        EXCLAMATION | POSTFIX => word || matches!(after, NUMBER | POSTFIX | PREFIX),
+        INFIX => word || after == NUMBER,
+        HYPHEN => after == NUMBER,
+        PREFIX => after == POSTFIX,
+        _ => false,
+    }
+}
+
+/// Browsers have rules of their own for ASCII, where a slash, for example, is no
+/// place to end a line.
+fn ascii(earlier: char, before: char, after: char) -> bool {
+    match before {
+        '-' if after.is_ascii_digit() => earlier.is_ascii_alphanumeric(),
+        '-' => !"!$),./:;?]}".contains(after),
+        '?' => !"!\"'),./:;?]}".contains(after),
+        _ => "(<[{".contains(after) && "!\"#%&)*+,.:;=>\\]|}~".contains(before),
+    }
+}
+
+/// Where the lines of a text may end.
+pub fn breaks(text: &str, rules: Rules) -> Breaks {
+    if text.is_empty() {
+        return Breaks::default();
+    }
+    let usual = find(
+        text,
+        Rules {
+            words: Words::Normal,
+            ..rules
+        },
+    );
+    let mut at = match rules.words {
+        Words::Normal => usual.clone(),
+        _ if rules.strictness == Strictness::Anywhere => usual.clone(),
+        _ => find(text, rules),
+    };
+    if rules.strictness != Strictness::Anywhere && rules.words != Words::BreakAll {
+        let whole = protected(text);
+        at.retain(|at| !whole[*at]);
+    }
+    let finer = match at == usual {
+        true => Vec::new(),
+        false => usual,
+    };
+    Breaks { at, finer }
+}
+
+fn find(text: &str, rules: Rules) -> Vec<usize> {
+    if rules.strictness == Strictness::Anywhere {
+        return graphemes(text);
+    }
+    let loose = rules.strictness == Strictness::Loose;
+    // Most text is ASCII, which needs none of these.
+    let (mut lines, mut words, mut letters) = (None, None, None);
+    let (mut earlier, mut before) = ('\0', '\0');
+    let mut class = 0;
+    let mut out = Vec::new();
+    for (at, c) in text.char_indices() {
+        let mut ends = || -> bool {
+            if is_space(before) {
+                return rules.every_space || !is_space(c);
+            }
+            if is_space(c) {
+                // The same as after it, as spaces at the end of a line are not
+                // seen. That way they are apart from the words.
+                return !rules.every_space;
+            }
+            if before < ' ' || c < ' ' {
+                return false;
+            }
+            let plain = before.is_ascii() && c.is_ascii();
+            if plain && ascii(earlier, before, c) {
+                return true;
+            }
+            if rules.words == Words::BreakAll {
+                let next = class_of(c);
+                let hyphens = loose
+                    && matches!(c, '\u{2010}' | '\u{2013}')
+                    && matches!(
+                        class,
+                        class::NUMBER | class::LETTER | class::UNSPACED | class::IDEOGRAPH
+                    );
+                if hyphens || divides(class, next, c, loose) {
+                    let letters: &Vec<usize> = letters.get_or_insert_with(|| graphemes(text));
+                    return before != SUBSCRIPT && letters.binary_search(&at).is_ok();
+                }
+            }
+            if plain || before == SUBSCRIPT || c == SUBSCRIPT {
+                return false;
+            }
+            if rules.words == Words::KeepAll && is_letter(before) && is_letter(c) {
+                return false;
+            }
+            if rules.unhyphenated && before == SOFT_HYPHEN {
+                return false;
+            }
+            if loose && class == class::ELLIPSIS && class_of(c) == class::ELLIPSIS {
+                return true;
+            }
+            let lines = lines
+                .get_or_insert_with(|| icu(LINE, text, rules.strictness).into_iter().peekable());
+            while lines.next_if(|line| *line < at).is_some() {}
+            let found = lines.peek() == Some(&at);
+            if !is_unspaced(before) && !is_unspaced(c) {
+                return found;
+            }
+            let straight = |c: char| c == '"' || c == '\'';
+            let glue = |c: char| matches!(c, '\u{a0}' | '\u{202f}' | '\u{2060}' | '\u{feff}');
+            if is_never_first(c) || is_never_last(before) {
+                return false;
+            }
+            if found || straight(before) || straight(c) || glue(before) || glue(c) {
+                return found;
+            }
+            // Inside of the language, both have it from the same dictionary.
+            if [before, c].map(class_of) == [class::UNSPACED; 2] {
+                return false;
+            }
+            let words: &Vec<usize> = words.get_or_insert_with(|| icu(WORD, text, rules.strictness));
+            words.binary_search(&at).is_ok()
+        };
+        if at > 0 && ends() {
+            out.push(at);
+        }
+        if rules.words == Words::BreakAll || loose {
+            let next = class_of(c);
+            if next != class::MARK {
+                class = next;
+            }
+        }
+        (earlier, before) = (before, c);
+    }
+    out
+}
+
+/// Shows a hyphen if a line ends there, and nothing otherwise.
+pub const SOFT_HYPHEN: char = '\u{ad}';
+
+/// Letters, numbers and the marks on them.
+fn is_letter(c: char) -> bool {
+    c.is_alphanumeric() || matches!(class_of(c), class::MARK | class::UNSPACED)
+}
+
+/// Whether a line had better not end at each offset, while a part this long still
+/// fits in one: inside of URLs and of numbers such as "012-345-678".
+fn protected(text: &str) -> Vec<bool> {
+    let mut out = vec![false; text.len() + 1];
+    let mut from = 0;
+    while let Some((start, end)) = url(text, from) {
+        out[start + 1..end].fill(true);
+        from = end;
+    }
+    let mut window = ['\0'; 2];
+    for (at, char) in text.char_indices() {
+        let [left, middle] = window;
+        let dash = matches!(middle, '-' | '\u{2010}'..='\u{2013}');
+        if dash && left.is_ascii_digit() && char.is_ascii_digit() {
+            out[at] = true;
+            out[at - middle.len_utf8()] = true;
+        }
+        window = [middle, char];
+    }
+    out
+}
+
 /// Byte offsets of each boundary after the start, ending with the length.
-fn icu(kind: usize, text: &str) -> Vec<usize> {
+fn icu(kind: usize, text: &str, strictness: Strictness) -> Vec<usize> {
     // Shaping loads ICU's data on Windows, and empty text is never shaped.
     if text.is_empty() {
         return Vec::new();
     }
     thread_local! {
-        static ITERATORS: [Iterator; 3] =
-            const { [const { Iterator(Cell::new(ptr::null_mut())) }; 3] };
+        static ITERATORS: [Iterator; KINDS.len()] =
+            const { [const { Iterator(Cell::new(ptr::null_mut())) }; KINDS.len()] };
     }
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let mut offsets = Vec::with_capacity(units.len() + 1);
+    let mut units = Vec::with_capacity(text.len());
+    let mut offsets = Vec::with_capacity(text.len() + 1);
     for (at, char) in text.char_indices() {
-        offsets.extend(std::iter::repeat_n(at, char.len_utf16()));
+        let char = stand_in(char, strictness);
+        units.extend_from_slice(char.encode_utf16(&mut [0; 2]));
+        offsets.resize(units.len(), at);
     }
     offsets.push(text.len());
 
@@ -95,9 +399,9 @@ fn icu(kind: usize, text: &str) -> Vec<usize> {
         let mut status = 0;
         if slot.get().is_null() {
             skia_safe::shaper::icu::init();
+            let (what, locale) = KINDS[kind];
             // SAFETY: plain ICU calls; the iterator lives as long as the thread.
-            let opened =
-                unsafe { ubrk_open(kind as i32, c"en".as_ptr(), ptr::null(), 0, &mut status) };
+            let opened = unsafe { ubrk_open(what, locale.as_ptr(), ptr::null(), 0, &mut status) };
             if status > 0 || opened.is_null() {
                 return fallback(kind, text);
             }
@@ -145,133 +449,9 @@ pub fn graphemes(text: &str) -> Vec<usize> {
     let mut out = if text.is_ascii() && !text.contains('\r') {
         (1..=text.len()).collect()
     } else {
-        icu(CHARACTER, text)
+        icu(CHARACTER, text, Strictness::Auto)
     };
     out.pop();
-    out
-}
-
-/// Places a line from top to bottom may break, excluding both ends.
-pub fn upright(text: &str) -> Vec<usize> {
-    let around = |at: usize| {
-        let previous = text[..at].chars().next_back().unwrap_or(' ');
-        (previous, text[at..].chars().next().unwrap_or(' '))
-    };
-    let mut boundaries = icu(WORD, text);
-    boundaries.pop();
-    boundaries.extend(graphemes(text).into_iter().filter(|&at| {
-        let (previous, next) = around(at);
-        is_upright(previous) || is_upright(next)
-    }));
-    boundaries.sort_unstable();
-    boundaries.dedup();
-    boundaries = allowed(text, boundaries);
-    boundaries.retain(|&at| {
-        let (previous, next) = around(at);
-        let first = NOT_FIRST_UPRIGHT.contains(next) && !previous.is_whitespace();
-        let dash = DASHES.contains(previous) && previous == next;
-        !first && !dash && !NOT_LAST_UPRIGHT.contains(previous)
-    });
-    boundaries
-}
-
-/// Places a line may break, excluding both ends.
-pub fn words(text: &str) -> Vec<usize> {
-    let mut boundaries = icu(WORD, text);
-    boundaries.pop();
-    boundaries = allowed(text, boundaries);
-
-    // Words end before a full stop, a hyphen or a quote too, but lines do not.
-    let mut lines = None;
-    boundaries.retain(|&at| {
-        let previous = text[..at].chars().next_back().unwrap_or(' ');
-        let next = text[at..].chars().next().unwrap_or(' ');
-        if previous.is_whitespace() || next.is_whitespace() {
-            return true;
-        }
-        let straight = |c: char| c == '"' || c == '\'';
-        // Unicode's rules expect a space outside of quotes, which these lack.
-        if (is_unspaced(previous) || is_unspaced(next)) && !straight(previous) && !straight(next) {
-            return !NOT_FIRST_UPRIGHT.contains(next) && !NOT_LAST_UPRIGHT.contains(previous);
-        }
-        let lines: &Vec<usize> = lines.get_or_insert_with(|| icu(LINE, text));
-        lines.binary_search(&at).is_ok()
-    });
-    boundaries
-}
-
-/// The places among those where words end that have a space, for scripts that
-/// have none between their words. Others break as usual.
-pub fn spaces(text: &str) -> Vec<usize> {
-    let gap = |c: char| c.is_whitespace() || c == ZERO_WIDTH_SPACE;
-    let letter = |c: char| is_unspaced(c) || is_upright(c);
-    let mut boundaries = words(text);
-    boundaries.retain(|&at| {
-        let previous = text[..at].chars().next_back().unwrap_or(' ');
-        let next = text[at..].chars().next().unwrap_or(' ');
-        gap(previous) || gap(next) || !(letter(previous) || letter(next))
-    });
-    boundaries
-}
-
-/// Shows nothing, but says that a line may break.
-const ZERO_WIDTH_SPACE: char = '\u{200b}';
-
-fn allowed(text: &str, mut boundaries: Vec<usize>) -> Vec<usize> {
-    if boundaries.is_empty() {
-        return boundaries;
-    }
-    let protected = protected(text);
-    boundaries.retain(|&at| {
-        let next = text[at..].chars().next();
-        let previous = text[..at].chars().next_back();
-        !protected[at]
-            // A Khmer subscript sign joins the consonant after it.
-            && previous != Some('\u{17d2}')
-            && !next.is_some_and(|c| c == '\u{17d2}' || NOT_FIRST.contains(c))
-            && !previous.is_some_and(|c| NOT_LAST.contains(c))
-    });
-    boundaries
-}
-
-fn protected(text: &str) -> Vec<bool> {
-    let mut out = vec![false; text.len() + 1];
-    let inline_space = |c: char| c.is_whitespace() && c != '\n' && c != '\r';
-
-    // Non-breaking space and word joiner glue their surroundings together.
-    for (at, char) in text.char_indices() {
-        if char != '\u{a0}' && char != '\u{2060}' {
-            continue;
-        }
-        let after = &text[at + char.len_utf8()..];
-        let start = text[..at].trim_end_matches(inline_space).len();
-        let end = text.len() - after.trim_start_matches(inline_space).len();
-        out[start..=end].fill(true);
-    }
-
-    // The inside of a URL; wrapping before or after it is fine.
-    let mut from = 0;
-    while let Some((start, end)) = url(text, from) {
-        out[start + 1..end].fill(true);
-        from = end;
-    }
-
-    // Digit groups ("012-345") and dotted or apostrophised words ("Font.load").
-    let mut window = ['\0'; 2];
-    for (at, char) in text.char_indices() {
-        let [left, middle] = window;
-        let digits = left.is_ascii_digit()
-            && char.is_ascii_digit()
-            && matches!(middle, '-' | '.' | '\u{2010}'..='\u{2013}');
-        let word = left.is_alphanumeric()
-            && char.is_alphanumeric()
-            && matches!(middle, '.' | '\'' | '\u{2019}');
-        if digits || word {
-            out[at] = true;
-            out[at - middle.len_utf8()] = true;
-        }
-        window = [middle, char];
-    }
     out
 }
 
@@ -312,14 +492,31 @@ fn url(text: &str, from: usize) -> Option<(usize, usize)> {
 mod tests {
     use super::*;
 
-    fn pieces(text: &str) -> Vec<&str> {
+    fn divided(text: &str, rules: Rules) -> Vec<&str> {
         let mut from = 0;
-        let mut out = Vec::new();
-        for at in words(text).into_iter().chain([text.len()]) {
-            out.push(&text[from..at]);
-            from = at;
-        }
-        out
+        let ends = breaks(text, rules).at.into_iter().chain([text.len()]);
+        ends.map(|at| &text[std::mem::replace(&mut from, at)..at])
+            .collect()
+    }
+
+    fn pieces(text: &str) -> Vec<&str> {
+        divided(text, Rules::default())
+    }
+
+    fn with_words(text: &str, words: Words) -> Vec<&str> {
+        let rules = Rules {
+            words,
+            ..Rules::default()
+        };
+        divided(text, rules)
+    }
+
+    fn with_strictness(text: &str, strictness: Strictness) -> Vec<&str> {
+        let rules = Rules {
+            strictness,
+            ..Rules::default()
+        };
+        divided(text, rules)
     }
 
     #[test]
@@ -329,38 +526,6 @@ mod tests {
             ["Hello", " ", "big", " ", "world"]
         );
         assert_eq!(pieces(""), [""]);
-    }
-
-    #[test]
-    fn upright_lines_break_between_letters_but_not_at_punctuation() {
-        let pieces = |text: &'static str| {
-            let ends = upright(text).into_iter().chain([text.len()]);
-            let mut from = 0;
-            ends.map(|at| &text[std::mem::replace(&mut from, at)..at])
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            pieces("「猫」である。（笑）"),
-            ["「猫」", "で", "あ", "る。", "（笑）"]
-        );
-        assert_eq!(
-            pieces("きっとABC defを"),
-            ["きっ", "と", "ABC", " ", "def", "を"]
-        );
-        assert_eq!(pieces("中――文……"), ["中", "――", "文……"]);
-        assert_eq!(pieces("한국어 글"), ["한국어", " ", "글"]);
-        assert_eq!(pieces("end. “a”"), ["end.", " ", "“a”"]);
-    }
-
-    #[test]
-    fn lines_do_not_begin_or_end_with_the_wrong_punctuation() {
-        let text = "「猫」です。（笑）とスーパーへ、￥100";
-        for at in words(text) {
-            let previous = text[..at].chars().next_back().unwrap();
-            let next = text[at..].chars().next().unwrap();
-            assert!(!"。、」）ー".contains(next), "{next} at {at}");
-            assert!(!"「（￥".contains(previous), "{previous} at {at}");
-        }
     }
 
     #[test]
@@ -381,32 +546,95 @@ mod tests {
             "v2.0,",
             "i.e.",
             "1/2",
+            "and/or",
             "-5",
             "{x}",
             "„Haus“",
+            "Font.load",
+            "don't",
         ] {
             assert_eq!(pieces(text), [text]);
         }
         assert_eq!(pieces("well-known"), ["well-", "known"]);
-        assert_eq!(pieces("and/or"), ["and/", "or"]);
-        assert_eq!(pieces("他说“你好”吗"), ["他", "说", "“你好”", "吗"]);
+        assert_eq!(pieces("a (b)[c]"), ["a", " ", "(b)", "[c]"]);
+        assert_eq!(pieces("他说“你好”吗"), ["他", "说", "“你", "好”", "吗"]);
         assert_eq!(pieces("ខ្មែរ“ខ្មែរ”ខ្មែរ."), ["ខ្មែរ", "“ខ្មែរ”", "ខ្មែរ."]);
     }
 
     #[test]
-    fn keeps_urls_whole() {
-        let parts = pieces("see https://a.io/x-y?q=1 or www.sone.dev/docs now");
-        assert!(parts.contains(&"https://a.io/x-y?q=1"), "{parts:?}");
-        assert!(parts.contains(&"www.sone.dev/docs"), "{parts:?}");
+    fn japanese_breaks_between_letters_but_not_at_punctuation() {
+        assert_eq!(
+            pieces("「猫」である。（笑）"),
+            ["「猫」", "で", "あ", "る。", "（笑）"]
+        );
+        assert_eq!(pieces("中――文……"), ["中", "――", "文……"]);
+        assert_eq!(pieces("한국어 글"), ["한", "국", "어", " ", "글"]);
     }
 
     #[test]
-    fn keeps_numbers_dotted_words_and_glue_whole() {
+    fn strict_lines_do_not_begin_with_small_kana() {
+        let text = "きっとスーパー";
+        let begins = |parts: Vec<&str>, c| parts.iter().any(|part| part.starts_with(c));
+        assert!(!begins(with_strictness(text, Strictness::Strict), 'っ'));
+        assert!(!begins(with_strictness(text, Strictness::Strict), 'ー'));
+        assert!(begins(with_strictness(text, Strictness::Loose), 'っ'));
+        assert_eq!(
+            with_strictness("a, b", Strictness::Anywhere),
+            ["a", ",", " ", "b"]
+        );
+    }
+
+    #[test]
+    fn words_can_be_divided_or_kept() {
+        assert_eq!(with_words("ab1.", Words::BreakAll), ["a", "b", "1."]);
+        assert_eq!(
+            with_words("日本語。日本", Words::KeepAll),
+            ["日本語。", "日本"]
+        );
+        let khmer = "ភ្នំពេញ";
+        let clusters = with_words(khmer, Words::BreakAll);
+        assert!(clusters.len() > 1);
+        assert!(clusters.iter().all(|part| !part.ends_with(SUBSCRIPT)));
+        let text = "ភាសាខ្មែរ ជាភាសាផ្លូវការ";
+        let parts = with_words(text, Words::KeepAll);
+        assert_eq!(parts, ["ភាសាខ្មែរ", " ", "ជាភាសាផ្លូវការ"]);
+        let rules = Rules {
+            words: Words::KeepAll,
+            ..Rules::default()
+        };
+        assert!(breaks(text, rules).finer.len() > 2);
+    }
+
+    #[test]
+    fn urls_and_phone_numbers_are_only_divided_if_too_long() {
+        let text = "see https://a.io/x-y?q=1 or www.sone.dev/docs now";
+        let parts = pieces(text);
+        assert!(parts.contains(&"https://a.io/x-y?q=1"), "{parts:?}");
+        assert!(parts.contains(&"www.sone.dev/docs"), "{parts:?}");
+        let finer = breaks(text, Rules::default()).finer;
+        assert!(finer.iter().any(|at| text[*at..].starts_with("y?q")));
         assert_eq!(pieces("012-345-678"), ["012-345-678"]);
-        assert_eq!(pieces("Font.load"), ["Font.load"]);
-        assert_eq!(pieces("don't"), ["don't"]);
+        assert_eq!(pieces("ABC-123"), ["ABC-", "123"]);
+    }
+
+    #[test]
+    fn characters_can_forbid_or_allow_a_break() {
         assert_eq!(pieces("10\u{a0}km"), ["10\u{a0}km"]);
-        assert_eq!(pieces("a \u{2060} b"), ["a \u{2060} b"]);
+        assert_eq!(pieces("10\u{202f}km"), ["10\u{202f}km"]);
+        assert_eq!(pieces("a-\u{2060}b"), ["a-\u{2060}b"]);
+        assert_eq!(pieces("a\u{2011}b"), ["a\u{2011}b"]);
+        assert_eq!(pieces("a\u{200b}b"), ["a\u{200b}", "b"]);
+        assert_eq!(pieces("a\u{ad}b"), ["a\u{ad}", "b"]);
+        let rules = Rules {
+            unhyphenated: true,
+            ..Rules::default()
+        };
+        assert_eq!(divided("a\u{ad}b", rules), ["a\u{ad}b"]);
+        let rules = Rules {
+            every_space: true,
+            ..Rules::default()
+        };
+        assert_eq!(divided("a  b", rules), ["a ", " ", "b"]);
     }
 
     #[test]
@@ -414,8 +642,11 @@ mod tests {
         let text = "ភាសាខ្មែរជាភាសាផ្លូវការ";
         let parts = pieces(text);
         assert!(parts.len() > 2, "{parts:?}");
-        assert!(parts.iter().all(|p| !p.ends_with('\u{17d2}')));
+        assert!(parts.iter().all(|part| !part.ends_with(SUBSCRIPT)));
         assert!(pieces("សួស្តី។").last().unwrap().ends_with('។'));
+        // រ is a letter like any other, and ៛ the sign of the riel.
+        assert!(pieces("នៅរាជធានី").contains(&"រាជធានី"));
+        assert_eq!(pieces("១០០៛"), ["១០០៛"]);
     }
 
     #[test]
@@ -423,5 +654,54 @@ mod tests {
         assert_eq!(graphemes("abc"), [1, 2]);
         assert_eq!(graphemes("e\u{301}x"), [3]);
         assert!(graphemes("").is_empty());
+    }
+
+    #[test]
+    fn strictness_is_that_of_icu() {
+        // Which has these rules in the data for Node.js.
+        let icu = |locale: &CStr, text: &str| -> Vec<usize> {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let (mut status, mut out) = (0, Vec::new());
+            skia_safe::shaper::icu::init();
+            // SAFETY: `units` lives longer than the iterator.
+            unsafe {
+                let length = units.len() as i32;
+                let found = ubrk_open(2, locale.as_ptr(), units.as_ptr(), length, &mut status);
+                assert!(status <= 0 && !found.is_null());
+                while let next @ 0.. = ubrk_next(found) {
+                    out.push(String::from_utf16_lossy(&units[..next as usize]).len());
+                }
+                ubrk_close(found);
+            }
+            out.pop();
+            out
+        };
+        let wide = (0x2010..0x2030).chain(0x3001..0x3400).chain(0xff01..0xffa0);
+        for c in wide.filter_map(char::from_u32) {
+            for (before, after) in [("あ", "あ"), ("a", "字"), ("々", "ー"), ("…", "…")] {
+                let text = format!("{before}{c}{c}{after}");
+                for (locale, strictness) in [
+                    (c"en", Strictness::Auto),
+                    (c"en@lb=normal", Strictness::Normal),
+                    (c"en@lb=loose", Strictness::Loose),
+                    (c"en@lb=strict", Strictness::Strict),
+                ] {
+                    let rules = Rules {
+                        strictness,
+                        ..Rules::default()
+                    };
+                    // Rules on top are about spaces, and those of ICU have "々" begin
+                    // a line even after a sign that belongs to what is next.
+                    let sign = matches!(class_of(c), class::PREFIX | class::POSTFIX);
+                    if !is_space(c) && !sign {
+                        assert_eq!(
+                            find(&text, rules),
+                            icu(locale, &text),
+                            "{text:?} {locale:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

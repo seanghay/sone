@@ -97,8 +97,8 @@ describe("wordBreak", () => {
     const node = TextDefault(khmer(TEXT).width(190)).wordBreak("keep-all");
     const metadata = JSON.stringify(await metadataOf(Column(node)));
     expect(metadata).toContain('"រាជធានីភ្នំពេញ');
-    expect(() => Text("a").wordBreak("break-all" as WordBreak)).toThrow(
-      '.wordBreak() takes one of "normal", "keep-all", not "break-all".',
+    expect(() => Text("a").wordBreak("break-word" as WordBreak)).toThrow(
+      '.wordBreak() takes one of "normal", "break-all", "keep-all", not "break-word".',
     );
   });
 });

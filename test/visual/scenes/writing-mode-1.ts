@@ -77,6 +77,7 @@ const root = Column(
       "日、Sone 2.0は「スーパー…」！",
     )
       .height(230)
+      .lineBreak("strict")
       .padding(14)
       .bg("#f8fafc")
       .rounded(8),

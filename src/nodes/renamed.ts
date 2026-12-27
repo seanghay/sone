@@ -27,7 +27,6 @@ export const RENAMED_IN_SPANS = renamed({
 });
 
 export const RENAMED_IN_TEXT = renamed({
-  lineBreak: '.textWrap("pretty") for "knuth-plass", or .textWrap("wrap")',
   nowrap: '.textWrap("nowrap")',
   wrap: '.textWrap("wrap"), or .textWrap("nowrap") for .wrap(false)',
 });
@@ -48,7 +47,7 @@ export const REMOVED_ANYWHERE: Record<string, () => never> = {
 export const REMOVED_FROM_TEXT: Record<string, () => never> = {
   hyphenate() {
     throw new Error(
-      '.hyphenate() is gone in Sone 2, which does not divide words. .textWrap("pretty") and .textWrap("balance") make the ends of lines more even.',
+      '.hyphenate() is gone in Sone 2, which has no dictionaries. Lines can end at soft hyphens, "\\u00ad", which the npm package "hyphen" puts into words.',
     );
   },
 };

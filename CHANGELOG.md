@@ -2,11 +2,35 @@
 
 Notable changes to Sone. Versions follow [semantic versioning](https://semver.org). For versions before 2.0, see the [GitHub releases](https://github.com/seanghay/sone/releases).
 
-## 2.0.0-beta.4 (2026-12-27)
+## 2.0.0-beta.4 (2026-12-28)
+
+Lines now end in the same places as in Chrome, and the text properties of CSS that decide about it are there. [Text](docs/text.md) explains them.
+
+### Added
+
+- Soft hyphens, `"\u00ad"`: a line can end there, and then shows a hyphen. `.hyphenateCharacter()` changes what it shows, and `.hyphens("none")` ignores them.
+- `.whiteSpaceCollapse("collapse")` treats spaces and line breaks as HTML does. `"preserve-breaks"` and `"break-spaces"` are there too.
+- `.wordBreak("break-all")`, `.overflowWrap()`, and `.lineBreak()` with `"strict"`, `"normal"`, `"loose"` and `"anywhere"`.
+- `Span("10 km").textWrap("nowrap")` keeps a part of a text on one line.
+- `.tabSize(4)` sets how far a tab goes.
+- `.align("start")` and `.align("end")`, and `.alignLast()` for the last line of each paragraph.
 
 ### Changed
 
+- **Breaking:** Chinese and Japanese lines can end between any two letters, as in browsers. They used to end between words.
+- **Breaking:** text with `.direction("rtl")` begins at the right, as the documentation said. For the left, use `.align("left")`.
+- **Breaking:** a blank line, `"\n\n"`, is as high as other lines. It had no height. With `.paragraphSpacing()`, it still has none.
+- **Breaking:** a tab goes to the next multiple of eight spaces. It had almost no width.
 - **Breaking:** `.align("justify")` only makes spaces wider again. To spread the letters of Khmer, Thai or Chinese, add `.textJustify("inter-character")`. The value `"auto"` is gone.
+- More fits on a line of Khmer: words that begin with «រ» can now begin a line.
+
+### Fixed
+
+- A line could end between two spans without a space, so that a comma after a bold word began the next line. Non-breaking spaces at the start or end of a span did nothing.
+- Spans in right-to-left text were in the wrong order when there was Latin text between them, and numbers in it left a gap.
+- `.textWrap("balance")` could divide a word that fits on a line.
+- Text after `"\u2028"` was not drawn. It ends a line now, and so does `"\r"`.
+- Text next to floats could begin further down than it had to.
 
 ## 2.0.0-beta.3 (2026-12-27)
 

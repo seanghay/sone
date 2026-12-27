@@ -176,10 +176,14 @@ Its own methods, next to the [methods of text](#methods-of-text):
   <br>`.lineHeight(1.5)`
   <br>`.lineHeight("18pt")`
 - **`.paragraphSpacing(value: Length)`** Space between paragraphs, which newlines separate, in pixels
-- **`.align(value: "left" | "right" | "center" | "justify")`** Text alignment
+- **`.align(value: TextAlign)`** Text alignment
+- **`.alignLast(value: TextAlign | "auto")`** Align the last line of each paragraph in another way, such as `justify` for a title that goes from one side to the other.
 - **`.indent(value: Length)`** Space before the first line of a paragraph
 - **`.hangingIndent(value: Length)`** Space before every line of a paragraph but the first
 - **`.tabStops(...values: Length[])`** Tab stop positions in pixels, relative to the text content left edge
+- **`.tabSize(value: number | string)`** How far apart tab stops are, for text without `.tabStops()`: a number of spaces, which is 8 unless it is set, or a length.
+  <br>`.tabSize(4)`
+  <br>`.tabSize("20px")`
 - **`.tabLeader(char: string)`** Character used to fill tab stop gaps, e.g. "." for dot leader (MS Word style)
 - **`.autofit(value?: boolean)`** Scale the font to fill the box: its width if the text does not wrap, else its height
 - **`.minSize(value: Length)`** Smallest font size `autofit` may choose, in pixels
@@ -190,7 +194,12 @@ Its own methods, next to the [methods of text](#methods-of-text):
 - **`.clipImage(value: PhotoNode)`** Image to display through text letterforms (clip-image effect)
 - **`.direction(value: "ltr" | "rtl" | "auto")`** The direction of the paragraphs. `rtl` also aligns them to the right, and `auto` takes that of the first letter.
 - **`.textWrap(value: TextWrap)`** Where lines break: `nowrap` for a single line, `balance` for lines of about the same length, `pretty` for even gaps in a paragraph.
-- **`.wordBreak(value: WordBreak)`** `keep-all` only ends lines at spaces, for a Khmer name that should stay whole. Unlike in CSS, that goes for every script.
+- **`.wordBreak(value: WordBreak)`** `keep-all` only ends lines at spaces, for a Khmer name that should stay whole. Unlike in CSS, that goes for every script. `break-all` ends them after any letter.
+- **`.lineBreak(value: LineBreak)`** How strict lines are about what they begin with, mostly for Japanese and Chinese. `anywhere` ends them after any character.
+- **`.overflowWrap(value: OverflowWrap)`** What happens to a word that is longer than its line. It is divided, unless this is `normal`.
+- **`.hyphens(value: Hyphens)`** `none` makes nothing of soft hyphens, `"\u00ad"`.
+- **`.hyphenateCharacter(value: string)`** What a line ends with at a soft hyphen, instead of a hyphen
+- **`.whiteSpaceCollapse(value: WhiteSpaceCollapse)`** What to do with spaces, tabs and line breaks. All are kept, unless this is `collapse`, for text that is written over several lines of code.
 - **`.textJustify(value: TextJustify)`** Where the lines of `.align("justify")` get wider: only at the spaces, or between all letters with `inter-character`, as for Khmer.
 - **`.baseline(value: LengthPercentage)`** Place the text by the line its letters stand on, instead of `.top()`. It needs `.position("absolute")`, and is the baseline of the first line.
   <br>`Text("21").position("absolute").left(120).baseline(300)`
@@ -234,12 +243,19 @@ It has the [methods of text](#methods-of-text), and these of `Text`:
 - **`.direction(value: "ltr" | "rtl" | "auto")`** The direction of the paragraphs in it, not of its boxes
 - **`.textWrap(value: TextWrap)`** See `.textWrap()` of `Text`
 - **`.wordBreak(value: WordBreak)`** See `.wordBreak()` of `Text`
+- **`.lineBreak(value: LineBreak)`** See `.lineBreak()` of `Text`
+- **`.overflowWrap(value: OverflowWrap)`** See `.overflowWrap()` of `Text`
+- **`.hyphens(value: Hyphens)`** See `.hyphens()` of `Text`
+- **`.hyphenateCharacter(value: string)`** See `.hyphenateCharacter()` of `Text`
+- **`.whiteSpaceCollapse(value: WhiteSpaceCollapse)`** See `.whiteSpaceCollapse()` of `Text`
+- **`.tabSize(value: number | string)`** See `.tabSize()` of `Text`
+- **`.alignLast(value: TextAlign | "auto")`** See `.alignLast()` of `Text`
 - **`.textJustify(value: TextJustify)`** See `.textJustify()` of `Text`
 - **`.maxLines(value: number)`** See `.maxLines()` of `Text`
 - **`.textOverflow(value: "clip" | "ellipsis")`** See `.textOverflow()` of `Text`
 - **`.lineHeight(value: LengthPercentage | "normal")`** See `.lineHeight()` of `Text`
 - **`.paragraphSpacing(value: Length)`** See `.paragraphSpacing()` of `Text`
-- **`.align(value: "left" | "right" | "center" | "justify")`** See `.align()` of `Text`
+- **`.align(value: TextAlign)`** See `.align()` of `Text`
 - **`.indent(value: Length)`** See `.indent()` of `Text`
 
 ### `List(...children: Array<ListItemNode | null | undefined>)`
@@ -729,7 +745,7 @@ A box that is divided over columns or their pages is there once for each part.
 - **`transform?: SoneMetadataTransform`** The matrix `[a, b, c, d, e, f]` that the node and what is inside it are drawn through, as in CSS `matrix()` but from the top left corner of the canvas. Boxes and text are where layout put them, before any transform.
 - **`props?: LayoutProps | ColumnProps | GridProps | PhotoProps | TextProps | PathProps | TableProps | TableCellProps`** What was set on the node, and for text also what it inherits. For text, props equal to `TEXT_DEFAULTS` are left out.
 - **`children?: SoneMetadataNode[]`**
-- **`text?: Array<string | [text: string, style: number]>`** The text as it was given, except for `textTransform`: strings, and spans with their style. A box is `"\ufffc"` here and in `paragraphs`, and is in `children` if it is not cut off.
+- **`text?: Array<string | [text: string, style: number]>`** The text as it was given, except for `textTransform` and `whiteSpaceCollapse`: strings, and spans with their style. A box is `"\ufffc"` here and in `paragraphs`, and is in `children` if it is not cut off.
 - **`paragraphs?: SoneMetadataParagraph[]`** The text as it was laid out.
 
 ### `SoneMetadataParagraph`
@@ -984,6 +1000,16 @@ type GridTrackSize =
   | `fit-content(${string})`;
 ```
 
+### `Hyphens`
+
+Whether lines can end at a soft hyphen, `"\u00ad"`, which then shows a hyphen:
+- `manual` they can
+- `none` they cannot
+
+```ts
+type Hyphens = "manual" | "none";
+```
+
 ### `JustifyContent`
 
 ```ts
@@ -1028,6 +1054,30 @@ type LengthUnit =
   | "Q"
   | "em"
   | "rem";
+```
+
+### `LineBreak`
+
+How strict lines are about what they begin with, as in CSS:
+- `auto` what browsers do
+- `loose` for short lines, as in newspapers: `々` and `…` can begin one
+- `normal` like `loose`, but not before `々`, `…` and some others
+- `strict` not before small kana, such as `っ` and `ー`, either
+- `anywhere` after any letter, space or punctuation
+
+```ts
+type LineBreak = "auto" | "loose" | "normal" | "strict" | "anywhere";
+```
+
+### `OverflowWrap`
+
+What happens to a word that is longer than its line, as in CSS:
+- `break-word` divides it, which is the default here
+- `anywhere` too, and a box around the text can get as narrow as a letter
+- `normal` lets it run over the end
+
+```ts
+type OverflowWrap = "break-word" | "anywhere" | "normal";
 ```
 
 ### `PageSize`
@@ -1098,6 +1148,20 @@ Per-page information passed to dynamic header/footer functions.
 - **`pageNumber: number`** 1-based page number
 - **`totalPages: number`** Total number of pages in the document
 
+### `TextAlign`
+
+`start` is where lines begin, which is on the right for Arabic.
+
+```ts
+type TextAlign =
+  | "left"
+  | "right"
+  | "center"
+  | "justify"
+  | "start"
+  | "end";
+```
+
 ### `TextJustify`
 
 Where the lines of `.align("justify")` get wider:
@@ -1130,16 +1194,33 @@ or this many pixels.
 type Unit = Exclude<LengthUnit, "em" | "rem"> | number;
 ```
 
-### `WordBreak`
+### `WhiteSpaceCollapse`
 
-Where lines can end:
-- `normal` after a word, which Khmer, Thai, Lao and Burmese have no spaces
-  between, and after nearly every letter in Chinese and Japanese
-- `keep-all` only at spaces in these too. A part that is too long for a line
-  still breaks as usual.
+What to do with spaces, tabs and line breaks, as in CSS:
+- `preserve` keeps them all, like `white-space: pre-wrap`
+- `collapse` turns any number of them into one space, like HTML
+- `preserve-breaks` does too, but keeps line breaks, like `pre-line`
+- `break-spaces` keeps them all, and those at the end of a line take up room
 
 ```ts
-type WordBreak = "normal" | "keep-all";
+type WhiteSpaceCollapse =
+  | "preserve"
+  | "collapse"
+  | "preserve-breaks"
+  | "break-spaces";
+```
+
+### `WordBreak`
+
+Where lines can end, as in CSS:
+- `normal` after a word, which Khmer, Thai, Lao and Burmese have no spaces
+  between, and after nearly every letter in Chinese and Japanese
+- `break-all` after any letter, so that every line is full
+- `keep-all` only at spaces and punctuation in these too. A part that is too
+  long for a line still breaks as usual.
+
+```ts
+type WordBreak = "normal" | "break-all" | "keep-all";
 ```
 
 ### `YoloGranularity`

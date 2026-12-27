@@ -31,6 +31,7 @@ import {
   type TextProps,
 } from "../nodes/index.ts";
 import { caseChanger } from "./case.ts";
+import { collapse } from "./spaces.ts";
 
 /** Text properties once the font size is known. */
 type ResolvedTextProps = DefaultTextProps & { size: number };
@@ -49,13 +50,18 @@ export const DEFAULT_TEXT_PROPS: ResolvedTextProps = {
   maxLines: Number.NaN,
   textWrap: "wrap",
   wordBreak: "normal",
+  lineBreak: "auto",
+  overflowWrap: "break-word",
+  hyphens: "manual",
+  whiteSpaceCollapse: "preserve",
+  alignLast: "auto",
   textJustify: "inter-word",
   textOverflow: "clip",
   lineHeight: Number.NaN,
   paragraphSpacing: 0,
   indentSize: 0,
   hangingIndentSize: 0,
-  align: "left",
+  align: "start",
   strokeColor: "black",
   strokeWidth: 0,
   wordSpacing: 0,
@@ -78,6 +84,7 @@ export const DEFAULT_TEXT_PROPS: ResolvedTextProps = {
   maxSize: Number.NaN,
   minTextScale: Number.NaN,
   tabStops: [],
+  tabSize: 8,
   tabLeader: "",
   orientation: 0,
   clipImage: undefined,
@@ -262,6 +269,14 @@ function resolveUnits(
       props[key] = lineHeightOf(value, em, rem);
       continue;
     }
+    if (key === "tabSize" && typeof value === "string") {
+      const pixels = lengthOf(toPixels(value, em, rem), em);
+      if (!(pixels >= 0)) {
+        throw new Error(`Invalid tabSize ${JSON.stringify(value)}.`);
+      }
+      props[key] = `${pixels}px`;
+      continue;
+    }
     if (!WITH_LENGTHS.has(key)) continue;
     const isPlain = scale === 1 || (isPath && ALONG_PATHS.has(key));
     if (Array.isArray(value)) {
@@ -327,7 +342,7 @@ function warnAboutFilters(filters: string[]): void {
 }
 
 /** What is inherited: a direction means something else for a whole text. */
-type Inheritable = Omit<SpanProps, "direction">;
+type Inheritable = Omit<SpanProps, "direction" | "textWrap">;
 
 function assign(target: Inheritable, source: Inheritable): void {
   const { fontVariations, fontFeatures } = target;
@@ -558,10 +573,19 @@ export async function compile(
           child.props.textTransform != null,
       );
     let change = changesCase ? caseChanger() : (text: string) => text;
+    const texts = collapse(
+      node.children.map((child) => {
+        if (typeof child === "string") return child;
+        if (child.type === "span") return child.children;
+        // A box is not a space, unless the text flows around it.
+        return "float" in child.props ? "" : null;
+      }),
+      props.whiteSpaceCollapse,
+    );
 
-    return node.children.flatMap((child): CompiledNode["children"] => {
-      if (typeof child === "string")
-        return [change(child, props.textTransform)];
+    return node.children.flatMap((child, index): CompiledNode["children"] => {
+      const text = texts[index] ?? "";
+      if (typeof child === "string") return [change(text, props.textTransform)];
       if (child.type !== "span") {
         // A box ends a word.
         if (changesCase) change = caseChanger();
@@ -575,7 +599,7 @@ export async function compile(
       if (own.size != null) own.size = size;
       assign(spanProps, own);
       resolveGradientColor(spanProps);
-      const children = change(child.children, spanProps.textTransform);
+      const children = change(text, spanProps.textTransform);
       return [{ ...child, children, props: spanProps }];
     });
   };

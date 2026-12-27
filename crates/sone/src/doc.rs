@@ -23,6 +23,7 @@ use crate::{
         gradient::Gradient,
         layer::{Image, Layer, Noise},
     },
+    text::breaks::{Rules, Strictness, Words},
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -450,6 +451,8 @@ pub struct Style {
     pub highlight: Option<Color4f>,
     pub script: Option<Script>,
     pub link: Option<Link>,
+    /// Whether no line ends in it.
+    pub nowrap: bool,
 }
 
 /// Mirrors `DEFAULT_TEXT_PROPS.size`; only used when a span has no size at all.
@@ -534,6 +537,7 @@ impl Style {
                 Some(text) => return Err(format!("Invalid script {text:?}.")),
             },
             highlight: props.color("highlightColor")?,
+            nowrap: props.str("textWrap") == Some("nowrap"),
             fill,
         })
     }
@@ -549,13 +553,47 @@ impl Style {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Default)]
 pub enum TextAlign {
     Left,
     Right,
     Center,
     Justify,
-    Unset,
+    /// Where lines begin, which is on the right for Arabic.
+    #[default]
+    Start,
+    End,
+}
+
+impl TextAlign {
+    fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "left" => Self::Left,
+            "right" => Self::Right,
+            "center" => Self::Center,
+            "justify" => Self::Justify,
+            "start" => Self::Start,
+            "end" => Self::End,
+            _ => return None,
+        })
+    }
+}
+
+/// What happens to a word that is longer than its line.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Overflow {
+    Divided,
+    /// The same, and a box around it can be as narrow as a letter.
+    Anywhere,
+    /// It runs over the end.
+    Visible,
+}
+
+/// How far apart tab stops are.
+#[derive(Clone, Copy)]
+pub enum Tab {
+    Spaces(f32),
+    Pixels(f32),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -635,6 +673,48 @@ impl LineHeight {
     }
 }
 
+/// Where lines may end.
+fn rules(props: &Props) -> Result<Rules> {
+    let fail = |name: &str, text: &str| Err(format!("Invalid {name} {text:?}."));
+    Ok(Rules {
+        words: match props.str("wordBreak") {
+            None | Some("normal") => Words::Normal,
+            Some("break-all") => Words::BreakAll,
+            Some("keep-all") => Words::KeepAll,
+            Some(text) => return fail("wordBreak", text),
+        },
+        strictness: match props.str("lineBreak") {
+            None | Some("auto") => Strictness::Auto,
+            Some("loose") => Strictness::Loose,
+            Some("normal") => Strictness::Normal,
+            Some("strict") => Strictness::Strict,
+            Some("anywhere") => Strictness::Anywhere,
+            Some(text) => return fail("lineBreak", text),
+        },
+        unhyphenated: match props.str("hyphens") {
+            None | Some("manual") => false,
+            Some("none") => true,
+            Some(text) => return fail("hyphens", text),
+        },
+        every_space: match props.str("whiteSpaceCollapse") {
+            // What collapses has done so already.
+            None | Some("preserve" | "collapse" | "preserve-breaks") => false,
+            Some("break-spaces") => true,
+            Some(text) => return fail("whiteSpaceCollapse", text),
+        },
+    })
+}
+
+fn align(props: &Props, name: &str) -> Result<Option<TextAlign>> {
+    let Some(value) = props.str(name).filter(|value| *value != "auto") else {
+        return Ok(None);
+    };
+    let align = TextAlign::parse(value);
+    Ok(Some(
+        align.ok_or_else(|| format!("Invalid {name} {value:?}."))?,
+    ))
+}
+
 /// Where justified lines get wider.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Spread {
@@ -670,8 +750,11 @@ pub struct TextOptions {
     pub ellipsis: bool,
     /// `None` uses the font's own line height.
     pub line_height: Option<LineHeight>,
-    /// Whether lines only break at spaces.
-    pub keep_all: bool,
+    /// Where lines may end.
+    pub rules: Rules,
+    pub overflow: Overflow,
+    /// What a line ends with after a soft hyphen, if not the hyphen of the font.
+    pub hyphen: Option<String>,
     pub spread: Spread,
     /// Whether the text is placed by its first baseline instead of its top.
     pub hangs: bool,
@@ -679,7 +762,10 @@ pub struct TextOptions {
     pub hanging_indent: f32,
     pub tab_stops: Vec<f32>,
     pub tab_leader: String,
+    pub tab_size: Tab,
     pub align: TextAlign,
+    /// For the last line of each paragraph, if it is not the same.
+    pub align_last: Option<TextAlign>,
     pub direction: Direction,
     pub autofit: Option<Autofit>,
     /// Space between paragraphs, in pixels.
@@ -701,11 +787,14 @@ impl TextOptions {
             balance: wrap == "balance",
             ellipsis: props.str("textOverflow") == Some("ellipsis"),
             line_height: LineHeight::new(props.get("lineHeight")),
-            keep_all: match props.str("wordBreak") {
-                None | Some("normal") => false,
-                Some("keep-all") => true,
-                Some(text) => return Err(format!("Invalid wordBreak {text:?}.")),
+            rules: rules(props)?,
+            overflow: match props.str("overflowWrap") {
+                None | Some("break-word") => Overflow::Divided,
+                Some("anywhere") => Overflow::Anywhere,
+                Some("normal") => Overflow::Visible,
+                Some(text) => return Err(format!("Invalid overflowWrap {text:?}.")),
             },
+            hyphen: props.str("hyphenateCharacter").map(Into::into),
             spread: match props.str("textJustify") {
                 None | Some("inter-word") => Spread::Words,
                 Some("inter-character") => Spread::Letters,
@@ -716,13 +805,12 @@ impl TextOptions {
             hanging_indent: props.num("hangingIndentSize").unwrap_or(0.),
             tab_stops: props.nums("tabStops"),
             tab_leader: props.str("tabLeader").unwrap_or("").into(),
-            align: match props.str("align") {
-                Some("left") => TextAlign::Left,
-                Some("right") => TextAlign::Right,
-                Some("center") => TextAlign::Center,
-                Some("justify") => TextAlign::Justify,
-                _ => TextAlign::Unset,
+            tab_size: match props.get("tabSize") {
+                Some(text @ Value::String(_)) => Tab::Pixels(number(text).unwrap_or(0.)),
+                size => Tab::Spaces(size.and_then(number).unwrap_or(8.)),
             },
+            align: align(props, "align")?.unwrap_or(TextAlign::Start),
+            align_last: align(props, "alignLast")?,
             direction: match props.str("direction") {
                 Some("rtl") => Direction::Rtl,
                 Some("auto") => Direction::Auto,
@@ -733,6 +821,20 @@ impl TextOptions {
             orientation: props.num("orientation").unwrap_or(0.) as i32,
             vertical: Vertical::new(props)?,
         })
+    }
+
+    /// How a line is aligned: to one side, or both.
+    pub fn align_of(&self, last: bool, rtl: bool) -> TextAlign {
+        let align = match (last, self.align) {
+            (true, align) if self.align_last.is_some() => self.align_last.unwrap_or(align),
+            (true, TextAlign::Justify) => TextAlign::Start,
+            (_, align) => align,
+        };
+        match (align, rtl) {
+            (TextAlign::Start, false) | (TextAlign::End, true) => TextAlign::Left,
+            (TextAlign::Start, true) | (TextAlign::End, false) => TextAlign::Right,
+            _ => align,
+        }
     }
 
     /// Whether the lines run from top to bottom, or the other way round.

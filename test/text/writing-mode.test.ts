@@ -123,8 +123,13 @@ describe("writingMode", () => {
     expect(await wrapped("一二三四。五", 80)).toEqual(["一二三", "四。五"]);
     expect(await wrapped("一二三「四」", 80)).toEqual(["一二三", "「四」"]);
     expect(await wrapped("一二「っ」", 60)).toEqual(["一二", "「っ」"]);
-    expect(await wrapped("スーパー", 60)).toEqual(["スー", "パー"]);
+    expect(await wrapped("スーパー", 60)).toEqual(["スーパ", "ー"]);
     expect(await wrapped("一二abc三", 60)).toEqual(["一二", "abc三"]);
+  });
+
+  test("a line can be strict about what it begins with", async () => {
+    const node = text("スーパー").height(60).lineBreak("strict");
+    expect(linesOf(await layout(node))).toEqual(["スー", "パー"]);
   });
 
   test("punctuation after a span stays with it", async () => {

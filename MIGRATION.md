@@ -30,7 +30,9 @@ npm install shiki           # if you use sone/shiki
 Compare your documents for these.
 
 **Text**
-- Lines can break in other places, mostly in Khmer. No line begins with a full stop, a hyphen or a closing quote any more, and none ends with an opening quote.
+- Lines can break in other places, mostly in Khmer. They now end where they do in Chrome: Chinese and Japanese between letters, and no line begins with a full stop or a closing quote.
+- A blank line, `"\n\n"`, is as high as other lines, and a tab goes to the next multiple of eight spaces.
+- Text with `.direction("rtl")` begins at the right. For the left, use `.align("left")`.
 - Some rows with wrapped text are taller, where the text used to run over the edge.
 - A gradient in the color of a text begins and ends with each span and line, instead of at the corner of the whole text.
 - `.lineHeight("18px")` is 18 pixels. It used to be 18 times the font size.
@@ -90,7 +92,7 @@ Compare your documents for these.
 | Drawing on a canvas with `getContext("2d")` | A `Path`, or a `Photo` with an SVG, in the document |
 | `canvas.toFile()`, `.saveAs()` and `.toURL()` | `writeFile("a.png", await canvas.toBufferAsync("png"))` |
 | `.preserveAspectRatio()` | Leave it out |
-| `.hyphenate()` | Nothing: words are not divided. `.textWrap("pretty")` makes the ends of lines more even |
+| `.hyphenate()` | Soft hyphens, `"\u00ad"`, which the npm package `hyphen` puts into words |
 | `.apply({ width: 100 })` | `.width(100)` |
 | `.apply({ gridColumnSpan: 2 })` | `.gridColumn("span 2")` |
 | `.boxSizing()` | A `Column` with the size and padding around a `Text`; other nodes already include their padding |

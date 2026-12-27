@@ -20,7 +20,12 @@ use skia_safe::{
 };
 
 use super::{look::Look, range::Ranges, vertical::Heights};
-use crate::{doc::FontSpec, error::Result, paint::pdf::Run, text::breaks};
+use crate::{
+    doc::FontSpec,
+    error::Result,
+    paint::pdf::Run,
+    text::breaks::{self, Breaks, Rules},
+};
 
 /// A FreeType font manager holding no fonts. System fonts are never consulted:
 /// text can only use typefaces the application registered.
@@ -295,7 +300,7 @@ pub struct Fonts {
     paragraphs: Cache<(Rc<Paragraph>, f32)>,
     runs: Cache<Rc<Vec<Run>>>,
     metrics: HashMap<String, (f32, f32)>,
-    words: Cache<Rc<Vec<usize>>>,
+    breaks: Cache<Rc<Breaks>>,
     forms: HashMap<u32, Rc<Forms>>,
     pub(super) heights: HashMap<u32, Rc<Heights>>,
     /// What the user should know, each once: new ones, and all there were.
@@ -345,7 +350,7 @@ impl Fonts {
             paragraphs: Cache::new(1024),
             runs: Cache::new(1024),
             metrics: HashMap::new(),
-            words: Cache::new(8192),
+            breaks: Cache::new(8192),
             forms: HashMap::new(),
             heights: HashMap::new(),
             notes: Vec::new(),
@@ -567,6 +572,11 @@ impl Fonts {
         })
     }
 
+    /// Whether the first font of a text has this character.
+    pub fn has(&self, spec: &FontSpec, c: char) -> Result<bool> {
+        Ok(self.main(spec)?.unichar_to_glyph(c as i32) != 0)
+    }
+
     /// Whether a feature gives every letter of `text` another glyph.
     pub fn covers(&mut self, plain: &FontSpec, changed: &FontSpec, text: &str) -> Result<bool> {
         let lying = |font: &FontSpec| font.with(|font| font.vertical = false);
@@ -585,38 +595,17 @@ impl Fonts {
         Ok(found && !same && plain.ids().count() == changed.ids().count())
     }
 
-    /// Where `text` may break, cached because autofit asks at every size.
-    pub fn words(&mut self, text: &str) -> Rc<Vec<usize>> {
-        if let Some(found) = self.words.get(text) {
+    /// Where the lines of `text` may end, cached because autofit asks at every
+    /// size.
+    pub fn breaks(&mut self, text: &str, rules: Rules) -> Rc<Breaks> {
+        let mut key = String::with_capacity(text.len() + 2);
+        key.extend(rules.key());
+        key.push_str(text);
+        if let Some(found) = self.breaks.get(&key) {
             return found;
         }
-        let words = Rc::new(breaks::words(text));
-        self.words.insert(text.into(), words.clone());
-        words
-    }
-
-    /// The same for lines from top to bottom.
-    pub fn letters(&mut self, text: &str) -> Rc<Vec<usize>> {
-        self.found("\u{4}", text, breaks::upright)
-    }
-
-    /// The same for lines that only break at spaces.
-    pub fn spaces(&mut self, text: &str) -> Rc<Vec<usize>> {
-        self.found("\u{5}", text, breaks::spaces)
-    }
-
-    fn found(
-        &mut self,
-        kind: &str,
-        text: &str,
-        find: impl FnOnce(&str) -> Vec<usize>,
-    ) -> Rc<Vec<usize>> {
-        let key = [kind, text].concat();
-        if let Some(found) = self.words.get(&key) {
-            return found;
-        }
-        let breaks = Rc::new(find(text));
-        self.words.insert(key, breaks.clone());
+        let breaks = Rc::new(breaks::breaks(text, rules));
+        self.breaks.insert(key, breaks.clone());
         breaks
     }
 
@@ -672,6 +661,12 @@ impl Fonts {
                 end + lead - run.origin().x
             });
             let count = run.count();
+            // Among text in both directions, the first on the line can be cut out of
+            // a longer run, which begins before the line does.
+            let begin = match before.is_none() && starts[..count].iter().all(|s| *s > 0) {
+                true => (lead - run.origin().x).max(0.),
+                false => begin,
+            };
             let mut font = run.font().clone();
             font.set_scale_x(font.scale_x() * spec.scale);
             let (_, metrics) = font.metrics();

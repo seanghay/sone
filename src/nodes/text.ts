@@ -95,6 +95,9 @@ export interface SpanProps {
   /** background highlight */
   highlightColor?: ColorValue | null;
 
+  /** `nowrap` keeps it on one line, while the text around it wraps */
+  textWrap?: "nowrap";
+
   /** Where a click leads, in PDF and SVG. */
   link?: string;
 }
@@ -109,13 +112,61 @@ export interface SpanProps {
 export type TextWrap = "wrap" | "nowrap" | "balance" | "pretty";
 
 /**
- * Where lines can end:
+ * Where lines can end, as in CSS:
  * - `normal` after a word, which Khmer, Thai, Lao and Burmese have no spaces
  *   between, and after nearly every letter in Chinese and Japanese
- * - `keep-all` only at spaces in these too. A part that is too long for a line
- *   still breaks as usual.
+ * - `break-all` after any letter, so that every line is full
+ * - `keep-all` only at spaces and punctuation in these too. A part that is too
+ *   long for a line still breaks as usual.
  */
-export type WordBreak = "normal" | "keep-all";
+export type WordBreak = "normal" | "break-all" | "keep-all";
+
+/**
+ * How strict lines are about what they begin with, as in CSS:
+ * - `auto` what browsers do
+ * - `loose` for short lines, as in newspapers: `々` and `…` can begin one
+ * - `normal` like `loose`, but not before `々`, `…` and some others
+ * - `strict` not before small kana, such as `っ` and `ー`, either
+ * - `anywhere` after any letter, space or punctuation
+ */
+export type LineBreak = "auto" | "loose" | "normal" | "strict" | "anywhere";
+
+/**
+ * What happens to a word that is longer than its line, as in CSS:
+ * - `break-word` divides it, which is the default here
+ * - `anywhere` too, and a box around the text can get as narrow as a letter
+ * - `normal` lets it run over the end
+ */
+export type OverflowWrap = "break-word" | "anywhere" | "normal";
+
+/**
+ * Whether lines can end at a soft hyphen, `"\u00ad"`, which then shows a hyphen:
+ * - `manual` they can
+ * - `none` they cannot
+ */
+export type Hyphens = "manual" | "none";
+
+/**
+ * What to do with spaces, tabs and line breaks, as in CSS:
+ * - `preserve` keeps them all, like `white-space: pre-wrap`
+ * - `collapse` turns any number of them into one space, like HTML
+ * - `preserve-breaks` does too, but keeps line breaks, like `pre-line`
+ * - `break-spaces` keeps them all, and those at the end of a line take up room
+ */
+export type WhiteSpaceCollapse =
+  | "preserve"
+  | "collapse"
+  | "preserve-breaks"
+  | "break-spaces";
+
+/** `start` is where lines begin, which is on the right for Arabic. */
+export type TextAlign =
+  | "left"
+  | "right"
+  | "center"
+  | "justify"
+  | "start"
+  | "end";
 
 /**
  * Where the lines of `.align("justify")` get wider:
@@ -129,7 +180,7 @@ export type TextJustify = "inter-word" | "inter-character";
  * Text block properties extending span properties
  */
 export interface TextProps
-  extends Omit<SpanProps, "direction">,
+  extends Omit<SpanProps, "direction" | "textWrap">,
     Omit<LayoutProps, "direction"> {
   /** clamp visible lines before drawing */
   maxLines?: number;
@@ -151,13 +202,27 @@ export interface TextProps
   tabStops?: Length[];
   /** character used to fill tab stop gaps, e.g. "." for dot leader (MS Word style) */
   tabLeader?: string;
+  /** how far apart tab stops are: a number of spaces, or a length */
+  tabSize?: number | string;
   /** text alignment */
-  align?: "left" | "right" | "center" | "justify";
+  align?: TextAlign;
+  /** alignment of the last line of each paragraph, if it is not the same */
+  alignLast?: TextAlign | "auto";
 
   /** where lines break, as in CSS */
   textWrap?: TextWrap;
   /** where lines can end */
   wordBreak?: WordBreak;
+  /** how strict lines are about what they begin with */
+  lineBreak?: LineBreak;
+  /** what happens to a word that is longer than its line */
+  overflowWrap?: OverflowWrap;
+  /** whether lines can end at a soft hyphen */
+  hyphens?: Hyphens;
+  /** what a line ends with at a soft hyphen */
+  hyphenateCharacter?: string;
+  /** what to do with spaces, tabs and line breaks */
+  whiteSpaceCollapse?: WhiteSpaceCollapse;
   /** where justified lines get wider */
   textJustify?: TextJustify;
 
@@ -207,6 +272,7 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "direction"
     | "writingMode"
     | "fontVariations"
+    | "hyphenateCharacter"
     | "fontFeatures"
     | "underlineOffset"
     | "link"
@@ -220,6 +286,7 @@ export type DefaultTextProps = RequiredNonNullValues<
     | "direction"
     | "writingMode"
     | "fontVariations"
+    | "hyphenateCharacter"
     | "fontFeatures"
     | "underlineOffset"
     | "link"
@@ -313,6 +380,11 @@ export interface SpanNode extends SpanPropsBuilder<SpanNode> {
   /** the text content */
   children: string;
   /**
+   * `nowrap` keeps it on one line, while the text around it wraps
+   * @example Text("Call ", Span("012 345 678").textWrap("nowrap"))
+   */
+  textWrap(value: "nowrap"): SpanNode;
+  /**
    * Make it a link, in PDF and SVG
    * @param url `http:`, `https:`, `mailto:` or `tel:`, or `#` and the name of an
    *   `.anchor()`
@@ -335,7 +407,7 @@ export interface TextPropsBuilder<T>
       | "display"
       | "overflow"
     >,
-    Omit<SpanPropsBuilder<T>, "props" | "direction"> {
+    Omit<SpanPropsBuilder<T>, "props" | "direction" | "textWrap"> {
   maxLines(value: NonUndefined<TextProps["maxLines"]>): T;
   textOverflow(value: NonUndefined<TextProps["textOverflow"]>): T;
   /**
@@ -346,11 +418,23 @@ export interface TextPropsBuilder<T>
   lineHeight(value: NonUndefined<TextProps["lineHeight"]>): T;
   paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T;
   align(value: NonUndefined<TextProps["align"]>): T;
+  /**
+   * Align the last line of each paragraph in another way, such as `justify` for
+   * a title that goes from one side to the other.
+   */
+  alignLast(value: NonUndefined<TextProps["alignLast"]>): T;
   /** Space before the first line of a paragraph */
   indent(value: NonUndefined<TextProps["indentSize"]>): T;
   /** Space before every line of a paragraph but the first */
   hangingIndent(value: NonUndefined<TextProps["hangingIndentSize"]>): T;
   tabStops(...values: Length[]): T;
+  /**
+   * How far apart tab stops are, for text without `.tabStops()`: a number of
+   * spaces, which is 8 unless it is set, or a length.
+   * @example tabSize(4)
+   * @example tabSize("20px")
+   */
+  tabSize(value: NonUndefined<TextProps["tabSize"]>): T;
   tabLeader(char: NonUndefined<TextProps["tabLeader"]>): T;
   autofit(value?: NonUndefined<TextProps["autofit"]>): T;
   minSize(value: NonUndefined<TextProps["minSize"]>): T;
@@ -380,9 +464,29 @@ export interface TextPropsBuilder<T>
   textWrap(value: TextWrap): T;
   /**
    * `keep-all` only ends lines at spaces, for a Khmer name that should stay
-   * whole. Unlike in CSS, that goes for every script.
+   * whole. Unlike in CSS, that goes for every script. `break-all` ends them after
+   * any letter.
    */
   wordBreak(value: WordBreak): T;
+  /**
+   * How strict lines are about what they begin with, mostly for Japanese and
+   * Chinese. `anywhere` ends them after any character.
+   */
+  lineBreak(value: LineBreak): T;
+  /**
+   * What happens to a word that is longer than its line. It is divided, unless
+   * this is `normal`.
+   */
+  overflowWrap(value: OverflowWrap): T;
+  /** `none` makes nothing of soft hyphens, `"\u00ad"`. */
+  hyphens(value: Hyphens): T;
+  /** What a line ends with at a soft hyphen, instead of a hyphen */
+  hyphenateCharacter(value: string): T;
+  /**
+   * What to do with spaces, tabs and line breaks. All are kept, unless this is
+   * `collapse`, for text that is written over several lines of code.
+   */
+  whiteSpaceCollapse(value: WhiteSpaceCollapse): T;
   /**
    * Where the lines of `.align("justify")` get wider: only at the spaces, or
    * between all letters with `inter-character`, as for Khmer.
@@ -419,7 +523,7 @@ export type TextDefaultProps = Omit<TextProps, keyof LayoutProps | "baseline"> &
   Pick<TextProps, "direction">;
 
 export interface TextDefaultPropsBuilder<T>
-  extends Omit<SpanPropsBuilder<T>, "props" | "direction"> {
+  extends Omit<SpanPropsBuilder<T>, "props" | "direction" | "textWrap"> {
   props: TextDefaultProps;
   /** The direction of the paragraphs in it, not of its boxes */
   direction(value: NonUndefined<TextProps["direction"]>): T;
@@ -427,6 +531,20 @@ export interface TextDefaultPropsBuilder<T>
   textWrap(value: TextWrap): T;
   /** See `.wordBreak()` of `Text` */
   wordBreak(value: WordBreak): T;
+  /** See `.lineBreak()` of `Text` */
+  lineBreak(value: LineBreak): T;
+  /** See `.overflowWrap()` of `Text` */
+  overflowWrap(value: OverflowWrap): T;
+  /** See `.hyphens()` of `Text` */
+  hyphens(value: Hyphens): T;
+  /** See `.hyphenateCharacter()` of `Text` */
+  hyphenateCharacter(value: string): T;
+  /** See `.whiteSpaceCollapse()` of `Text` */
+  whiteSpaceCollapse(value: WhiteSpaceCollapse): T;
+  /** See `.tabSize()` of `Text` */
+  tabSize(value: NonUndefined<TextProps["tabSize"]>): T;
+  /** See `.alignLast()` of `Text` */
+  alignLast(value: NonUndefined<TextProps["alignLast"]>): T;
   /** See `.textJustify()` of `Text` */
   textJustify(value: TextJustify): T;
   /** See `.maxLines()` of `Text` */
@@ -460,8 +578,31 @@ function checkTag(tag: string, what: string, example: string): void {
 }
 
 const WRAPS: TextWrap[] = ["wrap", "nowrap", "balance", "pretty"];
-const BREAKS: WordBreak[] = ["normal", "keep-all"];
+const BREAKS: WordBreak[] = ["normal", "break-all", "keep-all"];
+const STRICTNESS: LineBreak[] = [
+  "auto",
+  "loose",
+  "normal",
+  "strict",
+  "anywhere",
+];
+const OVERFLOWS: OverflowWrap[] = ["break-word", "anywhere", "normal"];
+const HYPHENS: Hyphens[] = ["manual", "none"];
+const COLLAPSES: WhiteSpaceCollapse[] = [
+  "preserve",
+  "collapse",
+  "preserve-breaks",
+  "break-spaces",
+];
 const JUSTIFIES: TextJustify[] = ["inter-word", "inter-character"];
+const ALIGNS: TextAlign[] = [
+  "left",
+  "right",
+  "center",
+  "justify",
+  "start",
+  "end",
+];
 
 function checkOne<V>(method: string, value: V, known: V[]): V {
   if (known.includes(value)) return value;
@@ -471,7 +612,104 @@ function checkOne<V>(method: string, value: V, known: V[]): V {
   );
 }
 
-function spanPropsBuilder<T>(props: SpanProps = {}): SpanPropsBuilder<T> {
+/** What says how the lines of a text are made, for `Text` and `TextDefault`. */
+function linesBuilder<T>(
+  props: TextProps | TextDefaultProps,
+): Pick<
+  TextPropsBuilder<T>,
+  | "align"
+  | "alignLast"
+  | "hyphenateCharacter"
+  | "hyphens"
+  | "lineBreak"
+  | "overflowWrap"
+  | "tabSize"
+  | "textJustify"
+  | "textWrap"
+  | "whiteSpaceCollapse"
+  | "wordBreak"
+> {
+  return {
+    align(value) {
+      props.align = checkOne("align", value, ALIGNS);
+      return this as unknown as T;
+    },
+    alignLast(value) {
+      props.alignLast = checkOne("alignLast", value, ["auto", ...ALIGNS]);
+      return this as unknown as T;
+    },
+    hyphenateCharacter(value) {
+      if (typeof value !== "string") {
+        throw new TypeError(
+          `.hyphenateCharacter() takes a string, not ${JSON.stringify(value)}.`,
+        );
+      }
+      props.hyphenateCharacter = value;
+      return this as unknown as T;
+    },
+    hyphens(value) {
+      if ((value as string) === "auto") {
+        throw new TypeError(
+          'Sone has no dictionaries to divide words with, so .hyphens("auto") does not work. Put a soft hyphen, "\\u00ad", where a word can be divided. The npm package "hyphen" does that.',
+        );
+      }
+      props.hyphens = checkOne("hyphens", value, HYPHENS);
+      return this as unknown as T;
+    },
+    lineBreak(value) {
+      const old = { "knuth-plass": "pretty", greedy: "wrap" }[value as string];
+      if (old != null) {
+        throw new Error(
+          `.lineBreak(${JSON.stringify(value)}) has another name in Sone 2. Use .textWrap(${JSON.stringify(old)}).`,
+        );
+      }
+      props.lineBreak = checkOne("lineBreak", value, STRICTNESS);
+      return this as unknown as T;
+    },
+    overflowWrap(value) {
+      props.overflowWrap = checkOne("overflowWrap", value, OVERFLOWS);
+      return this as unknown as T;
+    },
+    tabSize(value) {
+      if (!(typeof value === "string" || value >= 0)) {
+        throw new TypeError(
+          `.tabSize() takes a number of spaces or a length, not ${JSON.stringify(value)}.`,
+        );
+      }
+      props.tabSize = value;
+      return this as unknown as T;
+    },
+    textJustify(value) {
+      props.textJustify = checkOne("textJustify", value, JUSTIFIES);
+      return this as unknown as T;
+    },
+    textWrap(value) {
+      props.textWrap = checkOne("textWrap", value, WRAPS);
+      return this as unknown as T;
+    },
+    whiteSpaceCollapse(value) {
+      props.whiteSpaceCollapse = checkOne(
+        "whiteSpaceCollapse",
+        value,
+        COLLAPSES,
+      );
+      return this as unknown as T;
+    },
+    wordBreak(value) {
+      if ((value as string) === "auto-phrase") {
+        throw new TypeError(
+          'Sone does not know the phrases of Japanese, so .wordBreak("auto-phrase") does not work. Use .wordBreak("keep-all") and put a zero-width space, "\\u200b", between them. The npm package "budoux" finds them.',
+        );
+      }
+      props.wordBreak = checkOne("wordBreak", value, BREAKS);
+      return this as unknown as T;
+    },
+  };
+}
+
+function spanPropsBuilder<T>(
+  props: SpanProps = {},
+): Omit<SpanPropsBuilder<T>, "textWrap"> {
   return {
     ...RENAMED_IN_SPANS,
     props,
@@ -620,6 +858,7 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
     ...spanPropsBuilder(props as SpanProps),
     ...RENAMED_IN_TEXT,
     ...REMOVED_FROM_TEXT,
+    ...linesBuilder<T>(props),
     maxLines(value) {
       props.maxLines = value;
       return this as unknown as T;
@@ -650,10 +889,6 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
     },
     paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T {
       props.paragraphSpacing = value;
-      return this as unknown as T;
-    },
-    align(value: NonUndefined<TextProps["align"]>): T {
-      props.align = value;
       return this as unknown as T;
     },
     indent(value: NonUndefined<TextProps["indentSize"]>): T {
@@ -689,18 +924,6 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
       props.clipImage = value;
       return this as unknown as T;
     },
-    textWrap(value: TextWrap): T {
-      props.textWrap = checkOne("textWrap", value, WRAPS);
-      return this as unknown as T;
-    },
-    wordBreak(value: WordBreak): T {
-      props.wordBreak = checkOne("wordBreak", value, BREAKS);
-      return this as unknown as T;
-    },
-    textJustify(value: TextJustify): T {
-      props.textJustify = checkOne("textJustify", value, JUSTIFIES);
-      return this as unknown as T;
-    },
     baseline(value: NonUndefined<TextProps["baseline"]>): T {
       props.baseline = value;
       return this as unknown as T;
@@ -727,6 +950,10 @@ export function Span(children: string): SpanNode {
     type: "span",
     children,
     ...spanPropsBuilder<SpanNode>(props),
+    textWrap(value) {
+      props.textWrap = checkOne("textWrap", value, ["nowrap"]);
+      return this;
+    },
     link(url) {
       props.link = checkLink(url);
       return this;
@@ -751,21 +978,10 @@ function textDefaultPropsBuilder<T>(
   return {
     ...spanPropsBuilder(props as SpanProps),
     ...RENAMED_IN_TEXT,
+    ...linesBuilder<T>(props),
     direction(value: NonUndefined<TextProps["direction"]>): T {
       checkDirection(value, ["ltr", "rtl", "auto"]);
       props.direction = value;
-      return this as unknown as T;
-    },
-    textWrap(value: TextWrap): T {
-      props.textWrap = checkOne("textWrap", value, WRAPS);
-      return this as unknown as T;
-    },
-    wordBreak(value: WordBreak): T {
-      props.wordBreak = checkOne("wordBreak", value, BREAKS);
-      return this as unknown as T;
-    },
-    textJustify(value: TextJustify): T {
-      props.textJustify = checkOne("textJustify", value, JUSTIFIES);
       return this as unknown as T;
     },
     maxLines(value) {
@@ -782,10 +998,6 @@ function textDefaultPropsBuilder<T>(
     },
     paragraphSpacing(value: NonUndefined<TextProps["paragraphSpacing"]>): T {
       props.paragraphSpacing = value;
-      return this as unknown as T;
-    },
-    align(value: NonUndefined<TextProps["align"]>): T {
-      props.align = value;
       return this as unknown as T;
     },
     indent(value: NonUndefined<TextProps["indentSize"]>): T {

@@ -429,7 +429,8 @@ impl Painter<'_> {
             draw(self.canvas, &self.runs(placed)?, paint);
             return Ok(());
         }
-        if let (Some((shape, start, end)), false) = (&placed.segment.shape, stretches || placed.rtl)
+        if let (Some((shape, start, end)), false) =
+            (&placed.segment.shape, stretches || !placed.is_level())
         {
             let at = (placed.x, placed.baseline);
             if shape.paint(self.canvas, (*start, *end), at, paint) {
@@ -474,7 +475,9 @@ impl Painter<'_> {
     fn runs(&mut self, placed: &Placed) -> Result<Vec<pdf::Run>> {
         let segment = placed.segment;
         let stretches = placed.stretch != 0. && segment.spaces() > 0;
-        if let (Some((shape, start, end)), false) = (&segment.shape, stretches || placed.rtl) {
+        if let (Some((shape, start, end)), false) =
+            (&segment.shape, stretches || !placed.is_level())
+        {
             let at = (placed.x, placed.baseline);
             if let Some(runs) = shape.runs((*start, *end), at, placed.apart) {
                 return Ok(runs);

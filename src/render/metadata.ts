@@ -123,8 +123,8 @@ export interface SoneMetadataNode {
     | TableCellProps;
   children?: SoneMetadataNode[];
   /**
-   * The text as it was given, except for `textTransform`: strings, and spans
-   * with their style. A box is `"\ufffc"` here and in `paragraphs`, and is in
+   * The text as it was given, except for `textTransform` and
+   * `whiteSpaceCollapse`: strings, and spans with their style. A box is `"\ufffc"` here and in `paragraphs`, and is in
    * `children` if it is not cut off.
    */
   text?: Array<string | [text: string, style: number]>;

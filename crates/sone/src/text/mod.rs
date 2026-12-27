@@ -1,4 +1,5 @@
 //! Paragraph layout: line breaking, alignment, tabs and truncation.
+pub mod bidi;
 pub mod breaks;
 pub mod floats;
 pub mod fonts;
@@ -10,12 +11,13 @@ use std::rc::Rc;
 
 use crate::{
     doc::{
-        Direction, FontSpec, LineHeight, Script, Span, Spread, Style, Text, TextAlign, TextOptions,
-        Vertical, OBJECT,
+        Direction, FontSpec, LineHeight, Overflow, Script, Span, Spread, Style, Tab, Text,
+        TextAlign, TextOptions, Vertical, OBJECT,
     },
     error::Result,
     layout::Boxed,
     text::{
+        breaks::{Breaks, Rules, SOFT_HYPHEN},
         floats::{Float, Side},
         fonts::{Fonts, Shape},
     },
@@ -24,9 +26,10 @@ use crate::{
 /// Slack when comparing widths, so text sized to its own width still fits after
 /// a round trip through layout.
 const EPSILON: f32 = 0.01;
+/// How far apart tab stops are after those that are given.
 const DEFAULT_TAB: f32 = 40.;
 const MIN_TAB: f32 = 4.;
-const SPACES: [char; 2] = [' ', '\t'];
+const SPACES: [char; 3] = [' ', '\t', '\u{3000}'];
 
 #[derive(Clone)]
 pub struct Segment {
@@ -47,6 +50,16 @@ pub struct Segment {
     pub link: i32,
     /// Where the text came from: piece, start and end.
     source: Option<(usize, usize, usize)>,
+    /// The piece that a box is.
+    place: Option<usize>,
+    /// Whether it shows that a word goes on in the next line.
+    hyphen: bool,
+    /// How deep it is nested in text of other directions: from right to left if
+    /// that is odd.
+    pub level: u8,
+    /// If its span has a direction of its own: which piece it is of, and the level
+    /// of that as a whole.
+    isolate: Option<(usize, u8)>,
 }
 
 impl Segment {
@@ -67,9 +80,7 @@ impl Segment {
     fn letters(&self) -> Option<usize> {
         match &self.shape {
             _ if self.inline.is_some() => Some(1),
-            Some((shape, start, end)) if self.style.rtl != Some(true) => {
-                shape.letters(*start, *end)
-            }
+            Some((shape, start, end)) if self.level == 0 => shape.letters(*start, *end),
             _ => None,
         }
     }
@@ -169,7 +180,9 @@ pub struct Line {
     pub baseline: f32,
     pub width: f32,
     pub height: f32,
-    /// Spaces that justification may widen; none on the last line.
+    /// The side it is at, or whether it goes from one to the other.
+    align: TextAlign,
+    /// Spaces that justification may widen.
     pub spaces: usize,
     /// Gaps between letters that it widens instead.
     pub gaps: usize,
@@ -228,31 +241,96 @@ struct Piece<'a> {
     shift: f32,
     inline: Option<Inline>,
     link: i32,
-    words: Rc<Vec<usize>>,
-    /// Where it can break if it is too long for a line otherwise.
-    finer: Rc<Vec<usize>>,
-    /// Whether it cannot begin a line. Only vertical text, and text that breaks
-    /// at spaces, looks past the ends of spans for that.
+    /// Where the lines of the paragraph can end, and where in it this begins.
+    breaks: Rc<Breaks>,
+    from: usize,
+    /// Whether it cannot begin a line.
     stays: bool,
+    /// Whether it cannot even if nothing else fits, as it follows a space in text
+    /// that does not wrap.
+    glued: bool,
+    /// The distance between its tab stops, if it has tabs.
+    tab: f32,
 }
 
-/// Find where a paragraph can break, whatever spans it consists of.
-fn break_across(fonts: &mut Fonts, pieces: &mut [Piece], options: &TextOptions) {
-    let text: String = pieces.iter().map(|piece| piece.text).collect();
-    let breaks = match options.keep_all {
-        true => fonts.spaces(&text),
-        false => fonts.letters(&text),
-    };
-    let mut start = 0;
-    for piece in pieces {
-        let end = start + piece.text.len();
-        let first = breaks.partition_point(|at| *at <= start);
-        let last = breaks.partition_point(|at| *at < end);
-        let inside = breaks[first..last.max(first)].iter();
-        piece.words = Rc::new(inside.map(|at| at - start).collect());
-        piece.stays = start > 0 && breaks.binary_search(&start).is_err();
-        start = end;
+impl Piece<'_> {
+    fn floats(&self) -> bool {
+        self.inline.as_ref().is_some_and(|i| i.float.is_some())
     }
+
+    /// The text to find breaks in, where a float is not in the way.
+    fn seen(&self) -> &str {
+        match self.floats() {
+            true => "",
+            false => self.text,
+        }
+    }
+
+    /// Where lines can end in it.
+    fn ends(&self, finer: bool) -> impl Iterator<Item = usize> + '_ {
+        let all = match finer {
+            _ if self.style.nowrap || self.inline.is_some() => &[],
+            true => self.breaks.finer.as_slice(),
+            false => self.breaks.at.as_slice(),
+        };
+        let first = all.partition_point(|at| *at <= self.from);
+        let last = all.partition_point(|at| *at < self.from + self.text.len());
+        all[first..last.max(first)].iter().map(|at| at - self.from)
+    }
+}
+
+/// Find where the lines of a paragraph can end, whatever spans it consists of.
+fn break_across(fonts: &mut Fonts, pieces: &mut [Piece], rules: Rules) {
+    let breaks = match pieces {
+        [piece] => fonts.breaks(piece.seen(), rules),
+        _ => {
+            let text: String = pieces.iter().map(Piece::seen).collect();
+            fonts.breaks(&text, rules)
+        }
+    };
+    let mut from = 0;
+    let mut glued = false;
+    for piece in pieces {
+        piece.breaks = breaks.clone();
+        piece.from = from;
+        piece.glued = glued;
+        piece.stays = from > 0
+            && (glued
+                || breaks.at.binary_search(&from).is_err()
+                || (piece.style.nowrap && piece.text.starts_with(SPACES)));
+        if !piece.seen().is_empty() {
+            glued = piece.style.nowrap && piece.text.ends_with(SPACES);
+        }
+        from += piece.seen().len();
+    }
+}
+
+/// An unbreakable stretch of text in one piece.
+#[derive(Clone, Copy)]
+struct Chunk {
+    piece: usize,
+    start: usize,
+    end: usize,
+    /// Whether a line cannot end before it, and whether that is so even if
+    /// nothing else fits.
+    stays: bool,
+    glued: bool,
+    /// Whether it is spaces, which are not seen at the end of a line.
+    blank: bool,
+    /// Whether a line that ends after it gets a hyphen.
+    soft: bool,
+}
+
+/// A chunk, and an offset in its piece.
+type Place = (usize, usize);
+
+/// Where a line can end, to go back to if what follows does not fit.
+struct End {
+    segments: usize,
+    next: Place,
+    hyphen: Option<Segment>,
+    floats: usize,
+    waiting: usize,
 }
 
 struct Breaker<'a> {
@@ -265,18 +343,12 @@ struct Breaker<'a> {
     fixed: Option<(f32, f32)>,
 }
 
-fn is_rtl(c: char) -> bool {
-    matches!(c,
-        '\u{590}'..='\u{74f}' | '\u{750}'..='\u{77f}' | '\u{7c0}'..='\u{86f}'
-        | '\u{8a0}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
-}
-
 /// First-strong direction (UBA rules P2 and P3).
 fn starts_rtl<'a>(mut texts: impl Iterator<Item = &'a str>) -> bool {
     texts
         .find_map(|text| {
             text.chars()
-                .find_map(|c| (is_rtl(c) || c.is_alphabetic()).then(|| is_rtl(c)))
+                .find_map(|c| (bidi::is_rtl(c) || c.is_alphabetic()).then(|| bidi::is_rtl(c)))
         })
         .unwrap_or(false)
 }
@@ -327,6 +399,10 @@ fn scripted(fonts: &mut Fonts, style: Rc<Style>, text: &str) -> Result<(Rc<Style
     }
     Ok((Rc::new(small), shift))
 }
+
+/// What a hyphen costs in a paragraph with even gaps: as much as a line that ends
+/// a tenth of its width early.
+const HYPHENATED: f32 = 1000.;
 
 /// The `max_width` that puts each word on a line of its own.
 pub const WORDS: f32 = f32::NEG_INFINITY;
@@ -387,9 +463,11 @@ pub fn layout(
     };
 
     let (mut floats, mut top, mut spacing) = (Vec::new(), 0., 0.);
+    let last = blocks.len() - 1;
     let mut paragraphs = blocks
         .into_iter()
-        .map(|block| {
+        .enumerate()
+        .map(|(index, block)| {
             let mut pieces = Vec::with_capacity(block.len());
             for (style, span, text, inline) in block {
                 if let Some(inline) = inline {
@@ -403,9 +481,11 @@ pub fn layout(
                     };
                     pieces.push(Piece {
                         shape: Rc::new(Shape::blank(text, width)),
-                        words: Rc::default(),
-                        finer: Rc::default(),
+                        breaks: Rc::default(),
+                        from: 0,
                         stays: false,
+                        glued: false,
+                        tab: 0.,
                         ascent,
                         descent: height - ascent,
                         shift: 0.,
@@ -425,20 +505,18 @@ pub fn layout(
                     heights = shape.fit(heights);
                 }
                 let (ascent, descent) = heights;
-                let words = match options.vertical {
-                    _ if options.nowrap => Rc::default(),
-                    None => fonts.words(text),
-                    Some(_) if options.keep_all => fonts.letters(text),
-                    Some(_) => Rc::default(),
+                let tab = match options.tab_size {
+                    _ if !text.contains('\t') => 0.,
+                    Tab::Pixels(pixels) => pixels,
+                    Tab::Spaces(count) => count * fonts.shape(&style.font, " ")?.width(0, 1),
                 };
                 pieces.push(Piece {
                     shape,
-                    finer: match options.keep_all {
-                        true => words.clone(),
-                        false => Rc::default(),
-                    },
-                    words,
+                    breaks: Rc::default(),
+                    from: 0,
                     stays: false,
+                    glued: false,
+                    tab,
                     style,
                     text,
                     ascent,
@@ -448,18 +526,21 @@ pub fn layout(
                     link: span.link,
                 });
             }
-            if (options.vertical.is_some() || options.keep_all) && !options.nowrap {
-                break_across(fonts, &mut pieces, options);
+            if !options.nowrap {
+                break_across(fonts, &mut pieces, options.rules);
             }
+            let is_plain = !rtl && pieces.iter().all(|piece| bidi::is_plain(piece.text));
             let blank = |piece: &Piece| match &piece.inline {
                 Some(inline) => inline.float.is_some(),
                 None => piece.text.trim_matches(SPACES).is_empty(),
             };
-            let space = if pieces.iter().all(blank) {
-                0.
-            } else {
-                spacing
-            };
+            let is_blank = pieces.iter().all(blank);
+            let space = if is_blank { 0. } else { spacing };
+            // The last line break only ends the line before it. Where paragraphs
+            // have space between them, that is instead of blank lines.
+            let is_empty = pieces.iter().all(|piece| piece.seen().is_empty());
+            let is_none =
+                is_blank && (options.paragraph_spacing > 0. || (is_empty && index == last));
             let mut breaker = Breaker {
                 fonts: &mut *fonts,
                 options,
@@ -470,10 +551,22 @@ pub fn layout(
             };
             let mut lines = breaker.lines(max_width)?;
             let truncated = breaker.truncate(&mut lines, max_width)?;
+            // What makes a line without text as high as others.
+            let struts = match is_none {
+                true => Vec::new(),
+                false => {
+                    let pieces = 0..breaker.pieces.len();
+                    let texts = pieces.filter(|index| breaker.pieces[*index].inline.is_none());
+                    texts.map(|index| breaker.segment(index, 0, 0)).collect()
+                }
+            };
+            if !is_plain {
+                breaker.direct(&mut lines, rtl);
+            }
             floats = breaker.floats;
             let paragraph = Paragraph {
                 truncated,
-                ..finish(lines, options, rtl)
+                ..finish(lines, &struts, options, rtl)
             };
             if paragraph.height > 0. {
                 top += space + paragraph.height;
@@ -483,8 +576,8 @@ pub fn layout(
         })
         .collect::<Result<Vec<_>>>()?;
 
-    // Blank lines have no height, so they get no space either. That way one or
-    // two newlines between paragraphs look the same.
+    // Blank lines have no height here, so they get no space either. That way one
+    // or two newlines between paragraphs look the same.
     for paragraph in paragraphs.iter_mut().filter(|p| p.height > 0.).skip(1) {
         paragraph.space_before = options.paragraph_spacing;
     }
@@ -494,45 +587,35 @@ pub fn layout(
 impl Breaker<'_> {
     fn lines(&mut self, max_width: f32) -> Result<Vec<Line>> {
         let wraps = !self.options.nowrap && max_width.is_finite();
-        let floats = |p: &Piece| p.inline.as_ref().is_some_and(|i| i.float.is_some());
-        let mut lines = if max_width == WORDS && !self.options.nowrap {
-            self.words()?
-        } else if self.pieces.iter().any(floats) || floats::clear(&self.floats, self.top).is_some()
-        {
-            // Only one line after the other shows how much room each has.
-            return self.flowing(max_width);
-        } else if wraps && self.options.balance {
-            self.balanced(max_width)?
-        } else if let Some(lines) = (wraps && self.options.knuth_plass)
-            .then(|| self.knuth_plass(max_width))
-            .transpose()?
-            .flatten()
-        {
-            lines
-        } else {
-            self.greedy(max_width)?
-        };
-        for line in &mut lines {
-            let length = |line: &Line| line.segments.iter().map(|s| s.text.len()).sum::<usize>();
-            let before = length(line);
-            self.trim_end(&mut line.segments);
-            line.trimmed = length(line) < before;
+        if max_width == WORDS && !self.options.nowrap {
+            return self.words();
         }
-        Ok(lines)
+        // Only one line after the other shows how much room each has.
+        let flows = self.pieces.iter().any(Piece::floats)
+            || floats::clear(&self.floats, self.top).is_some();
+        if wraps && !flows && self.options.balance {
+            return self.balanced(max_width);
+        }
+        if wraps && !flows && self.options.knuth_plass {
+            if let Some(lines) = self.knuth_plass(max_width)? {
+                return Ok(lines);
+            }
+        }
+        self.greedy(max_width)
     }
 
     /// Fill one line after the other, next to floats or below them.
-    fn flowing(&mut self, max_width: f32) -> Result<Vec<Line>> {
+    fn greedy(&mut self, max_width: f32) -> Result<Vec<Line>> {
         let chunks = self.chunks();
         let (mut lines, mut top) = (Vec::new(), self.top);
-        let mut at = (0, chunks.first().map_or(0, |chunk| chunk.1));
+        let mut at = (0, 0);
         let mut kept = None;
         loop {
             if self.options.max_lines == Some(lines.len()) {
                 // The floats in lines that are left out go with them.
                 kept = Some(self.floats.len());
             }
-            let line = self.beside(&chunks, &mut at, lines.len(), top, max_width)?;
+            let line = self.fill(&chunks, &mut at, lines.len(), top, max_width)?;
             top += line.height;
             // Trailing spaces that wrapped leave nothing on the line they began.
             if lines.is_empty() || !line.segments.is_empty() {
@@ -545,12 +628,12 @@ impl Breaker<'_> {
         }
     }
 
-    /// Fill a line from `at` on, a chunk and a place in it. The higher the line,
-    /// the more floats there can be next to it.
-    fn beside(
+    /// Fill a line from `at` on. The higher the line, the more floats there can be
+    /// next to it.
+    fn fill(
         &mut self,
-        chunks: &[(usize, usize, usize)],
-        at: &mut (usize, usize),
+        chunks: &[Chunk],
+        at: &mut Place,
         index: usize,
         start: f32,
         max_width: f32,
@@ -562,22 +645,17 @@ impl Breaker<'_> {
             let mut line = self.line(index);
             let mut next = *at;
             let mut waiting = Vec::new();
+            let mut end: Option<End> = None;
+            let mut hyphen = None;
             line.taken = floats::taken(&self.floats, top, top + height);
-            while let Some(&(piece, begin, end)) = chunks.get(next.0) {
-                let from = next.1.max(begin);
+            while let Some(&chunk) = chunks.get(next.0) {
+                let from = next.1.max(chunk.start);
                 let after = (next.0 + 1, 0);
                 let room = max_width - line.taken.0 - line.taken.1;
-                let inline = self.pieces[piece].inline.clone();
+                let inline = self.pieces[chunk.piece].inline.clone();
                 if let Some((inline, side)) = inline.and_then(|i| i.float.map(|side| (i, side))) {
                     next = after;
-                    let spaces = line.segments.last().map_or(0., |tail| {
-                        let trimmed = tail.text.trim_end_matches(SPACES).len();
-                        match (&tail.shape, tail.tab) {
-                            (Some((shape, from, to)), false) => shape.width(from + trimmed, *to),
-                            _ => 0.,
-                        }
-                    });
-                    let used = line.width - spaces + inline.size().0;
+                    let used = self.visible(&line) + inline.size().0;
                     let fits = !wraps || used <= room + EPSILON;
                     // One that does not fit next to the text before it goes below
                     // the line, and so do those after it.
@@ -589,112 +667,223 @@ impl Breaker<'_> {
                     }
                     continue;
                 }
-                let width = self.width(piece, from, end, line.width);
-                let tail = match line.segments.is_empty() {
-                    true => 0.,
-                    false => self.tail(piece, end),
-                };
-                if !wraps || line.width + width + tail <= room + EPSILON {
-                    self.push(&mut line, piece, from, end)?;
+                if wraps && !line.segments.is_empty() && !chunk.stays && !chunk.blank {
+                    let hyphen = match chunks[next.0 - 1].soft {
+                        true => Some(self.hyphen(chunks[next.0 - 1].piece)?),
+                        false => None,
+                    };
+                    let used = self.visible(&line);
+                    let fits = |hyphen: &Segment| used + hyphen.width <= room + EPSILON;
+                    // A line that is too long already is as short as it gets.
+                    if used > room + EPSILON || hyphen.as_ref().is_none_or(fits) {
+                        end = Some(End {
+                            segments: line.segments.len(),
+                            next: (next.0, from),
+                            hyphen,
+                            floats: self.floats.len(),
+                            waiting: waiting.len(),
+                        });
+                    }
+                }
+                let seen = from + self.trim(chunk.piece, from, chunk.end).len();
+                let width = self.width(chunk.piece, from, seen, line.width);
+                if !wraps || chunk.blank || line.width + width <= room + EPSILON {
+                    self.push(&mut line, chunk.piece, from, chunk.end)?;
                     next = after;
                     continue;
                 }
-                let mut from = from;
-                if line.segments.is_empty() {
-                    // Rather go below a float than cut a word.
-                    let below = floats::clear(&self.floats, top);
-                    if let (Some(below), true) = (below, line.taken != (0., 0.)) {
-                        (*at, count) = (next, self.floats.len());
-                        (top, height) = (below, 0.);
-                        continue 'line;
-                    }
-                    let cut = self.fit(piece, from, end, room - line.width, line.width);
-                    self.push(&mut line, piece, from, cut)?;
-                    from = cut;
+                if let Some(end) = end {
+                    line.segments.truncate(end.segments);
+                    self.floats.truncate(end.floats);
+                    waiting.truncate(end.waiting);
+                    (next, hyphen) = (end.next, end.hyphen);
+                    line.taken = floats::taken(&self.floats, top, top + height);
+                    break;
                 }
-                // Spaces at a wrap vanish.
-                from = self.skip_spaces(piece, from, end);
-                next = if from < end { (next.0, from) } else { after };
-                break;
+                // Rather go below a float than cut a word. Those in this line would
+                // only go down with it.
+                if line.segments.is_empty() {
+                    (*at, count) = (next, self.floats.len());
+                }
+                let below = floats::clear(&self.floats[..count], top);
+                if let (Some(below), true) = (below, line.taken != (0., 0.)) {
+                    (top, height) = (below, 0.);
+                    continue 'line;
+                }
+                let first = line.segments.is_empty() || (chunk.glued && from == 0);
+                // A syllable that only fits without its hyphen.
+                if !first && !chunk.stays && chunks[next.0 - 1].soft {
+                    let before = chunks[next.0 - 1];
+                    let start = before.start.max(match next.0 - 1 == at.0 {
+                        true => at.1,
+                        false => 0,
+                    });
+                    let whole = self.pieces[before.piece].text[start..before.end].len();
+                    let letters = &self.pieces[before.piece].text[start..before.end];
+                    let last = breaks::graphemes(letters.trim_end_matches(SOFT_HYPHEN)).pop();
+                    let pushed = line.segments.last().map_or(0, |tail| tail.text.len());
+                    let divided = self.options.overflow != Overflow::Visible;
+                    if let (Some(last), true, true) = (last, divided, pushed == whole) {
+                        line.segments.pop();
+                        self.push(&mut line, before.piece, start, start + last)?;
+                        next = (next.0 - 1, start + last);
+                        break;
+                    }
+                }
+                match self.cut(chunk, from, room - line.width, line.width, first) {
+                    Some(cut) => {
+                        if cut > from {
+                            self.push(&mut line, chunk.piece, from, cut)?;
+                        }
+                        next = (next.0, cut);
+                        break;
+                    }
+                    None => {
+                        self.push(&mut line, chunk.piece, from, chunk.end)?;
+                        next = after;
+                    }
+                }
             }
 
-            let length = |line: &Line| line.segments.iter().map(|s| s.text.len()).sum::<usize>();
-            let before = length(&line);
-            self.trim_end(&mut line.segments);
-            line.trimmed = length(&line) < before;
-            settle(&mut line, self.options);
-            let taken = floats::taken(&self.floats, top, top + line.height);
-            if line.height > height + EPSILON && taken != line.taken {
-                height = line.height;
-                continue;
+            self.close(&mut line, hyphen);
+            if !self.floats.is_empty() || !waiting.is_empty() {
+                settle(&mut line, self.options);
+                let taken = floats::taken(&self.floats, top, top + line.height);
+                if line.height > height + EPSILON && taken != line.taken {
+                    height = line.height;
+                    continue;
+                }
+                for (inline, side) in waiting {
+                    let top = top + line.height;
+                    floats::add(&mut self.floats, &inline, side, top, max_width);
+                }
+                line.skip = top - start;
+                line.height += line.skip;
             }
-            for (inline, side) in waiting {
-                floats::add(
-                    &mut self.floats,
-                    &inline,
-                    side,
-                    top + line.height,
-                    max_width,
-                );
-            }
-            line.skip = top - start;
-            line.height += line.skip;
             *at = next;
             return Ok(line);
         }
     }
 
-    /// Unbreakable stretches of text: piece, start and end.
-    fn chunks(&self) -> Vec<(usize, usize, usize)> {
-        let mut out = Vec::new();
-        for (index, piece) in self.pieces.iter().enumerate() {
-            let mut start = 0;
-            for end in piece.words.iter().copied().chain([piece.text.len()]) {
-                if end > start {
-                    out.push((index, start, end));
-                    start = end;
+    /// The width of a line without the spaces at its end.
+    fn visible(&self, line: &Line) -> f32 {
+        if self.options.rules.every_space {
+            return line.width;
+        }
+        let mut width = line.width;
+        for tail in line.segments.iter().rev() {
+            let trimmed = tail.text.trim_end_matches(SPACES).len();
+            match &tail.shape {
+                _ if tail.inline.is_some() => break,
+                Some((shape, from, to)) if trimmed > 0 => {
+                    width -= shape.width(from + trimmed, *to);
+                    break;
                 }
-            }
-        }
-        out
-    }
-
-    /// The width of the pieces after a chunk that have to be on the same line.
-    fn tail(&self, piece: usize, end: usize) -> f32 {
-        if end < self.pieces[piece].text.len() {
-            return 0.;
-        }
-        let mut width = 0.;
-        for next in self.pieces[piece + 1..].iter().take_while(|p| p.stays) {
-            let end = next.words.first().copied().unwrap_or(next.text.len());
-            let shown = next.text[..end].trim_end_matches(SPACES).len();
-            width += next.shape.width(0, shown);
-            if end < next.text.len() {
-                break;
+                _ => width -= tail.width,
             }
         }
         width
     }
 
-    fn next_tab(&self, x: f32) -> f32 {
-        let stops = self.options.tab_stops.iter();
-        stops.copied().find(|s| *s > x).unwrap_or(x + DEFAULT_TAB)
+    /// Take off the spaces that a line ends with, and add its hyphen.
+    fn close(&self, line: &mut Line, hyphen: Option<Segment>) {
+        let sum = |line: &Line| line.segments.iter().map(|s| s.width).sum::<f32>();
+        let length = |line: &Line| line.segments.iter().map(|s| s.text.len()).sum::<usize>();
+        let (width, before) = (sum(line), length(line));
+        self.trim_end(&mut line.segments);
+        line.trimmed = length(line) < before;
+        line.segments.extend(hyphen);
+        line.width += sum(line) - width;
     }
 
-    fn has_tabs(&self, text: &str) -> bool {
-        !self.options.tab_stops.is_empty() && text.contains('\t')
+    /// What a line ends with if it does so in a word.
+    fn hyphen(&mut self, piece: usize) -> Result<Segment> {
+        let mut segment = self.segment(piece, 0, 0);
+        let font = &segment.style.font;
+        let text = match self.options.hyphen.as_deref() {
+            Some(text) => text,
+            None if self.fonts.has(font, '\u{2010}')? => "\u{2010}",
+            None => "-",
+        };
+        let shape = self.fonts.shape(font, text)?;
+        segment.width = shape.width(0, text.len());
+        segment.text = text.into();
+        segment.shape = Some((shape, 0, text.len()));
+        (segment.source, segment.hyphen) = (None, true);
+        Ok(segment)
+    }
+
+    fn chunks(&self) -> Vec<Chunk> {
+        let mut out: Vec<Chunk> = Vec::new();
+        for (index, piece) in self.pieces.iter().enumerate() {
+            let mut start = 0;
+            for end in piece.ends(false).chain([piece.text.len()]) {
+                if end <= start {
+                    continue;
+                }
+                let text = &piece.text[start..end];
+                let blank = !self.options.rules.every_space && text.trim_matches(SPACES).is_empty();
+                out.push(Chunk {
+                    piece: index,
+                    start,
+                    end,
+                    stays: start == 0 && piece.stays,
+                    glued: start == 0 && piece.glued,
+                    blank,
+                    soft: match out.last() {
+                        _ if self.options.rules.unhyphenated => false,
+                        _ if self.options.rules.every_space => text.ends_with(SOFT_HYPHEN),
+                        Some(before) if blank => before.soft,
+                        _ => text.trim_end_matches(SPACES).ends_with(SOFT_HYPHEN),
+                    },
+                });
+                start = end;
+            }
+        }
+        out
+    }
+
+    /// Part of a piece without the spaces at its end, unless they stay there.
+    fn trim(&self, piece: usize, start: usize, end: usize) -> &str {
+        let text = &self.pieces[piece].text[start..end];
+        match self.options.rules.every_space {
+            true => text,
+            false => text.trim_end_matches(SPACES),
+        }
+    }
+
+    /// Where the tab stop after `x` is, for tabs that far apart.
+    fn next_tab(&self, x: f32, apart: f32) -> f32 {
+        let stops = &self.options.tab_stops;
+        if let Some(stop) = stops.iter().copied().find(|s| *s > x) {
+            return stop;
+        }
+        if !stops.is_empty() {
+            return x + DEFAULT_TAB;
+        }
+        if apart <= 0. {
+            return x;
+        }
+        // As in browsers, one that is very close is not used.
+        let stop = ((x + EPSILON) / apart).floor() * apart + apart;
+        match stop - x < apart / 16. {
+            true => stop + apart,
+            false => stop,
+        }
     }
 
     /// Width of part of a piece that starts `x` into its line.
     fn width(&self, piece: usize, start: usize, end: usize, x: f32) -> f32 {
-        let Piece { text, shape, .. } = &self.pieces[piece];
-        if !self.has_tabs(&text[start..end]) {
+        let Piece {
+            text, shape, tab, ..
+        } = &self.pieces[piece];
+        if !text[start..end].contains('\t') {
             return shape.width(start, end);
         }
         let (mut at, mut cursor) = (start, x);
         for part in text[start..end].split('\t') {
             if at > start {
-                cursor = self.next_tab(cursor);
+                cursor = self.next_tab(cursor, *tab);
             }
             cursor += shape.width(at, at + part.len());
             at += part.len() + 1;
@@ -719,12 +908,17 @@ impl Breaker<'_> {
             link: source.link,
             // A box is kept or left out as a whole.
             source: source.inline.is_none().then_some((piece, start, end)),
+            place: source.inline.is_some().then_some(piece),
+            hyphen: false,
+            level: 0,
+            isolate: None,
         }
     }
 
     fn push(&mut self, line: &mut Line, piece: usize, start: usize, end: usize) -> Result<()> {
-        let text = self.pieces[piece].text;
-        if !self.has_tabs(&text[start..end]) {
+        let Piece { text, tab, .. } = self.pieces[piece];
+        let apart = tab;
+        if !text[start..end].contains('\t') {
             let segment = self.segment(piece, start, end);
             line.width += segment.width;
             line.segments.push(segment);
@@ -733,7 +927,10 @@ impl Breaker<'_> {
         let mut at = start;
         for part in text[start..end].split('\t') {
             if at > start {
-                let gap = (self.next_tab(line.width) - line.width).max(MIN_TAB);
+                let mut gap = self.next_tab(line.width, apart) - line.width;
+                if !self.options.tab_stops.is_empty() {
+                    gap = gap.max(MIN_TAB);
+                }
                 let mut tab = self.segment(piece, at, at);
                 (tab.tab, tab.width, tab.source) = (true, gap, None);
                 tab.shape = None;
@@ -766,90 +963,80 @@ impl Breaker<'_> {
         }
     }
 
+    /// What cannot be divided, each on a line of its own.
     fn words(&mut self) -> Result<Vec<Line>> {
         let mut lines = Vec::new();
-        for (piece, start, end) in self.chunks() {
-            let mut line = self.line(lines.len());
-            match &self.pieces[piece].inline {
-                Some(inline) if inline.float.is_some() => line.taken.0 = inline.size().0,
-                _ => self.push(&mut line, piece, start, end)?,
-            }
-            lines.push(line);
-        }
-        if lines.is_empty() {
-            lines.push(self.line(0));
-        }
-        Ok(lines)
-    }
-
-    fn greedy(&mut self, max_width: f32) -> Result<Vec<Line>> {
-        let wraps = !self.options.nowrap && max_width.is_finite();
-        let mut lines = Vec::new();
         let mut line = self.line(0);
-        for (piece, mut start, end) in self.chunks() {
-            while start < end {
-                let width = self.width(piece, start, end, line.width);
-                let tail = match line.segments.is_empty() {
-                    true => 0.,
-                    false => self.tail(piece, end),
+        let chunks = self.chunks();
+        for (index, chunk) in chunks.iter().enumerate() {
+            let floats = self.pieces[chunk.piece].floats();
+            if floats || (!chunk.stays && !chunk.blank && !line.segments.is_empty()) {
+                let hyphen = match index > 0 && chunks[index - 1].soft {
+                    true => Some(self.hyphen(chunks[index - 1].piece)?),
+                    false => None,
                 };
-                if !wraps || line.width + width + tail <= max_width + EPSILON {
-                    self.push(&mut line, piece, start, end)?;
-                    break;
-                }
-                if line.segments.is_empty() {
-                    // A single chunk wider than the line: split between
-                    // characters, always taking at least one.
-                    let cut = self.fit(piece, start, end, max_width - line.width, line.width);
-                    self.push(&mut line, piece, start, cut)?;
-                    start = cut;
-                }
-                start = self.skip_spaces(piece, start, end);
-                if start >= end && !line.segments.is_empty() && end > 0 {
-                    // Spaces at a wrap vanish, but they do end the line.
-                    if self.width(piece, start, end, 0.) == 0. && line.width <= max_width {
-                        let next = self.line(lines.len() + 1);
-                        lines.push(std::mem::replace(&mut line, next));
-                    }
-                    break;
-                }
                 let next = self.line(lines.len() + 1);
-                lines.push(std::mem::replace(&mut line, next));
+                let mut full = std::mem::replace(&mut line, next);
+                self.close(&mut full, hyphen);
+                lines.push(full);
             }
+            if let (true, Some(inline)) = (floats, &self.pieces[chunk.piece].inline) {
+                let mut float = self.line(lines.len());
+                float.taken.0 = inline.size().0;
+                lines.push(float);
+                continue;
+            }
+            let whole = self.pieces[chunk.piece].style.nowrap;
+            if self.options.overflow == Overflow::Anywhere && !whole {
+                let text = self.trim(chunk.piece, chunk.start, chunk.end);
+                let cuts = breaks::graphemes(text).into_iter().chain([text.len()]);
+                let ends: Vec<_> = cuts.map(|at| chunk.start + at).collect();
+                let mut start = chunk.start;
+                for end in ends {
+                    let mut letter = self.line(lines.len());
+                    self.push(&mut letter, chunk.piece, start, end)?;
+                    lines.push(letter);
+                    start = end;
+                }
+                continue;
+            }
+            self.push(&mut line, chunk.piece, chunk.start, chunk.end)?;
         }
-        // Trailing spaces that wrapped leave nothing on the line they began.
-        if lines.is_empty() || !line.segments.is_empty() {
-            lines.push(line);
-        }
+        self.close(&mut line, None);
+        lines.push(line);
         Ok(lines)
     }
 
-    fn skip_spaces(&self, piece: usize, start: usize, end: usize) -> usize {
-        let rest = &self.pieces[piece].text[start..end];
-        end - rest.trim_start_matches(SPACES).len()
-    }
-
-    /// The furthest character boundary that fits in `available`, or rather the
-    /// end of a word if there is one.
-    fn fit(&self, piece: usize, start: usize, end: usize, available: f32, x: f32) -> usize {
-        let finer = self.pieces[piece].finer.iter().copied();
-        let inside = finer.filter(|at| (start + 1..end).contains(at));
-        let fits = |at: &usize| self.width(piece, start, *at, x) <= available + EPSILON;
-        if let Some(word) = inside.take_while(fits).last() {
-            return word;
+    /// Where to divide a chunk that is too long for a line: after the last word or
+    /// letter that fits in `available`, but after the first at least if the line
+    /// has nothing else. `None` if it stays whole.
+    fn cut(&self, chunk: Chunk, from: usize, available: f32, x: f32, first: bool) -> Option<usize> {
+        let piece = &self.pieces[chunk.piece];
+        let fits = |at: usize| self.width(chunk.piece, from, at, x) <= available + EPSILON;
+        let inside = |at: &usize| *at > from && *at < chunk.end;
+        let finer = piece.ends(true).filter(inside);
+        if let Some(word) = finer.take_while(|at| fits(*at)).last() {
+            return Some(word);
+        }
+        match self.options.overflow {
+            Overflow::Visible => return piece.ends(true).find(inside),
+            _ if piece.style.nowrap => return (!first).then_some(from),
+            _ => {}
         }
         let mut best = None;
-        for at in breaks::graphemes(&self.pieces[piece].text[start..end]) {
-            let fits = self.width(piece, start, start + at, x) <= available + EPSILON;
-            if best.is_some() && !fits {
+        for at in breaks::graphemes(&piece.text[from..chunk.end]) {
+            if !fits(from + at) {
                 break;
             }
-            best = Some(start + at);
-            if !fits {
-                break;
-            }
+            best = Some(from + at);
         }
-        best.unwrap_or(end)
+        if best.is_some() || !first {
+            return best.or(Some(from));
+        }
+        let first = breaks::graphemes(&piece.text[from..chunk.end])
+            .first()
+            .copied();
+        first.map(|at| from + at)
     }
 
     /// The narrowest width that needs no more lines than `max_width` does.
@@ -859,8 +1046,15 @@ impl Breaker<'_> {
         if target <= 1 {
             return Ok(reference);
         }
-        let widest = reference.iter().fold(0f32, |w, line| w.max(line.width));
-        let (mut low, mut high) = (widest / target as f32, max_width);
+        let widest = |lines: &[Line]| {
+            let fits = |width: &f32| *width <= max_width;
+            let widths = lines.iter().map(|line| line.width).filter(fits);
+            widths.fold(0f32, f32::max)
+        };
+        // Narrower than its longest word, it would have to be divided.
+        let longest = widest(&self.words()?);
+        let low = widest(&reference) / target as f32;
+        let (mut low, mut high) = (low.max(longest), max_width);
         while high - low > 0.5 {
             let middle = (low + high) / 2.;
             if self.greedy(middle)?.len() <= target {
@@ -875,7 +1069,8 @@ impl Breaker<'_> {
     /// Minimise raggedness over the whole paragraph. `None` when it does not
     /// apply: tabs, or a chunk too wide for any line.
     fn knuth_plass(&mut self, max_width: f32) -> Result<Option<Vec<Line>>> {
-        if self.pieces.iter().any(|p| p.text.contains('\t')) {
+        let tabs = self.pieces.iter().any(|p| p.text.contains('\t'));
+        if tabs || self.options.rules.every_space {
             return Ok(None);
         }
         let chunks = self.chunks();
@@ -883,21 +1078,24 @@ impl Breaker<'_> {
         if count == 0 {
             return Ok(None);
         }
-        let blank: Vec<bool> = chunks
-            .iter()
-            .map(|&(p, a, b)| self.pieces[p].text[a..b].trim().is_empty())
-            .collect();
         // Offsets along the unwrapped text of each chunk's start, and of its
-        // last visible character.
+        // last visible character, with a hyphen if it needs one.
         let mut starts = Vec::with_capacity(count + 1);
         let mut visible = Vec::with_capacity(count);
+        let mut hyphens = Vec::with_capacity(count);
         let mut x = 0f32;
-        for &(p, a, b) in &chunks {
-            let piece = &self.pieces[p];
-            let trimmed = a + piece.text[a..b].trim_end_matches(SPACES).len();
+        for chunk in &chunks {
+            let Chunk { start, end, .. } = *chunk;
+            let hyphen = match chunk.soft {
+                true => Some(self.hyphen(chunk.piece)?),
+                false => None,
+            };
+            let trimmed = start + self.trim(chunk.piece, start, end).len();
+            let shape = &self.pieces[chunk.piece].shape;
             starts.push(x);
-            visible.push(x + piece.shape.width(a, trimmed));
-            x += piece.shape.width(a, b);
+            visible.push(x + shape.width(start, trimmed));
+            hyphens.push(hyphen);
+            x += shape.width(start, end);
         }
 
         let mut costs = vec![f32::INFINITY; count + 1];
@@ -910,25 +1108,30 @@ impl Breaker<'_> {
             let indent = self.options.line_indent(start.min(1));
             let mut last = None;
             for end in start + 1..=count {
-                if !blank[end - 1] {
+                if !chunks[end - 1].blank {
                     last = Some(end - 1);
                 }
-                if end < count && blank[end] {
-                    continue;
-                }
-                if end < count && chunks[end].1 == 0 && self.pieces[chunks[end].0].stays {
-                    continue;
-                }
-                let width = indent + last.map_or(0., |i| visible[i] - starts[start]);
+                let mut width = indent + last.map_or(0., |i| visible[i] - starts[start]);
                 if width > max_width + EPSILON {
                     break;
                 }
+                if end < count && (chunks[end].blank || chunks[end].stays) {
+                    continue;
+                }
+                let hyphen = hyphens[end - 1].as_ref().filter(|_| end < count);
+                width += hyphen.map_or(0., |hyphen| hyphen.width);
+                if width > max_width + EPSILON {
+                    continue;
+                }
                 let ratio = (max_width - width).max(0.) / max_width.max(1.);
-                let badness = if end == count {
+                let mut badness = if end == count {
                     0.
                 } else {
                     (ratio * 100.).powi(3) + 1.
                 };
+                if hyphen.is_some() {
+                    badness += HYPHENATED;
+                }
                 if costs[start] + badness < costs[end] {
                     costs[end] = costs[start] + badness;
                     previous[end] = start;
@@ -948,15 +1151,20 @@ impl Breaker<'_> {
         let mut lines = Vec::with_capacity(ranges.len());
         for (index, (start, end)) in ranges.into_iter().rev().enumerate() {
             let mut line = self.line(index);
-            for &(piece, a, b) in &chunks[start..end] {
-                self.push(&mut line, piece, a, b)?;
+            for chunk in &chunks[start..end] {
+                self.push(&mut line, chunk.piece, chunk.start, chunk.end)?;
             }
+            let hyphen = hyphens[end - 1].take().filter(|_| end < count);
+            self.close(&mut line, hyphen);
             lines.push(line);
         }
         Ok(Some(lines))
     }
 
     fn trim_end(&self, segments: &mut Vec<Segment>) {
+        if self.options.rules.every_space {
+            return;
+        }
         while let Some(tail) = segments.last_mut() {
             let trimmed = tail.text.trim_end_matches(SPACES).len();
             if tail.tab || trimmed == 0 {
@@ -967,6 +1175,65 @@ impl Breaker<'_> {
                 *tail = self.segment(piece, start, start + trimmed);
             }
             break;
+        }
+    }
+
+    /// Find which way each part of the lines goes, and divide those that go both.
+    fn direct(&self, lines: &mut [Line], rtl: bool) {
+        let base = u8::from(rtl);
+        let parts = self.pieces.iter().map(|p| (p.seen(), p.style.rtl));
+        let (mut levels, whole) = bidi::levels(parts, rtl);
+        let mut from = 0;
+        let starts: Vec<_> = self
+            .pieces
+            .iter()
+            .map(|piece| {
+                from += piece.seen().len();
+                from - piece.seen().len()
+            })
+            .collect();
+
+        for line in lines {
+            // Spaces that stay at the end of a line are at the end of it.
+            for segment in line.segments.iter().rev() {
+                let Some((piece, start, end)) = segment.source else {
+                    break;
+                };
+                let text = &self.pieces[piece].text[start..end];
+                let seen = start + text.trim_end_matches(SPACES).len();
+                levels[starts[piece] + seen..starts[piece] + end].fill(base);
+                if seen > start {
+                    break;
+                }
+            }
+
+            let mut out: Vec<Segment> = Vec::with_capacity(line.segments.len());
+            for mut segment in std::mem::take(&mut line.segments) {
+                let Some((piece, start, end)) = segment.source.filter(|s| s.1 < s.2) else {
+                    segment.isolate = out
+                        .last()
+                        .filter(|_| segment.hyphen)
+                        .and_then(|s| s.isolate);
+                    segment.level = match (&segment.inline, out.last()) {
+                        (Some(_), _) => segment.place.map_or(base, |piece| levels[starts[piece]]),
+                        (_, Some(tail)) if segment.hyphen => tail.level,
+                        _ => base,
+                    };
+                    out.push(segment);
+                    continue;
+                };
+                let levels = &levels[starts[piece] + start..starts[piece] + end];
+                let isolate = whole[piece].map(|level| (piece, level));
+                let mut at = 0;
+                for part in levels.chunk_by(|a, b| a == b) {
+                    let part = (at, at + part.len(), part[0]);
+                    let mut segment = self.segment(piece, start + part.0, start + part.1);
+                    (segment.level, segment.isolate) = (part.2, isolate);
+                    out.push(segment);
+                    at = part.1;
+                }
+            }
+            line.segments = out;
         }
     }
 
@@ -994,6 +1261,7 @@ impl Breaker<'_> {
 
         const ELLIPSIS: &str = "…";
         let segments = &mut line.segments;
+        segments.pop_if(|tail| tail.hyphen);
         let text = |s: &&Segment| !s.tab && s.inline.is_none();
         let Some(mut ellipsis) = segments.iter().rfind(text).cloned() else {
             return Ok(true);
@@ -1027,6 +1295,32 @@ impl Breaker<'_> {
                 segments.push(self.segment(piece, start, start + cut));
             }
         }
+    }
+}
+
+impl Line {
+    /// Its segments from left to right.
+    fn order(&self) -> Vec<usize> {
+        if self.segments.iter().all(|s| s.level == 0) {
+            return (0..self.segments.len()).collect();
+        }
+        let (mut levels, mut which) = (Vec::new(), Vec::new());
+        let mut before = None;
+        for (index, segment) in self.segments.iter().enumerate() {
+            if segment.isolate != before {
+                // What has a direction of its own does not mix with what is next
+                // to it, as if there were something in between.
+                for (_, level) in before.iter().chain(&segment.isolate) {
+                    levels.push(*level);
+                    which.push(None);
+                }
+                before = segment.isolate;
+            }
+            levels.push(segment.level);
+            which.push(Some(index));
+        }
+        let order = bidi::order(&levels).into_iter();
+        order.filter_map(|at| which[at]).collect()
     }
 }
 
@@ -1099,19 +1393,26 @@ fn gaps(line: &Line, spread: Spread) -> Option<usize> {
     letters?.checked_sub(1)
 }
 
-fn finish(mut lines: Vec<Line>, options: &TextOptions, rtl: bool) -> Paragraph {
+fn finish(mut lines: Vec<Line>, struts: &[Segment], options: &TextOptions, rtl: bool) -> Paragraph {
     let count = lines.len();
-    let justify = options.align == TextAlign::Justify;
     let (mut width, mut height) = (0f32, 0f32);
     for (index, line) in lines.iter_mut().enumerate() {
-        settle(line, options);
+        if line.segments.is_empty() {
+            line.segments = struts.to_vec();
+            settle(line, options);
+            line.segments.clear();
+        } else {
+            settle(line, options);
+        }
         line.width = options.line_indent(index);
         line.width += line.segments.iter().map(|s| s.width).sum::<f32>();
-        line.spaces = match index + 1 < count {
+        line.align = options.align_of(index + 1 == count, rtl);
+        let justify = line.align == TextAlign::Justify;
+        line.spaces = match justify || index + 1 < count {
             true => line.segments.iter().map(Segment::spaces).sum(),
             false => 0,
         };
-        if justify && !rtl && index + 1 < count {
+        if justify {
             line.gaps = gaps(line, options.spread).unwrap_or(0);
         }
         let keep = match line.gaps {
@@ -1159,6 +1460,8 @@ fn merge(segments: Vec<Segment>, keep: Keep) -> Vec<Segment> {
                     && (Rc::ptr_eq(&tail.style, &segment.style)
                         || tail.style.font.key == segment.style.font.key)
                     && tail.link == segment.link
+                    && tail.level == segment.level
+                    && tail.isolate == segment.isolate
                     && tail.inline.is_none()
                     && segment.inline.is_none()
                     && !tail.tab
@@ -1200,6 +1503,12 @@ pub struct Placed<'a> {
 }
 
 impl Placed<'_> {
+    /// Whether its glyphs are where they are in the whole text, so that it need
+    /// not be shaped again.
+    pub fn is_level(&self) -> bool {
+        self.segment.level == 0
+    }
+
     /// Skia leaves out the spaces that text ends with, which are on the left
     /// when it is written from right to left.
     pub fn hanging(&self) -> f32 {
@@ -1312,7 +1621,7 @@ pub fn place<'a>(flow: &'a Flow, options: &TextOptions, frame: Frame) -> Vec<Vec
                 // Lines that are too long for the room run over its end.
                 spare = spare.max(0.);
             }
-            let justify = options.align == TextAlign::Justify && spare > 0.;
+            let justify = line.align == TextAlign::Justify && spare > 0.;
             let share = |count: usize| spare / count as f32;
             let (stretch, apart) = match (line.spaces, line.gaps) {
                 _ if !justify => (0., 0.),
@@ -1321,21 +1630,15 @@ pub fn place<'a>(flow: &'a Flow, options: &TextOptions, frame: Frame) -> Vec<Vec
                 _ => (0., 0.),
             };
             let mut gaps = line.gaps;
-            // LTR advances from the left edge, RTL back from the right one.
-            let mut cursor = match (paragraph.rtl, options.align) {
-                (false, TextAlign::Center) => left + spare / 2.,
-                (false, TextAlign::Right) => left + spare,
-                (false, TextAlign::Left | TextAlign::Justify) => {
-                    left + options.line_indent(paragraph.first + index)
-                }
-                (false, TextAlign::Unset) => left,
-                (true, TextAlign::Center) => width - right - spare / 2.,
-                (true, TextAlign::Left) => width - right - spare,
-                (true, _) => width - right,
-            };
+            let ahead = match line.align {
+                TextAlign::Center => spare / 2.,
+                TextAlign::Right if !paragraph.rtl => spare,
+                TextAlign::Left if paragraph.rtl => spare,
+                _ => 0.,
+            } + options.line_indent(paragraph.first + index);
             let start = frame.top(top + line.skip, line.height - line.skip);
             let baseline = start + line.baseline - line.skip;
-            let mut placed = Vec::with_capacity(line.segments.len());
+            let mut placed: Vec<Placed> = Vec::with_capacity(line.segments.len());
             for segment in &line.segments {
                 let mut drawn = segment.width + stretch * segment.spaces() as f32;
                 if apart != 0. {
@@ -1344,21 +1647,23 @@ pub fn place<'a>(flow: &'a Flow, options: &TextOptions, frame: Frame) -> Vec<Vec
                     gaps -= own;
                     drawn += apart * own as f32;
                 }
-                if paragraph.rtl {
-                    cursor -= drawn;
-                }
                 placed.push(Placed {
                     segment,
-                    x: frame.x + cursor,
+                    x: 0.,
                     baseline: baseline + segment.style.offset_y + segment.shift,
                     width: drawn,
                     stretch,
                     apart,
-                    rtl: segment.style.rtl.unwrap_or(paragraph.rtl),
+                    rtl: segment.level % 2 == 1,
                 });
-                if !paragraph.rtl {
-                    cursor += drawn;
-                }
+            }
+            let mut cursor = match paragraph.rtl {
+                false => left + ahead,
+                true => width - right - ahead - placed.iter().map(|p| p.width).sum::<f32>(),
+            };
+            for index in line.order() {
+                placed[index].x = frame.x + cursor;
+                cursor += placed[index].width;
             }
             lines.push(placed);
             top += line.height;
