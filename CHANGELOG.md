@@ -116,6 +116,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 ### Fixed
 
+- `qrcode()` works in browsers and edge runtimes, where it failed with `Buffer is not defined`.
 - `.autofit()` with `.textWrap("nowrap")` and an ellipsis shrinks the text instead of showing a very large `…`.
 - `.autofit()` fits text with `.orientation(90)` or `.orientation(270)` into its box. It used to compare the lines with the wrong side.
 - A table with `.cellSpacing()` no longer fails when a row contains an empty child.

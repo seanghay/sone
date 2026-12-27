@@ -28,6 +28,7 @@ The WebAssembly build also needs [Emscripten](https://emscripten.org) 4.0.23, ex
 | `npm test` | Run the tests on the native addon |
 | `npm run test:wasm` | Run the same tests on WebAssembly |
 | `npm run test:visual` | Draw the scenes in `test/visual/scenes/` and compare them with `test/visual/expected/` |
+| `npm run test:runtimes` | Check that the package works in Chrome and Cloudflare Workers; needs `npm install --no-save miniflare@4` and `npm run build` |
 | `cargo test --release` | Run the Rust tests |
 | `npm run lint` | Check formatting, lint rules and types |
 | `npm run format` | Format TypeScript and Rust |
@@ -68,4 +69,12 @@ Two rules protect users:
 
 ## Releasing
 
-For maintainers: update the version in `package.json` and the changelog, then publish a GitHub release. CI builds the engine for each platform, runs all tests and publishes the packages to npm.
+For maintainers. CI builds and tests everything and puts the packages on npm as *staged*, where only you can see them. They become public when you approve them.
+
+1. Set the version, for example with `npm version 2.1.0-beta.1 --no-git-tag-version`, and update the changelog. Push that to `main`.
+2. Publish a GitHub release with the tag `v2.1.0-beta.1`. Versions with a `-` get npm's `next` tag, so `npm install sone` does not install them; all others get `latest`.
+3. When the workflow is done, open **Staged Packages** on npmjs.com, or run `npm stage list`. Approve the five `sone-<platform>` packages first and `sone` last, because it needs them.
+
+The workflow may stage packages if each of them has a [trusted publisher](https://docs.npmjs.com/trusted-publishers) for `release.yaml` in this repository. npm can only set that up for packages that exist, so a new one needs the secret `NPM_TOKEN` the first time: a granular token with **Read and write (stage only)** for all packages. Such tokens last 90 days at most.
+
+After changing the engine's dependencies, run `node scripts/licenses.mjs`. It collects the licences of everything in the engine, which every package has to contain.

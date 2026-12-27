@@ -126,6 +126,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
+      - run: node scripts/licenses.mjs --check
       - run: PATH="/usr/bin:$PATH" cargo test --release
 
   run-tests:
@@ -143,6 +144,7 @@ jobs:
           # The oldest version in package.json's "engines".
           - 22.12.0
           - 24
+          - 26
         include:
           - { os: macos-latest, addon: darwin-arm64 }
           - { os: windows-latest, addon: win32-x64 }
@@ -186,6 +188,27 @@ jobs:
           done
           node -e "const { sone, Column } = require('sone'); sone(Column().size(9, 9)).png()"
         shell: bash
+
+  runtimes:
+    name: Chrome and Workers
+    needs: wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm
+          path: prebuilt
+      # See the note in run-tests.
+      - run: npm install -g npm@11
+      - run: npm ci
+      # Not in package.json, as it is over 100 MB and only used here.
+      - run: npm install --no-save miniflare@4.20260730.0
+      - run: npm run build
+      - run: npm run test:runtimes
 
   visual:
     name: Visual tests

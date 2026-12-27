@@ -6,11 +6,13 @@ import {
   type QrCodeGenerateData,
   type QrCodeGenerateSvgOptions,
 } from "uqr";
+import { wrap } from "./bytes.ts";
 
+/** An SVG file with a QR code of `data`. */
 export function qrcode(
   data: QrCodeGenerateData,
   options: QrCodeGenerateSvgOptions = {},
-) {
+): Uint8Array {
   const result = encode(data, options);
   const {
     pixelSize = 10,
@@ -38,5 +40,5 @@ export function qrcode(
   svg += `<path fill="${blackColor}" d="${pathes.join("")}"/>`;
 
   svg += "</svg>";
-  return Buffer.from(svg);
+  return wrap(new TextEncoder().encode(svg));
 }

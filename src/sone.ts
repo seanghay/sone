@@ -1,6 +1,7 @@
 /**
  * The main entry points: `sone()`, `Font` and `createSone()`.
  */
+import { wrap } from "./bytes.ts";
 import {
   combineToPdfAsync,
   type ExportOptions,
@@ -11,7 +12,7 @@ import type { FontRegistry } from "./engine/fonts.ts";
 import { Output } from "./engine/types.ts";
 import type { SoneNode } from "./nodes/index.ts";
 import { Renderer, type SoneRenderConfig, shared } from "./render/render.ts";
-import { type FontSource, loadFonts, wrap } from "./render/resources.ts";
+import { type FontSource, loadFonts } from "./render/resources.ts";
 
 function outputs(
   renderer: Renderer,

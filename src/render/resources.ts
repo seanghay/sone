@@ -1,8 +1,8 @@
 /**
- * The platform differences Sone has: how bytes are read (file system or
- * `fetch`) and what byte type is handed back.
+ * Reads fonts and images, from the file system or with `fetch`.
  */
 
+import { isNode } from "../bytes.ts";
 import { SoneImage } from "../canvas/image.ts";
 import { type FontRegistry, SoneFontError } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
@@ -20,10 +20,6 @@ export interface FontFile {
 
 /** The file of a font family, or all of them. */
 export type FontSource = FontData | FontFile | Array<FontData | FontFile>;
-
-// ── Platform detection ──────────────────────────────────────────────────────
-
-const isNode = typeof process !== "undefined" && process.versions?.node != null;
 
 const isHttp = (src: string) => /^https?:\/\//.test(src);
 
@@ -99,19 +95,6 @@ async function loadFont(
   }
   return [await readFont(src), weight, style];
 }
-
-/** Node preserves its historical `Buffer` output; other runtimes get bytes. */
-const NodeBuffer = (
-  globalThis as { Buffer?: typeof import("node:buffer").Buffer }
-).Buffer;
-
-/** Wrap encoded output in the platform's preferred byte type. */
-export const wrap = (bytes: Uint8Array): Uint8Array => {
-  if (!isNode || NodeBuffer == null) return bytes;
-  // Nothing else refers to this buffer, so adopt it rather than copying what
-  // may be several megabytes.
-  return NodeBuffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-};
 
 /** Load fonts into `registry`, in the order given. */
 export async function loadFonts(

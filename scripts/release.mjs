@@ -2,6 +2,9 @@
  * Prepare the native addons for npm, where each platform's addon is a package
  * of its own and npm installs only the matching one. Used by CI.
  *
+ *   node scripts/release.mjs tag <git tag>
+ *     prints the npm tag to publish under: `next` for versions such as
+ *     2.0.0-beta.1, else `latest`. Fails if the git tag is for another version
  *   node scripts/release.mjs platform <file> <platform> <arch> [libc]
  *     writes the package for one addon to `prebuilt/npm/<name>`
  *   node scripts/release.mjs link
@@ -37,9 +40,20 @@ const PLATFORMS = [
   "sone-win32-x64",
 ];
 
+/** What every package has to come with, as it contains the engine. */
+const LICENSES = ["LICENSE", "THIRD_PARTY_LICENSES.txt"];
+
 const [command, file, platform, arch, libc] = process.argv.slice(2);
 
-if (command === "platform") {
+if (command === "tag") {
+  if (file !== `v${sone.version}`) {
+    console.error(
+      `The git tag is ${file}, but package.json has version ${sone.version}.`,
+    );
+    process.exit(1);
+  }
+  console.log(sone.version.includes("-") ? "next" : "latest");
+} else if (command === "platform") {
   // Must match `platformPackage()` in src/engine/native.ts.
   const suffix = libc === "glibc" ? "-gnu" : "";
   const name = `sone-${platform}-${arch}${suffix}`;
@@ -47,6 +61,13 @@ if (command === "platform") {
   const directory = join(packages, name);
   mkdirSync(directory, { recursive: true });
   copyFileSync(file, join(directory, "sone.node"));
+  for (const license of LICENSES) {
+    copyFileSync(join(root, license), join(directory, license));
+  }
+  writeFileSync(
+    join(directory, "README.md"),
+    `# ${name}\n\nThe native engine of [Sone](https://www.npmjs.com/package/sone) for ${platform} ${arch}. npm installs it with \`sone\` where it fits, so there is no need to install it yourself.\n`,
+  );
   write(join(directory, "package.json"), {
     name,
     version: sone.version,
@@ -54,7 +75,8 @@ if (command === "platform") {
     repository: sone.repository,
     license: sone.license,
     main: "sone.node",
-    files: ["sone.node"],
+    engines: sone.engines,
+    files: ["sone.node", "THIRD_PARTY_LICENSES.txt"],
     os: [platform],
     cpu: [arch],
     ...(libc && { libc: [libc] }),
@@ -86,5 +108,5 @@ if (command === "platform") {
     process.exit(1);
   }
 } else {
-  throw new Error("Expected platform, link or check");
+  throw new Error("Expected tag, platform, link or check");
 }
