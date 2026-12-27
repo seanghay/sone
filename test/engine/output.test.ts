@@ -151,6 +151,17 @@ describe("canvas", () => {
     expect(svg).toContain("End");
   });
 
+  test("has no options of skia-canvas", async () => {
+    for (const [option, instead] of [
+      [{ matte: "white" }, "sone(node, { background })"],
+      [{ outline: true }, "stays text"],
+      [{ page: 2 }, ".pages()"],
+    ] as [object, string][]) {
+      await expect(sample().png(option)).rejects.toThrow(instead);
+      await expect(sample().pdf(option)).rejects.toThrow(instead);
+    }
+  });
+
   test("cannot be drawn on, or used once it is deleted", async () => {
     const canvas = await sample().canvas();
     expect(() => canvas.getContext()).toThrow(/Put a Path in the document/);

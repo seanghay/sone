@@ -11,7 +11,7 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 [![Tests](https://github.com/seanghay/sone/actions/workflows/tests.yaml/badge.svg?branch=main)](https://github.com/seanghay/sone/actions/workflows/tests.yaml)
 [![License](https://img.shields.io/npm/l/sone)](LICENSE)
 
-[Documentation](https://sone.seanghay.com) · [API](#api-at-a-glance) · [Changelog](CHANGELOG.md)
+[Documentation](https://sone.seanghay.com) · [API](#api-at-a-glance) · [Changelog](CHANGELOG.md) · [From 1.4 to 2.0](MIGRATION.md)
 
 </div>
 

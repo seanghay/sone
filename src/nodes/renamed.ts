@@ -45,6 +45,14 @@ export const REMOVED_ANYWHERE: Record<string, () => never> = {
   },
 };
 
+export const REMOVED_FROM_TEXT: Record<string, () => never> = {
+  hyphenate() {
+    throw new Error(
+      '.hyphenate() is gone in Sone 2, which does not divide words. .textWrap("pretty") and .textWrap("balance") make the ends of lines more even.',
+    );
+  },
+};
+
 export const REMOVED_FROM_PHOTOS: Record<string, () => never> = {
   preserveAspectRatio() {
     throw new Error(

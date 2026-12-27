@@ -15,10 +15,14 @@ import {
   type NonUndefined,
 } from "./layout.ts";
 import type { PhotoNode } from "./photo.ts";
-import { RENAMED_IN_SPANS, RENAMED_IN_TEXT } from "./renamed.ts";
+import {
+  REMOVED_FROM_TEXT,
+  RENAMED_IN_SPANS,
+  RENAMED_IN_TEXT,
+} from "./renamed.ts";
 
 /**
- * Font family - system fonts or custom font names
+ * Font family: the name of a loaded font, or a generic one
  */
 export type FontValue = "sans-serif" | "serif" | "monospace" | (string & {});
 
@@ -532,6 +536,7 @@ function textPropsBuilder<T>(props: TextProps = {}): TextPropsBuilder<T> {
     ...layoutPropsBuilder<T>(props as LayoutProps),
     ...spanPropsBuilder(props as SpanProps),
     ...RENAMED_IN_TEXT,
+    ...REMOVED_FROM_TEXT,
     maxLines(value) {
       props.maxLines = value;
       return this as unknown as T;

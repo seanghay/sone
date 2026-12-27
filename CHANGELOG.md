@@ -4,7 +4,7 @@ Notable changes to Sone. Versions follow [semantic versioning](https://semver.or
 
 ## 2.0.0 (unreleased)
 
-Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canvas` and Yoga.
+Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canvas` and Yoga. [MIGRATION.md](MIGRATION.md) has the steps from 1.4.
 
 ### Added
 
@@ -14,7 +14,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - `.textScale()` condenses or widens letters, `.fontVariation()` sets the axes of variable fonts, and `.letterSpacing()` accepts sizes such as `"-0.02em"`. `.minTextScale()` lets `.autofit()` condense text before shrinking it.
 - `page: "A4"` sets the size of pages, also as `"Letter landscape"` or `{ width: "100mm", height: "150mm" }`. The names are those of `@page` in CSS: A3 to A5, B4, B5, JIS-B4, JIS-B5, Letter, Legal and Ledger.
 - Font files can be paths, URLs and bytes in one list, and `{ src: "OldBold.ttf", weight: 700 }` or `{ src, style: "italic" }` corrects a file that is wrong about its own weight or style.
-- A warning when a font has no file for bold or italic, and its letters are thickened or slanted instead.
+- A warning when a font has no file for bold or italic, and its letters are thickened or slanted instead, and one that names the characters that no loaded font has.
 - `createSone({ fonts })` creates a renderer with fonts of its own, separate from `Font`.
 - Radial and conic gradients and the `repeating-` forms, which used to draw nothing, and mixing in other color spaces: `linear-gradient(in oklab, red, blue)`.
 - Every CSS color syntax wherever a color is accepted: `rgb(255 0 0 / 50%)`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()` and `color-mix()`. Colors outside sRGB are mapped into it.
@@ -70,9 +70,9 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
   | `.lineBreak("knuth-plass")` | `.textWrap("pretty")` |
   | `.spacing()` on a table | `.cellSpacing()` |
   | `.jpg(0.9)` | `.jpg({ quality: 0.9 })` |
-  | `render(node, config)` | `sone(node, config).canvas()` |
-  | `renderPages(node, config)` | `sone(node, config).pages()` |
-  | `renderWithMetadata(node, config)` | `sone(node, config).canvasWithMetadata()` |
+  | `render(node, renderer, config)` | `sone(node, config).canvas()` |
+  | `renderPages(node, renderer, config)` | `sone(node, config).pages()` |
+  | `renderWithMetadata(node, renderer, config)` | `sone(node, config).canvasWithMetadata()` |
   | `import { qrcode } from "sone"` | `import { qrcode } from "sone/qrcode"` |
   | `import { toYoloDataset, toCocoDataset } from "sone"` | the same from `"sone/dataset"` |
 - **Breaking:** `.direction()` sets the text direction of any node, `ltr` or `rtl`, and a `Text` also takes `auto`. In a `Text` it now decides as well which sides `start` and `end` are.
@@ -112,6 +112,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 
 - **Breaking:** hyphenation, including `.hyphenate()`.
 - **Breaking:** `.apply()` and `.boxSizing()`. Call the method of each property instead of `.apply({ … })`, and `.gridColumn("span 2")` for `.apply({ gridColumnSpan: 2 })`. The size of a `Text` is still without its padding and border, and that of anything else still includes them. For a text in a box of an exact size, put it in a `Column` with the size and the padding.
+- **Breaking:** the export options `matte`, `outline`, `page`, `msaa`, `downsample` and `colorType`, which were those of `skia-canvas`. They are errors that say what to do instead.
 - **Breaking:** internal functions that were exported by accident, such as `compile`, `calculateLayout`, `renderer`, `findFonts`, `fontBuilder` and `defaultLineBreakerIterator`.
 
 ### Fixed

@@ -39,6 +39,7 @@ test("old names say what to use instead", () => {
       "put it in a Column with the size and the padding",
     );
   }
+  expect(() => call(Text(), "hyphenate")).toThrow("does not divide words");
   expect(() => call(Photo("a.png"), "preserveAspectRatio")).toThrow(
     "leave out .preserveAspectRatio()",
   );

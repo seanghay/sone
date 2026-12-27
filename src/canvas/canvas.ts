@@ -57,6 +57,25 @@ export interface PdfOptions extends ExportOptions {
 /** Per format, something that was used and that it has no equivalent for. */
 export type Missing = { [format in OutputFormat]?: string };
 
+/** Options that 1.4 passed on to `skia-canvas`, and what to do instead. */
+const REMOVED_OPTIONS: Record<string, string> = {
+  matte: "Give the document a color with sone(node, { background })",
+  outline: "Text in an svg stays text, so it needs the fonts where it is shown",
+  page: "Use sone(node, config).pages(), and export one of them",
+  msaa: "Edges are always smooth",
+  downsample: "Lower the quality instead",
+  colorType: "Pixels from .raw() are always RGBA",
+};
+
+function checkOptions(options: ExportOptions): void {
+  for (const name of Object.keys(options)) {
+    if (!Object.hasOwn(REMOVED_OPTIONS, name)) continue;
+    throw new TypeError(
+      `The option ${name} is gone in Sone 2. ${REMOVED_OPTIONS[name]}.`,
+    );
+  }
+}
+
 const warned = new Set<string>();
 
 export class SoneCanvas {
@@ -134,6 +153,7 @@ export class SoneCanvas {
   }
 
   private exportArgs(format: OutputFormat, options: ExportOptions) {
+    checkOptions(options);
     this.warn(format);
     return [
       this.width,
@@ -174,6 +194,7 @@ function pdf(
   canvases: SoneCanvas[],
   options: PdfOptions,
 ): [NativePicture[], number[], string] {
+  checkOptions(options);
   const { quality, density, tagged, bookmarks } = options;
   const { tags } = canvases[0];
   if ((tagged || bookmarks) && tags == null) {

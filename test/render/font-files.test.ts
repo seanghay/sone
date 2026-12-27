@@ -183,3 +183,38 @@ describe("fonts without a file for a style", () => {
     expect(warnings()).toEqual([]);
   });
 });
+
+describe("characters that no loaded font has", () => {
+  test("are named once, in the order of the text", async () => {
+    const own = await createSone({ fonts: { Mono: REGULAR } });
+    const node = () => Column(Text("Up ក and ខ, ក"), Text("ខគ"));
+    await own(node()).png();
+    await own(node()).png();
+    expect(warnings()).toEqual([
+      "[sone] None of the loaded fonts has ក ខ គ, so an empty box is drawn instead. Sone never uses system fonts: load one that has it with Font.load().",
+    ]);
+    await own(Text("ឃ").writingMode("vertical-rl")).pdf();
+    expect(warnings()).toHaveLength(2);
+    expect(warnings()[1]).toContain("has ឃ,");
+    own.dispose();
+  });
+
+  test("are not all listed", async () => {
+    const letters = Array.from({ length: 14 }, (_, i) =>
+      String.fromCodePoint(0x1780 + i),
+    );
+    await draw(REGULAR, {}, letters.join(""));
+    expect(warnings().join()).toContain("ញ and 4 more, so");
+  });
+
+  test("do not count if they are invisible or in another font", async () => {
+    await draw(REGULAR, {}, "a\u200bb\u200dc\u00add\ufeff\ne\tf\u2060");
+    expect(warnings()).toEqual([]);
+    const own = await createSone({
+      fonts: { Mono: REGULAR, Khmer: path("NotoSansKhmer.ttf") },
+    });
+    await own(Text("ភាសា\u200bខ្មែរ and English").font("Mono")).png();
+    expect(warnings()).toEqual([]);
+    own.dispose();
+  });
+});

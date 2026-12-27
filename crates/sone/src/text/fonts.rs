@@ -238,6 +238,19 @@ pub struct Fonts {
     /// What the user should know, each once: new ones, and all there were.
     notes: Vec<String>,
     noted: HashSet<String>,
+    /// Characters that no font has: new ones, and all there were.
+    missing: Vec<char>,
+    missed: HashSet<char>,
+}
+
+/// Whether a character has no shape of its own, so that nobody misses it.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || c.is_whitespace()
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// A font that a text was drawn in although it has not the style asked for.
@@ -268,6 +281,8 @@ impl Fonts {
             heights: HashMap::new(),
             notes: Vec::new(),
             noted: HashSet::new(),
+            missing: Vec::new(),
+            missed: HashSet::new(),
         }
     }
 
@@ -322,12 +337,40 @@ impl Fonts {
     pub fn reset(&mut self) {
         self.faces = Faces::default();
         self.noted.clear();
+        self.missed.clear();
         self.forget();
     }
 
     /// What there is to tell the user since the last time.
     pub fn notes(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.notes)
+        let mut notes = std::mem::take(&mut self.notes);
+        let missing = std::mem::take(&mut self.missing);
+        if !missing.is_empty() {
+            let shown: Vec<_> = missing.iter().take(10).map(char::to_string).collect();
+            let more = match missing.len() - shown.len() {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            notes.push(format!(
+                "None of the loaded fonts has {}{more}, so an empty box is drawn instead. \
+                 Sone never uses system fonts: load one that has it with Font.load().",
+                shown.join(" "),
+            ));
+        }
+        notes
+    }
+
+    /// Remember the characters of `text` that no font has.
+    fn miss(&mut self, text: &str) {
+        let faces = || self.faces.iter().flat_map(|(_, faces)| faces);
+        let is_missing = |c: &char| {
+            !is_invisible(*c) && faces().all(|face| face.unichar_to_glyph(*c as i32) == 0)
+        };
+        for c in text.chars().filter(is_missing) {
+            if self.missed.insert(c) {
+                self.missing.push(c);
+            }
+        }
     }
 
     fn note(&mut self, spec: &FontSpec, unfit: &Unfit) -> Result<()> {
@@ -714,6 +757,9 @@ impl Fonts {
         let mut paragraph = builder.build();
         // Large enough never to wrap, small enough to stay exact as a float.
         paragraph.layout(1e7);
+        if paragraph.unresolved_glyphs().is_some_and(|count| count > 0) {
+            self.miss(text);
+        }
         Ok(paragraph)
     }
 }
