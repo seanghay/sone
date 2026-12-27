@@ -207,3 +207,18 @@ test("table rows stay whole, unless they are higher than a page", async () => {
   expect(await heights(solid(20), table(1, 2, 3))).toEqual([100, 60]);
   expect(await heights(solid(20), table(7))).toEqual([100, 60]);
 });
+
+test("pages without room for content are an error", async () => {
+  const content = () => Text("Some text").size(20);
+  for (const output of ["pdf", "pages"] as const) {
+    await expect(
+      sone(content(), { page: "A5", margin: 400 })[output](),
+    ).rejects.toThrow(
+      "The header, footer and margins take 800 pixels, which leaves no room on a page of 794.",
+    );
+  }
+  const footer = Text("1").size(40);
+  await expect(sone(content(), { footer }).pages()).rejects.toThrow(
+    "Set `page` or `pageHeight`",
+  );
+});

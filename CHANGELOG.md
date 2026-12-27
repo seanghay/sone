@@ -86,6 +86,7 @@ Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canv
 - **Breaking:** a gradient in the color of a text begins and ends with each span and line it colors. It used to begin at the corner of the whole text, so that some words and lines had only its last color.
 - **Breaking:** `.blur()` is as strong as `blur()` in CSS, which is twice as strong as before.
 - **Breaking:** a shadow no longer shows through a box that is transparent.
+- **Breaking:** a page without room for content, because of its header, footer or margins, is an error. It used to give a PDF of zero bytes.
 - **Breaking:** an invalid color, length, shadow, gradient, filter or clip path is an error that names it. Some used to draw in black or be ignored.
 - **Breaking:** borders with a different width on each side stay inside the box, meet in the corners at an angle and follow rounded corners.
 - **Breaking:** filters are applied before transforms, as in CSS, so `.scale()` also scales a blur or a shadow.

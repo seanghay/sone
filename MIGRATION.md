@@ -95,7 +95,7 @@ Compare your documents for these.
 | The options `outline`, `page`, `msaa`, `downsample` and `colorType` | See the error |
 | A renderer of your own, `renderer`, `calculateLayout`, `compile` and other internals | `sone()` works in Node.js, browsers and edge runtimes without one. `createSone({ fonts })` has fonts of its own |
 
-Colors, lengths, shadows, gradients and filters that are not valid are errors now. Some used to be ignored, or drawn in black.
+Colors, lengths, shadows, gradients and filters that are not valid are errors now. Some used to be ignored, or drawn in black. So are pages whose margins leave no room for content, which used to give an empty file.
 
 ## Metadata
 

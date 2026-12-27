@@ -298,9 +298,21 @@ export class Renderer {
       const header = await band(config?.header);
       const footer = await band(config?.footer);
 
-      const available =
-        pageHeight - header.height - footer.height - margin.top - margin.bottom;
-      if (available <= 0) return [];
+      const taken = header.height + footer.height + margin.top + margin.bottom;
+      const available = pageHeight - taken;
+      if (available <= 0) {
+        if (config?.pageHeight != null) {
+          throw new Error(
+            `The header, footer and margins take ${Math.round(taken)} pixels, which leaves no room on a page of ${pageHeight}.`,
+          );
+        }
+        if (taken > 0) {
+          throw new Error(
+            "A header, a footer or margins need pages of a size. Set `page` or `pageHeight`.",
+          );
+        }
+        return [];
+      }
 
       const starts = [0, ...(await content.breaks(available))];
       const end = starts.pop() as number;
