@@ -17,14 +17,17 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 
 <table>
   <tr>
-    <td><img src="test/visual/expected/resume-1.jpg" alt="Resume" width="340"></td>
-    <td><img src="test/visual/expected/certificate-1.jpg" alt="Certificate" width="340"></td>
+    <td><a href="examples/invoice.js"><img src="examples/output/invoice.png" alt="Invoice in Khmer and English" width="340"></a></td>
+    <td><a href="examples/report.js"><img src="examples/output/report-2.png" alt="Report with a chart and a table" width="340"></a></td>
   </tr>
   <tr>
-    <td><img src="test/visual/expected/invoice-1.jpg" alt="Invoice in Khmer and English" width="340"></td>
-    <td><img src="test/visual/expected/app-1.jpg" alt="App interface" width="340"></td>
+    <td><a href="examples/certificate.js"><img src="examples/output/certificate-1.png" alt="Certificate" width="340"></a></td>
+    <td><a href="examples/social-image.js"><img src="examples/output/social-image.jpg" alt="Image for links to an article" width="340"></a></td>
   </tr>
 </table>
+
+> [!NOTE]
+> This page is about Sone 2.0, which is in beta: install it with `npm install sone@next`. `npm install sone` gives you 1.4, which has [its own page](https://github.com/seanghay/sone/tree/v1.4.0). Please [report](https://github.com/seanghay/sone/issues) what does not work.
 
 ## Features
 
@@ -42,11 +45,21 @@ Compose documents and images from plain functions, and export them as PDF, PNG, 
 ## Installation
 
 ```shell
-npm install sone
+npm install sone@next
 ```
 
 Sone needs Node.js 22.12 or later, or a browser with WebAssembly SIMD (Chrome 91, Firefox 89, Safari 16.4). It is an ES module, and `require("sone")` works too.
 On macOS, Windows and glibc-based Linux, npm installs a prebuilt native engine. Everywhere else, the same engine runs as WebAssembly.
+
+## New in 2.0
+
+- **A new engine,** written in Rust, that runs the same in Node.js, browsers and edge runtimes
+- **PDFs** with links, bookmarks, tags for screen readers, and paper sizes such as `page: "A4"`
+- **Layout** with the tracks and named areas of CSS grid, text around floats, newspaper columns and vertical text
+- **Drawing** with CSS colors and gradients of every kind, blend modes, masks, filters and inset shadows
+- **The same result on every computer,** as only fonts that you load are used
+
+Some names have changed since 1.4, and old ones throw an error that says what to use. [The migration guide](MIGRATION.md) has all the steps, and the [changelog](CHANGELOG.md) everything that is new.
 
 ## Quick start
 
@@ -175,6 +188,10 @@ The [documentation](docs) has guides for fonts, pages and PDF, tables, and brows
 <br>
 
 <table>
+  <tr>
+    <td><img src="test/visual/expected/resume-1.jpg" alt="Resume" width="340"></td>
+    <td><img src="test/visual/expected/app-1.jpg" alt="App interface" width="340"></td>
+  </tr>
   <tr>
     <td><img src="test/visual/expected/table-span-combined.jpg" alt="Table with spans" width="340"></td>
     <td><img src="test/visual/expected/grid-1.jpg" alt="Grid" width="340"></td>

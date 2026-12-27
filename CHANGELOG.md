@@ -2,7 +2,7 @@
 
 Notable changes to Sone. Versions follow [semantic versioning](https://semver.org). For versions before 2.0, see the [GitHub releases](https://github.com/seanghay/sone/releases).
 
-## 2.0.0 (unreleased)
+## 2.0.0-beta.1 (2026-12-27)
 
 Sone has a new engine, written in Rust on Skia and Taffy. It replaces `skia-canvas` and Yoga. [MIGRATION.md](MIGRATION.md) has the steps from 1.4.
 

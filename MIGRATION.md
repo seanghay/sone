@@ -5,7 +5,7 @@ Sone 2.0 has a new engine. Most documents need a few new names and then look alm
 Keep some files that 1.4 made, so that you can compare.
 
 ```shell
-npm install sone@2
+npm install sone@next       # while 2.0 is in beta
 npm uninstall skia-canvas   # if you only had it for Sone
 npm install shiki           # if you use sone/shiki
 ```
