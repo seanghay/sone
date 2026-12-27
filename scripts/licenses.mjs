@@ -5,8 +5,10 @@
  *   node scripts/licenses.mjs          writes the file
  *   node scripts/licenses.mjs --check  fails if it is out of date
  *
- * Skia's libraries come with the source of `skia-bindings`, and Rust crates with
- * a licence of their own. What has none there is in `scripts/licenses`.
+ * Skia's libraries are in the source that `skia-bindings` downloads when it is
+ * built, so writing needs a build before it. Checking does not: it only compares
+ * their version. Rust crates come with a licence of their own, and what has none
+ * is in `scripts/licenses`.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -87,10 +89,33 @@ function licenseOf(crate) {
 }
 
 const crate = (name) => packages.find((item) => item.name === name);
-const skia = join(crate("skia-bindings").folder, "skia");
+const bindings = crate("skia-bindings");
+const skia = join(bindings.folder, "skia");
 const external = (...path) => read(skia, "third_party/externals", ...path);
+const line = "=".repeat(80);
 
-const sections = [
+const isCheck = process.argv.includes("--check");
+const current = existsSync(output)
+  ? readFileSync(output, "utf8").replace(/\r\n/g, "\n")
+  : "";
+const version = `Skia and its libraries are those of skia-bindings ${bindings.version}.`;
+
+/** The licences of Skia and its libraries. */
+function skiaSections() {
+  if (existsSync(join(skia, "LICENSE"))) return readSkia();
+  if (!isCheck) {
+    throw new Error("Build the engine first, which downloads Skia's source.");
+  }
+  if (!current.includes(version)) return [];
+  const all = current.split(`${line}\n`).slice(1);
+  const last = all.findIndex((part) => part.startsWith("zlib\n"));
+  return Array.from({ length: last / 2 + 1 }, (_, i) => [
+    ...all[i * 2].trimEnd().split("\n"),
+    all[i * 2 + 1].replace(/^\n+|\n+$/g, ""),
+  ]);
+}
+
+const readSkia = () => [
   ["Skia", "https://skia.org", read(skia, "LICENSE")],
   ["skcms", "https://skia.org", read(skia, "modules/skcms/LICENSE")],
   ["Brotli", "https://github.com/google/brotli", external("brotli/LICENSE")],
@@ -111,6 +136,10 @@ const sections = [
   ],
   ["Wuffs", "https://github.com/google/wuffs", external("wuffs/LICENSE-MIT")],
   ["zlib", "https://zlib.net", external("zlib/LICENSE")],
+];
+
+const sections = [
+  ...skiaSections(),
   [
     "Oniguruma (not in WebAssembly)",
     "https://github.com/kkos/oniguruma",
@@ -152,7 +181,6 @@ for (const { names, links, text } of byName) {
   sections.push([title, [...links].join("\n"), text]);
 }
 
-const line = "=".repeat(80);
 const document = `Sone is licensed under the Apache License 2.0, in the file LICENSE. Its engine, the
 files sone.node and sone.wasm, also contains the software below, under the
 licences that follow.
@@ -162,11 +190,12 @@ Portions of this software are copyright (c) The FreeType Project
 
 This software is based in part on the work of the Independent JPEG Group.
 
+${version}
+
 ${sections.map(([title, link, text]) => `${line}\n${title}\n${link}\n${line}\n\n${text}\n`).join("\n")}`;
 
-if (process.argv.includes("--check")) {
-  const current = existsSync(output) ? readFileSync(output, "utf8") : "";
-  if (current.replace(/\r\n/g, "\n") !== document) {
+if (isCheck) {
+  if (current !== document) {
     console.error(
       "THIRD_PARTY_LICENSES.txt is out of date. Run: node scripts/licenses.mjs",
     );
