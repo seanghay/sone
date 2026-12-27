@@ -1,7 +1,7 @@
 {
   "name": "sone",
   "description": "A declarative layout engine for JavaScript. Compose documents and images from plain functions, as PDF, PNG, JPG, WebP or SVG.",
-  "version": "2.0.0-beta.3",
+  "version": "2.0.0-beta.4",
   "homepage": "https://sone.seanghay.com",
   "repository": {
     "type": "git",
