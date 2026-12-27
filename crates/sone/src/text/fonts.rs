@@ -85,8 +85,6 @@ struct Glyphs {
     positions: Vec<Point>,
     /// Byte offset of the cluster each glyph belongs to.
     starts: Vec<u32>,
-    ascent: f32,
-    leading: f32,
 }
 
 /// A shaped run.
@@ -98,6 +96,10 @@ pub struct Shape {
     /// Length without trailing spaces, which have no glyphs.
     visible: usize,
     letter_spacing: f32,
+    /// Of the tallest font it has letters of, which can be a later one of the
+    /// family names.
+    ascent: f32,
+    descent: f32,
 }
 
 impl Shape {
@@ -110,7 +112,14 @@ impl Shape {
             glyphs: Vec::new(),
             visible: 0,
             letter_spacing: 0.,
+            ascent: 0.,
+            descent: 0.,
         }
+    }
+
+    /// Ascent and descent, made larger if a font of the letters needs it.
+    pub fn fit(&self, (ascent, descent): (f32, f32)) -> (f32, f32) {
+        (ascent.max(self.ascent), descent.max(self.descent))
     }
 
     fn ids(&self) -> impl Iterator<Item = (GlyphId, u32)> + '_ {
@@ -130,8 +139,8 @@ impl Shape {
         &self.advances
     }
 
-    /// Draw part of the text with its top left corner at `at`, without shaping
-    /// it again. Returns false if it cannot be cut out of the whole.
+    /// Draw part of the text from `at` on, a place on the baseline, without
+    /// shaping it again. Returns false if it cannot be cut out of the whole.
     pub fn paint(
         &self,
         canvas: &Canvas,
@@ -181,8 +190,8 @@ impl Shape {
         })
     }
 
-    /// Where the glyphs of a part are drawn from, if its top left corner is at
-    /// `at`. `None` if it cannot be cut out of the whole.
+    /// Where the glyphs of a part are drawn from, if it begins at `at`. `None` if
+    /// it cannot be cut out of the whole.
     fn origin(&self, (start, end): (usize, usize), at: (f32, f32)) -> Option<Point> {
         let end = end.min(self.visible);
         if self.glyphs.is_empty() || start >= end {
@@ -199,11 +208,6 @@ impl Shape {
         if !boundary(start) || !boundary(end) {
             return None;
         }
-        let parts = || self.parts(start, end);
-        // SkParagraph puts the baseline at a whole pixel.
-        let ascent = parts().fold(0f32, |ascent, (run, ..)| ascent.max(run.ascent));
-        let leading = parts().fold(0f32, |leading, (run, ..)| leading.max(run.leading));
-        let baseline = (leading / 2. + ascent + 0.5).floor();
         // Half of the letter spacing goes in front of each letter.
         let lead = if start > 0 {
             self.letter_spacing / 2.
@@ -211,7 +215,7 @@ impl Shape {
             0.
         };
         let x = at.0 - self.advances[start] + lead;
-        Some(Point::new(x, at.1 + baseline))
+        Some(Point::new(x, at.1))
     }
 
     pub fn width(&self, start: usize, end: usize) -> f32 {
@@ -219,6 +223,18 @@ impl Shape {
         // noise such as 72.0006 would make a box a whole pixel wider.
         ((self.advances[end] - self.advances[start]) * 100.).round() / 100.
     }
+}
+
+/// Where Skia draws the letters of a line, from its top. It makes room for every
+/// font in it, so that depends on the text.
+pub fn baseline(paragraph: &mut Paragraph) -> f32 {
+    let mut baseline = 0.;
+    paragraph.visit(|_, run| {
+        if let Some(run) = run {
+            baseline = run.origin().y;
+        }
+    });
+    baseline
 }
 
 /// Families in registration order: the first backs the generic names.
@@ -229,7 +245,8 @@ pub struct Fonts {
     faces: Faces,
     collection: Option<FontCollection>,
     shapes: Cache<Rc<Shape>>,
-    paragraphs: Cache<Rc<Paragraph>>,
+    /// With where their baseline is.
+    paragraphs: Cache<(Rc<Paragraph>, f32)>,
     runs: Cache<Rc<Vec<Run>>>,
     metrics: HashMap<String, (f32, f32)>,
     words: Cache<Rc<Vec<usize>>>,
@@ -437,8 +454,7 @@ impl Fonts {
         Ok(out)
     }
 
-    /// Ascent and descent, both positive. They come from the font rather than
-    /// the glyphs, so line heights do not depend on what a line contains.
+    /// Ascent and descent of the first font, both positive.
     pub fn metrics(&mut self, spec: &FontSpec) -> Result<(f32, f32)> {
         if let Some(found) = self.metrics.get(&spec.key) {
             return Ok(*found);
@@ -523,12 +539,16 @@ impl Fonts {
         if text.is_empty() {
             return Ok(Shape {
                 advances,
-                glyphs: Vec::new(),
-                visible: 0,
-                letter_spacing: 0.,
+                ..Shape::blank("", 0.)
             });
         }
         let mut glyphs: Vec<Glyphs> = Vec::new();
+        let (mut ascent, mut descent) = (0f32, 0f32);
+        // Half of the letter spacing goes in front of each letter, and widths are
+        // measured from one letter to the next.
+        let lead = spec.letter_spacing() / spec.scale / 2.;
+        // Where the last run ended, and the start of its last cluster.
+        let mut before: Option<(f32, usize)> = None;
         let mut unfit = Vec::new();
         let mut paragraph = self.build(spec, text, false, &Paint::default())?;
         paragraph.visit(|_, run| {
@@ -542,23 +562,31 @@ impl Fonts {
                 unfit.push(Unfit { face, bold, italic });
             }
             let (at, starts) = (run.positions(), run.utf8_starts());
-            // The "advance" is where the run ends on the line, not its width.
+            // The "advance" is where the run ends on the line, not its width. The
+            // run begins where the one before it ends: its origin leaves out the
+            // letter spacing up to there.
             let width = run.advance_x() - run.origin().x;
+            let begin = before.map_or(0., |(end, last)| {
+                if let Some(slot) = advances.get_mut(last) {
+                    *slot += lead;
+                }
+                end + lead - run.origin().x
+            });
             let count = run.count();
             let mut font = run.font().clone();
             font.set_scale_x(font.scale_x() * spec.scale);
             let (_, metrics) = font.metrics();
             let place = |p: &Point| Point::new((run.origin().x + p.x) * spec.scale, p.y);
+            ascent = ascent.max(-metrics.ascent);
+            descent = descent.max(metrics.descent);
             glyphs.push(Glyphs {
-                ascent: -metrics.ascent,
-                leading: metrics.leading,
                 font,
                 ids: run.glyphs().to_vec(),
                 positions: at.iter().map(place).collect(),
                 starts: starts[..count].to_vec(),
             });
             let mut glyph_widths = Vec::new();
-            let (mut first, mut from) = (0, 0.);
+            let (mut first, mut from) = (0, begin);
             while first < count {
                 // The glyphs of one cluster share its byte offset.
                 let next = (first + 1..count)
@@ -587,6 +615,7 @@ impl Fonts {
                 if let Some(slot) = advances.get_mut(starts[first] as usize) {
                     *slot += to - from;
                 }
+                before = Some((run.advance_x(), starts[first] as usize));
                 (first, from) = (next, to);
             }
         });
@@ -624,17 +653,19 @@ impl Fonts {
             glyphs,
             visible,
             letter_spacing: spec.letter_spacing(),
+            ascent,
+            descent,
         })
     }
 
-    /// A run ready to draw in one colour.
+    /// A run ready to draw in one colour, and how far down its baseline is.
     pub fn paragraph(
         &mut self,
         spec: &FontSpec,
         text: &str,
         rtl: bool,
         color: Color4f,
-    ) -> Result<Rc<Paragraph>> {
+    ) -> Result<(Rc<Paragraph>, f32)> {
         let Color4f { r, g, b, a } = color;
         let key = format!("{}\u{1}{rtl}\u{1}{r},{g},{b},{a}\u{1}{text}", spec.key);
         if let Some(found) = self.paragraphs.get(&key) {
@@ -642,9 +673,11 @@ impl Fonts {
         }
         let mut paint = Paint::new(color, None);
         paint.set_anti_alias(true);
-        let paragraph = Rc::new(self.build(spec, text, rtl, &paint)?);
-        self.paragraphs.insert(key, paragraph.clone());
-        Ok(paragraph)
+        let mut paragraph = self.build(spec, text, rtl, &paint)?;
+        let baseline = baseline(&mut paragraph);
+        let found = (Rc::new(paragraph), baseline);
+        self.paragraphs.insert(key, found.clone());
+        Ok(found)
     }
 
     /// The glyphs of a text on its own, drawn from (0, 0).
@@ -789,6 +822,9 @@ mod tests {
             ("សារ៉ា ចាន់ mixed", 0., 0.),
             ("باللون", 0., 0.),
             ("النص المميز باللون", 1., 0.),
+            // Each change of script or font begins another run.
+            ("សារ៉ា ចាន់ mixed 100 ថ្ងៃ", 2., 0.),
+            ("សារ៉ា ចាន់ mixed 100 ថ្ងៃ", -1., 3.),
         ] {
             let family = vec!["NotoSansArabic".into()];
             let spec = FontSpec::new(family, 20.).with(|font| {

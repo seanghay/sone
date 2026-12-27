@@ -384,9 +384,16 @@ pub fn layout(
                     continue;
                 }
                 let (style, shift) = scripted(fonts, style, text)?;
-                let (ascent, descent) = metrics(fonts, &style.font)?;
+                let shape = fonts.shape(&style.font, text)?;
+                let mut heights = metrics(fonts, &style.font)?;
+                if options.line_height.is_none() {
+                    // As in CSS, a line has room for every font in it, unless its
+                    // height is given.
+                    heights = shape.fit(heights);
+                }
+                let (ascent, descent) = heights;
                 pieces.push(Piece {
-                    shape: fonts.shape(&style.font, text)?,
+                    shape,
                     words: if options.nowrap || options.vertical.is_some() {
                         Rc::default()
                     } else {

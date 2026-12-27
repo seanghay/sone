@@ -2,7 +2,7 @@
  * Reads fonts and images, from the file system or with `fetch`.
  */
 
-import { fetchBytes } from "../bytes.ts";
+import { dataBytes, fetchBytes } from "../bytes.ts";
 import { SoneImage } from "../canvas/image.ts";
 import { type FontRegistry, SoneFontError } from "../engine/fonts.ts";
 import { ready } from "../engine/load.ts";
@@ -24,9 +24,11 @@ export type FontSource = FontData | FontFile | Array<FontData | FontFile>;
 
 const isHttp = (src: string) => /^https?:\/\//i.test(src);
 
-/** Read bytes from an `http(s)` URL, or what else the platform can read. */
-function readBytes(src: string | URL): Promise<Uint8Array> {
-  return isHttp(String(src)) ? fetchBytes(src) : platform.readFile(src);
+/** Read bytes from an `http(s)` or `data:` URL, or what else the platform can read. */
+async function readBytes(src: string | URL): Promise<Uint8Array> {
+  const url = String(src);
+  if (isHttp(url)) return fetchBytes(src);
+  return dataBytes(url) ?? platform.readFile(src);
 }
 
 const isData = (source: unknown): source is FontData =>

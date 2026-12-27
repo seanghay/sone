@@ -13,6 +13,10 @@ Notable changes to Sone. Versions follow [semantic versioning](https://semver.or
 
 - webpack, Rspack and esbuild failed to build for browsers with `node:fs/promises` or `node:module` not found.
 - Edge routes in Next.js could not load the engine.
+- `Photo()` and `Font.load()` did not accept `data:` URLs in Node.js and edge runtimes.
+- Letters from the second or a later font of `.font("Inter", "Noto Sans Khmer")` were not on the baseline of the first.
+- Lines without a `lineHeight` had no room for a taller font further down the list, so they could touch.
+- With `letterSpacing`, lines that mix scripts or fonts were measured too wide, or too narrow if it was negative, and broke in the wrong places.
 
 ## 2.0.0-beta.1 (2026-12-27)
 

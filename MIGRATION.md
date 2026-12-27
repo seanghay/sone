@@ -37,6 +37,7 @@ Compare your documents for these.
 
 **PDF**
 - Pages are three quarters of the size. A pixel is 1/96 of an inch, as in CSS, so 794 × 1123 is A4. It used to be 1/72.
+- If you laid it out in points, such as 595 × 842 for A4, scale it to keep the size of the page: `Column(page.scale(4 / 3)).size(794, 1123).alignItems("center").justifyContent("center")`.
 - If you add something to the file afterwards, such as a stamp or a form field, multiply its position and size by 0.75.
 - Pages break in better places: photos, boxes and rows move to the next page instead of being cut in half. Your document may have another number of pages.
 

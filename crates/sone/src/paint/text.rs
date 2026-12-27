@@ -20,7 +20,7 @@ use crate::{
     doc::{Decoration, Fill, Node, Stroke, Text},
     error::Result,
     layout::{Boxed, TextLayout},
-    text::{place, Frame, Placed, Upright},
+    text::{fonts::baseline, place, Frame, Placed, Upright},
 };
 
 /// The lines there can be along text.
@@ -423,7 +423,7 @@ impl Painter<'_> {
         }
         if let (Some((shape, start, end)), false) = (&placed.segment.shape, stretches || placed.rtl)
         {
-            let at = (placed.x, placed.top());
+            let at = (placed.x, placed.baseline);
             if shape.paint(self.canvas, (*start, *end), at, paint) {
                 return Ok(());
             }
@@ -435,10 +435,11 @@ impl Painter<'_> {
         } else {
             font
         };
-        let at = (placed.x + placed.hanging(), placed.top());
+        let at = |baseline| (placed.x + placed.hanging(), placed.baseline - baseline);
         match ink {
             Ink::Color(color) => {
-                let run = self.fonts.paragraph(font, text, placed.rtl, *color)?;
+                let (run, baseline) = self.fonts.paragraph(font, text, placed.rtl, *color)?;
+                let at = at(baseline);
                 if font.scale == 1. {
                     run.paint(self.canvas, at);
                 } else {
@@ -449,7 +450,8 @@ impl Painter<'_> {
                 }
             }
             Ink::Paint(paint) if font.scale == 1. => {
-                let run = self.fonts.build(font, text, placed.rtl, paint)?;
+                let mut run = self.fonts.build(font, text, placed.rtl, paint)?;
+                let at = at(baseline(&mut run));
                 run.paint(self.canvas, at);
             }
             Ink::Paint(paint) => {
@@ -465,7 +467,7 @@ impl Painter<'_> {
         let segment = placed.segment;
         let stretches = placed.stretch != 0. && segment.spaces() > 0;
         if let (Some((shape, start, end)), false) = (&segment.shape, stretches || placed.rtl) {
-            let at = (placed.x, placed.top());
+            let at = (placed.x, placed.baseline);
             if let Some(runs) = shape.runs((*start, *end), at) {
                 return Ok(runs);
             }
@@ -475,10 +477,13 @@ impl Painter<'_> {
                 font.word_spacing += placed.stretch;
             }
         });
-        let at = Point::new(placed.x + placed.hanging(), placed.top());
+        let x = placed.x + placed.hanging();
         let runs = self.fonts.runs(&font, segment.visible(), placed.rtl)?;
         let moved = |run: &pdf::Run| pdf::Run {
-            origin: at + run.origin,
+            origin: match font.vertical {
+                true => Point::new(x, placed.top()) + run.origin,
+                false => Point::new(x + run.origin.x, placed.baseline),
+            },
             ..run.clone()
         };
         Ok(runs.iter().map(moved).collect())
