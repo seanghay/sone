@@ -348,6 +348,26 @@ fn find(text: &str, rules: Rules) -> Vec<usize> {
 /// Shows a hyphen if a line ends there, and nothing otherwise.
 pub const SOFT_HYPHEN: char = '\u{ad}';
 
+/// Whether a new word begins where one span ends in a language without spaces and
+/// the next one does. Names are put into text that way, and no dictionary has them.
+pub fn is_seam(before: char, after: char) -> bool {
+    // Vowels of Thai and Lao that belong to the letter after them, or before.
+    let leads = matches!(before, '\u{e40}'..='\u{e44}' | '\u{ec0}'..='\u{ec4}');
+    let follows = matches!(after,
+        '\u{e2f}'..='\u{e33}' | '\u{e45}' | '\u{e46}' | '\u{eb0}'..='\u{eb3}' | '\u{ebd}' | '\u{ec6}');
+    [before, after].map(class_of) == [class::UNSPACED; 2]
+        && !leads
+        && !follows
+        && !is_never_first(after)
+        && !is_one_letter(before, after)
+}
+
+/// Whether two characters are parts of the same letter, such as a mark on it.
+pub fn is_one_letter(before: char, after: char) -> bool {
+    let joined = || graphemes(&String::from_iter([before, after])).is_empty();
+    before == SUBSCRIPT || !after.is_ascii() && joined()
+}
+
 /// Letters, numbers and the marks on them.
 fn is_letter(c: char) -> bool {
     c.is_alphanumeric() || matches!(class_of(c), class::MARK | class::UNSPACED)

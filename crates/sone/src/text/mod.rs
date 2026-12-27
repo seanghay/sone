@@ -17,7 +17,7 @@ use crate::{
     error::Result,
     layout::Boxed,
     text::{
-        breaks::{Breaks, Rules, SOFT_HYPHEN},
+        breaks::{Breaks, Rules, Words, SOFT_HYPHEN},
         floats::{Float, Side},
         fonts::{Fonts, Shape},
     },
@@ -247,7 +247,7 @@ struct Piece<'a> {
     /// Whether it cannot begin a line.
     stays: bool,
     /// Whether it cannot even if nothing else fits, as it follows a space in text
-    /// that does not wrap.
+    /// that does not wrap, or is a mark on the letter before it.
     glued: bool,
     /// The distance between its tab stops, if it has tabs.
     tab: f32,
@@ -284,13 +284,41 @@ fn break_across(fonts: &mut Fonts, pieces: &mut [Piece], rules: Rules) {
     let breaks = match pieces {
         [piece] => fonts.breaks(piece.seen(), rules),
         _ => {
-            let text: String = pieces.iter().map(Piece::seen).collect();
-            fonts.breaks(&text, rules)
+            const SEAM: char = '\u{200b}';
+            let mut text = String::new();
+            let mut seams = Vec::new();
+            for seen in pieces.iter().map(Piece::seen) {
+                let around = text.chars().next_back().zip(seen.chars().next());
+                let usual = rules.words == Words::Normal;
+                if usual && around.is_some_and(|(before, after)| breaks::is_seam(before, after)) {
+                    text.push(SEAM);
+                    seams.push(text.len());
+                }
+                text.push_str(seen);
+            }
+            let found = fonts.breaks(&text, rules);
+            let place = |at: &usize| {
+                let before = seams.partition_point(|seam| seam <= at);
+                at - before * SEAM.len_utf8()
+            };
+            match seams.is_empty() {
+                true => found,
+                false => Rc::new(Breaks {
+                    at: found.at.iter().map(place).collect(),
+                    finer: found.finer.iter().map(place).collect(),
+                }),
+            }
         }
     };
     let mut from = 0;
     let mut glued = false;
+    let mut before = None;
     for piece in pieces {
+        let mut letters = piece.seen().chars();
+        if let (Some(before), Some(after)) = (before, letters.next()) {
+            glued |= breaks::is_one_letter(before, after);
+        }
+        before = piece.seen().chars().next_back().or(before);
         piece.breaks = breaks.clone();
         piece.from = from;
         piece.glued = glued;

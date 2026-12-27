@@ -88,6 +88,28 @@ describe("spans do not change where lines end", () => {
     ]);
   });
 
+  test("a mark stays on the letter before it", async () => {
+    const text = mono("aaae", Span("\u0301").color("red"), "b");
+    expect(await linesOf(text, 4)).toEqual(["aaae\u0301", "b"]);
+    expect(await linesOf(text, 1)).toEqual(["a", "a", "a", "e\u0301", "b"]);
+  });
+
+  test("but in Khmer a new one is a new word", async () => {
+    const khmer = (...text: Parameters<typeof Text>) =>
+      Text(...text)
+        .font("NotoSansKhmer")
+        .size(10);
+    // As one text, no dictionary knows where the words are.
+    expect(await linesOf(khmer("អនុញ្ញាតបើកឱសថ").width(70))).not.toContain("ឱសថ");
+    const text = khmer("អនុញ្ញាតបើក", Span("ឱសថ").weight("bold")).width(70);
+    expect(await linesOf(text)).toEqual(["អនុញ្ញាតបើក", "ឱសថ"]);
+    // It is not one if it goes on with a mark, or below the letter before it.
+    const letter = khmer("កក", Span("ា").color("red"), "ក្", "ក").width(12);
+    for (const line of await linesOf(letter)) expect(line).not.toMatch(/^ា|្$/);
+    const kept = khmer("កកក", "កកក").wordBreak("keep-all").width(300);
+    expect(await linesOf(kept)).toEqual(["កកកកកក"]);
+  });
+
   test("nowrap keeps one on a line", async () => {
     const text = () => mono("aaa ", Span("b c d").textWrap("nowrap"), " ee");
     expect(await linesOf(text(), 6)).toEqual(["aaa", "b c d", "ee"]);

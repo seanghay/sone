@@ -25,7 +25,7 @@ Set it for a whole document with `TextDefault(page).textJustify("inter-character
 
 ## Where lines end
 
-Lines end in the same places as in Chrome: after a word or a hyphen, and between the letters of Chinese and Japanese, but not before a comma or after an opening bracket. Khmer, Thai, Lao and Burmese have no spaces between words, so Sone looks the words up in a dictionary. Spans make no difference.
+Lines end in the same places as in Chrome: after a word or a hyphen, and between the letters of Chinese and Japanese, but not before a comma or after an opening bracket. Khmer, Thai, Lao and Burmese have no spaces between words, so Sone looks the words up in a dictionary. Spans make no difference to most text, but in these languages a new one begins a new word, as with a name that is put into a sentence.
 
 Some characters decide for themselves:
 
