@@ -17,6 +17,10 @@ npm run build    # Writes dist/, and checks that links lead somewhere
 npm run check    # Types
 ```
 
+## On Vercel
+
+`vercel.json` has the settings; the project's Root Directory has to be `website`. Vercel does not build Sone. It installs the newest version from npm that is not newer than the one in `../package.json`, so the examples and the playground run what people can install. After approving a release on npm, deploy again to use it.
+
 ## Where things are
 
 - The guides, the API reference and the migration page are the files in `../docs` and `../MIGRATION.md`. Change them there. `src/lib/site.ts` lists the pages.
